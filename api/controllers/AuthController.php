@@ -1,0 +1,324 @@
+<?php
+/**
+ * Authentication Controller
+ */
+
+require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/../middleware/AuthMiddleware.php';
+
+class AuthController {
+    private $db;
+
+    public function __construct() {
+        $this->db = getDB();
+    }
+
+    public function login($data) {
+        $email = $data['email'] ?? '';
+        $password = $data['password'] ?? '';
+
+        if (empty($email) || empty($password)) {
+            return $this->error('Email and password are required', 400);
+        }
+
+        // Find user
+        $stmt = $this->db->prepare("
+            SELECT u.*, r.role_name as role, s.name as school_name
+            FROM users u
+            LEFT JOIN user_roles ur ON u.id = ur.user_id
+            LEFT JOIN roles r ON ur.role_id = r.id
+            LEFT JOIN schools s ON u.school_id = s.id
+            WHERE u.email = ? AND u.status = 'active'
+            LIMIT 1
+        ");
+        $stmt->execute([$email]);
+        $user = $stmt->fetch();
+
+        if (!$user) {
+            return $this->error('Invalid credentials', 401);
+        }
+
+        if (!password_verify($password, $user['password'])) {
+            // Log failed attempt
+            $this->logAudit($user['id'], 'login_failed', 'Invalid password');
+            return $this->error('Invalid credentials', 401);
+        }
+
+        // Generate tokens
+        $token = AuthMiddleware::generateToken(
+            $user['id'],
+            $user['email'],
+            $user['role'],
+            $user['school_id']
+        );
+        $refreshToken = AuthMiddleware::generateRefreshToken($user['id']);
+
+        // Update last login
+        $stmt = $this->db->prepare("UPDATE users SET last_login = NOW() WHERE id = ?");
+        $stmt->execute([$user['id']]);
+
+        // Log successful login
+        $this->logAudit($user['id'], 'login_success', 'User logged in');
+
+        return $this->success([
+            'token' => $token,
+            'refresh_token' => $refreshToken,
+            'user' => [
+                'id' => $user['id'],
+                'email' => $user['email'],
+                'first_name' => $user['first_name'],
+                'last_name' => $user['last_name'],
+                'role' => $user['role'],
+                'school_id' => $user['school_id'],
+                'school_name' => $user['school_name'],
+                'avatar' => $user['avatar']
+            ]
+        ], 'Login successful');
+    }
+
+    public function register($data) {
+        $required = ['email', 'password', 'first_name', 'last_name'];
+        foreach ($required as $field) {
+            if (empty($data[$field])) {
+                return $this->error("$field is required", 400);
+            }
+        }
+
+        // Validate email
+        if (!filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
+            return $this->error('Invalid email format', 400);
+        }
+
+        // Check if email exists
+        $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ?");
+        $stmt->execute([$data['email']]);
+        if ($stmt->fetch()) {
+            return $this->error('Email already registered', 409);
+        }
+
+        // Hash password
+        $hashedPassword = password_hash($data['password'], PASSWORD_ARGON2ID);
+
+        // Create user
+        $stmt = $this->db->prepare("
+            INSERT INTO users (email, password, first_name, last_name, phone, school_id, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'pending', NOW())
+        ");
+        $stmt->execute([
+            $data['email'],
+            $hashedPassword,
+            $data['first_name'],
+            $data['last_name'],
+            $data['phone'] ?? null,
+            $data['school_id'] ?? null
+        ]);
+
+        $userId = $this->db->lastInsertId();
+
+        // Assign default role (student or parent based on context)
+        $defaultRole = $data['role'] ?? ROLE_STUDENT;
+        $this->assignRole($userId, $defaultRole);
+
+        return $this->success(['user_id' => $userId], 'Registration successful. Awaiting approval.', 201);
+    }
+
+    public function refreshToken($data) {
+        $refreshToken = $data['refresh_token'] ?? '';
+
+        if (empty($refreshToken)) {
+            return $this->error('Refresh token is required', 400);
+        }
+
+        $payload = AuthMiddleware::verifyToken($refreshToken);
+        if (!$payload || ($payload['type'] ?? '') !== 'refresh') {
+            return $this->error('Invalid refresh token', 401);
+        }
+
+        // Get user
+        $stmt = $this->db->prepare("
+            SELECT u.*, r.role_name as role
+            FROM users u
+            LEFT JOIN user_roles ur ON u.id = ur.user_id
+            LEFT JOIN roles r ON ur.role_id = r.id
+            WHERE u.id = ? AND u.status = 'active'
+            LIMIT 1
+        ");
+        $stmt->execute([$payload['user_id']]);
+        $user = $stmt->fetch();
+
+        if (!$user) {
+            return $this->error('User not found', 404);
+        }
+
+        // Generate new tokens
+        $token = AuthMiddleware::generateToken(
+            $user['id'],
+            $user['email'],
+            $user['role'],
+            $user['school_id']
+        );
+        $newRefreshToken = AuthMiddleware::generateRefreshToken($user['id']);
+
+        return $this->success([
+            'token' => $token,
+            'refresh_token' => $newRefreshToken
+        ], 'Token refreshed');
+    }
+
+    public function logout() {
+        $payload = AuthMiddleware::authenticate();
+        $this->logAudit($payload['user_id'], 'logout', 'User logged out');
+        return $this->success(null, 'Logged out successfully');
+    }
+
+    public function me() {
+        $payload = AuthMiddleware::authenticate();
+
+        $stmt = $this->db->prepare("
+            SELECT u.id, u.email, u.first_name, u.last_name, u.phone, u.avatar,
+                   u.school_id, s.name as school_name, r.role_name as role
+            FROM users u
+            LEFT JOIN user_roles ur ON u.id = ur.user_id
+            LEFT JOIN roles r ON ur.role_id = r.id
+            LEFT JOIN schools s ON u.school_id = s.id
+            WHERE u.id = ?
+        ");
+        $stmt->execute([$payload['user_id']]);
+        $user = $stmt->fetch();
+
+        if (!$user) {
+            return $this->error('User not found', 404);
+        }
+
+        return $this->success($user);
+    }
+
+    public function changePassword($data) {
+        $payload = AuthMiddleware::authenticate();
+
+        $currentPassword = $data['current_password'] ?? '';
+        $newPassword = $data['new_password'] ?? '';
+
+        if (empty($currentPassword) || empty($newPassword)) {
+            return $this->error('Current and new passwords are required', 400);
+        }
+
+        if (strlen($newPassword) < 8) {
+            return $this->error('New password must be at least 8 characters', 400);
+        }
+
+        // Verify current password
+        $stmt = $this->db->prepare("SELECT password FROM users WHERE id = ?");
+        $stmt->execute([$payload['user_id']]);
+        $user = $stmt->fetch();
+
+        if (!password_verify($currentPassword, $user['password'])) {
+            return $this->error('Current password is incorrect', 401);
+        }
+
+        // Update password
+        $hashedPassword = password_hash($newPassword, PASSWORD_ARGON2ID);
+        $stmt = $this->db->prepare("UPDATE users SET password = ?, updated_at = NOW() WHERE id = ?");
+        $stmt->execute([$hashedPassword, $payload['user_id']]);
+
+        $this->logAudit($payload['user_id'], 'password_change', 'Password changed');
+
+        return $this->success(null, 'Password changed successfully');
+    }
+
+    public function impersonate($data) {
+        $payload = AuthMiddleware::authenticate();
+
+        // Only developers can impersonate
+        if ($payload['role'] !== ROLE_DEVELOPER) {
+            return $this->error('Only developers can impersonate users', 403);
+        }
+
+        $targetUserId = $data['user_id'] ?? '';
+        if (empty($targetUserId)) {
+            return $this->error('Target user ID is required', 400);
+        }
+
+        // Get target user
+        $stmt = $this->db->prepare("
+            SELECT u.*, r.role_name as role
+            FROM users u
+            LEFT JOIN user_roles ur ON u.id = ur.user_id
+            LEFT JOIN roles r ON ur.role_id = r.id
+            WHERE u.id = ?
+            LIMIT 1
+        ");
+        $stmt->execute([$targetUserId]);
+        $targetUser = $stmt->fetch();
+
+        if (!$targetUser) {
+            return $this->error('Target user not found', 404);
+        }
+
+        // Generate token for target user
+        $token = AuthMiddleware::generateToken(
+            $targetUser['id'],
+            $targetUser['email'],
+            $targetUser['role'],
+            $targetUser['school_id']
+        );
+
+        $this->logAudit($payload['user_id'], 'impersonate', "Impersonated user {$targetUser['email']}");
+
+        return $this->success([
+            'token' => $token,
+            'user' => [
+                'id' => $targetUser['id'],
+                'email' => $targetUser['email'],
+                'first_name' => $targetUser['first_name'],
+                'last_name' => $targetUser['last_name'],
+                'role' => $targetUser['role'],
+                'school_id' => $targetUser['school_id']
+            ]
+        ], 'Impersonation successful');
+    }
+
+    private function assignRole($userId, $roleName) {
+        $stmt = $this->db->prepare("SELECT id FROM roles WHERE role_name = ?");
+        $stmt->execute([$roleName]);
+        $role = $stmt->fetch();
+
+        if ($role) {
+            $stmt = $this->db->prepare("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)");
+            $stmt->execute([$userId, $role['id']]);
+        }
+    }
+
+    private function logAudit($userId, $action, $details) {
+        $stmt = $this->db->prepare("
+            INSERT INTO audit_logs (user_id, action, details, ip_address, user_agent, created_at)
+            VALUES (?, ?, ?, ?, ?, NOW())
+        ");
+        $stmt->execute([
+            $userId,
+            $action,
+            $details,
+            $_SERVER['REMOTE_ADDR'] ?? 'unknown',
+            $_SERVER['HTTP_USER_AGENT'] ?? 'unknown'
+        ]);
+    }
+
+    private function success($data, $message = 'Success', $code = 200) {
+        http_response_code($code);
+        return [
+            'success' => true,
+            'data' => $data,
+            'message' => $message
+        ];
+    }
+
+    private function error($message, $code = 400) {
+        http_response_code($code);
+        return [
+            'success' => false,
+            'data' => null,
+            'message' => $message
+        ];
+    }
+}
