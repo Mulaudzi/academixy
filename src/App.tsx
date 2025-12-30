@@ -11,6 +11,13 @@ import Students from "./pages/Students";
 import Teachers from "./pages/Teachers";
 import Classes from "./pages/Classes";
 import Attendance from "./pages/Attendance";
+import FeeStructures from "./pages/FeeStructures";
+import Invoices from "./pages/Invoices";
+import Payments from "./pages/Payments";
+import AccountingLedger from "./pages/AccountingLedger";
+import Templates from "./pages/Templates";
+import BulkMessaging from "./pages/BulkMessaging";
+import NotificationLogs from "./pages/NotificationLogs";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -30,6 +37,13 @@ const App = () => (
           <Route path="/dashboard/teachers" element={<Teachers />} />
           <Route path="/dashboard/classes" element={<Classes />} />
           <Route path="/dashboard/attendance" element={<Attendance />} />
+          <Route path="/dashboard/fees" element={<FeeStructures />} />
+          <Route path="/dashboard/invoices" element={<Invoices />} />
+          <Route path="/dashboard/payments" element={<Payments />} />
+          <Route path="/dashboard/accounting" element={<AccountingLedger />} />
+          <Route path="/dashboard/communication" element={<Templates />} />
+          <Route path="/dashboard/communication/bulk" element={<BulkMessaging />} />
+          <Route path="/dashboard/communication/logs" element={<NotificationLogs />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>

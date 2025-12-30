@@ -1,0 +1,341 @@
+import { useState } from "react";
+import { motion } from "framer-motion";
+import {
+  Search,
+  Plus,
+  Download,
+  Send,
+  Eye,
+  FileText,
+  DollarSign,
+  Clock,
+  CheckCircle2,
+  AlertCircle,
+  MoreVertical,
+} from "lucide-react";
+import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/hooks/use-toast";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+interface Invoice {
+  id: string;
+  invoiceNumber: string;
+  studentId: string;
+  studentName: string;
+  class: string;
+  issueDate: string;
+  dueDate: string;
+  subtotal: number;
+  discount: number;
+  vat: number;
+  total: number;
+  paid: number;
+  balance: number;
+  status: "draft" | "issued" | "paid" | "partial" | "overdue" | "cancelled";
+  items: { description: string; amount: number }[];
+}
+
+const mockInvoices: Invoice[] = [
+  { id: "1", invoiceNumber: "INV-202401-00001", studentId: "STU001", studentName: "Sarah Johnson", class: "Grade 10A", issueDate: "2024-01-15", dueDate: "2024-02-15", subtotal: 48500, discount: 0, vat: 7275, total: 55775, paid: 55775, balance: 0, status: "paid", items: [{ description: "Annual Tuition", amount: 45000 }, { description: "Textbooks", amount: 3500 }] },
+  { id: "2", invoiceNumber: "INV-202401-00002", studentId: "STU002", studentName: "Thabo Molefe", class: "Grade 11A", issueDate: "2024-01-15", dueDate: "2024-02-15", subtotal: 55500, discount: 2000, vat: 8025, total: 61525, paid: 30000, balance: 31525, status: "partial", items: [{ description: "Senior Tuition", amount: 52000 }, { description: "Textbooks", amount: 3500 }] },
+  { id: "3", invoiceNumber: "INV-202401-00003", studentId: "STU003", studentName: "Emma Van Der Berg", class: "Grade 9A", issueDate: "2024-01-20", dueDate: "2024-02-20", subtotal: 48500, discount: 0, vat: 7275, total: 55775, paid: 0, balance: 55775, status: "overdue", items: [{ description: "Annual Tuition", amount: 45000 }, { description: "Textbooks", amount: 3500 }] },
+  { id: "4", invoiceNumber: "INV-202401-00004", studentId: "STU004", studentName: "Sipho Nkosi", class: "Grade 12A", issueDate: "2024-01-25", dueDate: "2024-02-25", subtotal: 55500, discount: 5000, vat: 7575, total: 58075, paid: 0, balance: 58075, status: "issued", items: [{ description: "Senior Tuition", amount: 52000 }, { description: "Textbooks", amount: 3500 }] },
+];
+
+const Invoices = () => {
+  const [invoices, setInvoices] = useState<Invoice[]>(mockInvoices);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
+  const [isViewOpen, setIsViewOpen] = useState(false);
+  const { toast } = useToast();
+
+  const filteredInvoices = invoices.filter(inv => {
+    const matchesSearch = inv.invoiceNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      inv.studentName.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesStatus = statusFilter === "all" || inv.status === statusFilter;
+    return matchesSearch && matchesStatus;
+  });
+
+  const stats = {
+    total: invoices.reduce((s, i) => s + i.total, 0),
+    paid: invoices.reduce((s, i) => s + i.paid, 0),
+    outstanding: invoices.reduce((s, i) => s + i.balance, 0),
+    overdue: invoices.filter(i => i.status === "overdue").reduce((s, i) => s + i.balance, 0),
+  };
+
+  const formatCurrency = (amount: number) => `R ${amount.toLocaleString()}`;
+
+  const getStatusBadge = (status: Invoice["status"]) => {
+    const styles: Record<string, string> = {
+      draft: "bg-muted text-muted-foreground",
+      issued: "bg-primary/10 text-primary",
+      paid: "bg-success/10 text-success",
+      partial: "bg-warning/10 text-warning",
+      overdue: "bg-destructive/10 text-destructive",
+      cancelled: "bg-muted text-muted-foreground line-through",
+    };
+    return <Badge className={styles[status]}>{status}</Badge>;
+  };
+
+  const handleSendInvoice = (id: string) => {
+    setInvoices(invoices.map(i => i.id === id ? { ...i, status: "issued" as const } : i));
+    toast({ title: "Invoice Sent", description: "Invoice has been emailed to parent." });
+  };
+
+  const handleRecordPayment = (id: string) => {
+    toast({ title: "Record Payment", description: "Navigate to Payments page to record." });
+  };
+
+  return (
+    <DashboardLayout>
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="font-display text-3xl font-bold text-foreground">Invoices</h1>
+            <p className="text-muted-foreground font-body mt-1">Create, send, and manage student invoices</p>
+          </div>
+          <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+            <DialogTrigger asChild>
+              <Button variant="gold"><Plus className="w-4 h-4 mr-2" />Create Invoice</Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-2xl">
+              <DialogHeader><DialogTitle>Create New Invoice</DialogTitle></DialogHeader>
+              <div className="grid gap-4 py-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div><Label>Student</Label>
+                    <Select><SelectTrigger><SelectValue placeholder="Select student" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="1">Sarah Johnson - Grade 10A</SelectItem>
+                        <SelectItem value="2">Thabo Molefe - Grade 11A</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div><Label>Due Date</Label><Input type="date" /></div>
+                </div>
+                <div>
+                  <Label>Invoice Items</Label>
+                  <div className="border rounded-lg p-4 space-y-3">
+                    <div className="flex gap-3"><Input placeholder="Description" className="flex-1" /><Input type="number" placeholder="Amount" className="w-32" /><Button variant="outline" size="icon"><Plus className="w-4 h-4" /></Button></div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-4">
+                  <div><Label>Discount (R)</Label><Input type="number" defaultValue={0} /></div>
+                  <div><Label>VAT Rate (%)</Label><Input type="number" defaultValue={15} /></div>
+                  <div><Label>Total</Label><Input disabled value="R 0.00" /></div>
+                </div>
+                <div><Label>Notes</Label><Textarea placeholder="Additional notes..." /></div>
+              </div>
+              <div className="flex justify-end gap-3">
+                <Button variant="outline" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
+                <Button variant="outline">Save as Draft</Button>
+                <Button variant="gold" onClick={() => { setIsCreateOpen(false); toast({ title: "Invoice Created" }); }}>Create & Send</Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <Card className="border-border">
+            <CardContent className="p-4">
+              <div className="flex items-center gap-3">
+                <FileText className="w-8 h-8 text-primary" />
+                <div>
+                  <p className="text-xl font-display font-bold">{formatCurrency(stats.total)}</p>
+                  <p className="text-xs text-muted-foreground">Total Invoiced</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="border-border">
+            <CardContent className="p-4">
+              <div className="flex items-center gap-3">
+                <CheckCircle2 className="w-8 h-8 text-success" />
+                <div>
+                  <p className="text-xl font-display font-bold">{formatCurrency(stats.paid)}</p>
+                  <p className="text-xs text-muted-foreground">Collected</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="border-border">
+            <CardContent className="p-4">
+              <div className="flex items-center gap-3">
+                <Clock className="w-8 h-8 text-warning" />
+                <div>
+                  <p className="text-xl font-display font-bold">{formatCurrency(stats.outstanding)}</p>
+                  <p className="text-xs text-muted-foreground">Outstanding</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="border-border">
+            <CardContent className="p-4">
+              <div className="flex items-center gap-3">
+                <AlertCircle className="w-8 h-8 text-destructive" />
+                <div>
+                  <p className="text-xl font-display font-bold">{formatCurrency(stats.overdue)}</p>
+                  <p className="text-xs text-muted-foreground">Overdue</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <Card className="border-border">
+          <CardContent className="p-4">
+            <div className="flex flex-col sm:flex-row gap-4">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input placeholder="Search invoices..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="pl-10" />
+              </div>
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger className="w-40"><SelectValue placeholder="Status" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Status</SelectItem>
+                  <SelectItem value="draft">Draft</SelectItem>
+                  <SelectItem value="issued">Issued</SelectItem>
+                  <SelectItem value="paid">Paid</SelectItem>
+                  <SelectItem value="partial">Partial</SelectItem>
+                  <SelectItem value="overdue">Overdue</SelectItem>
+                </SelectContent>
+              </Select>
+              <Button variant="outline"><Download className="w-4 h-4 mr-2" />Export</Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-border">
+          <CardContent className="p-0">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Invoice #</TableHead>
+                  <TableHead>Student</TableHead>
+                  <TableHead className="hidden md:table-cell">Issue Date</TableHead>
+                  <TableHead className="hidden sm:table-cell">Due Date</TableHead>
+                  <TableHead>Total</TableHead>
+                  <TableHead className="hidden lg:table-cell">Paid</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredInvoices.map((invoice, index) => (
+                  <motion.tr key={invoice.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }} className="group">
+                    <TableCell className="font-mono text-sm">{invoice.invoiceNumber}</TableCell>
+                    <TableCell>
+                      <div>
+                        <p className="font-medium">{invoice.studentName}</p>
+                        <p className="text-xs text-muted-foreground">{invoice.class}</p>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell">{invoice.issueDate}</TableCell>
+                    <TableCell className="hidden sm:table-cell">{invoice.dueDate}</TableCell>
+                    <TableCell className="font-mono">{formatCurrency(invoice.total)}</TableCell>
+                    <TableCell className="hidden lg:table-cell font-mono">{formatCurrency(invoice.paid)}</TableCell>
+                    <TableCell>{getStatusBadge(invoice.status)}</TableCell>
+                    <TableCell className="text-right">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon" className="opacity-0 group-hover:opacity-100"><MoreVertical className="w-4 h-4" /></Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onClick={() => { setSelectedInvoice(invoice); setIsViewOpen(true); }}><Eye className="w-4 h-4 mr-2" />View</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => toast({ title: "PDF Downloaded" })}><Download className="w-4 h-4 mr-2" />Download PDF</DropdownMenuItem>
+                          {invoice.status === "draft" && <DropdownMenuItem onClick={() => handleSendInvoice(invoice.id)}><Send className="w-4 h-4 mr-2" />Send</DropdownMenuItem>}
+                          {invoice.status !== "paid" && invoice.status !== "cancelled" && <DropdownMenuItem onClick={() => handleRecordPayment(invoice.id)}><DollarSign className="w-4 h-4 mr-2" />Record Payment</DropdownMenuItem>}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </TableCell>
+                  </motion.tr>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+
+        <Dialog open={isViewOpen} onOpenChange={setIsViewOpen}>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader><DialogTitle>Invoice {selectedInvoice?.invoiceNumber}</DialogTitle></DialogHeader>
+            {selectedInvoice && (
+              <div className="space-y-6">
+                <div className="grid grid-cols-2 gap-6">
+                  <div>
+                    <p className="text-sm text-muted-foreground">Student</p>
+                    <p className="font-medium">{selectedInvoice.studentName}</p>
+                    <p className="text-sm">{selectedInvoice.class}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm text-muted-foreground">Status</p>
+                    {getStatusBadge(selectedInvoice.status)}
+                  </div>
+                </div>
+                <div className="border rounded-lg">
+                  <Table>
+                    <TableHeader><TableRow><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+                    <TableBody>
+                      {selectedInvoice.items.map((item, i) => (
+                        <TableRow key={i}><TableCell>{item.description}</TableCell><TableCell className="text-right font-mono">{formatCurrency(item.amount)}</TableCell></TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+                <div className="space-y-2 text-right">
+                  <div className="flex justify-between"><span>Subtotal</span><span className="font-mono">{formatCurrency(selectedInvoice.subtotal)}</span></div>
+                  {selectedInvoice.discount > 0 && <div className="flex justify-between text-success"><span>Discount</span><span className="font-mono">-{formatCurrency(selectedInvoice.discount)}</span></div>}
+                  <div className="flex justify-between"><span>VAT (15%)</span><span className="font-mono">{formatCurrency(selectedInvoice.vat)}</span></div>
+                  <div className="flex justify-between text-lg font-bold border-t pt-2"><span>Total</span><span className="font-mono">{formatCurrency(selectedInvoice.total)}</span></div>
+                  <div className="flex justify-between text-success"><span>Paid</span><span className="font-mono">{formatCurrency(selectedInvoice.paid)}</span></div>
+                  <div className="flex justify-between text-destructive font-semibold"><span>Balance Due</span><span className="font-mono">{formatCurrency(selectedInvoice.balance)}</span></div>
+                </div>
+              </div>
+            )}
+            <div className="flex justify-end gap-3">
+              <Button variant="outline" onClick={() => setIsViewOpen(false)}>Close</Button>
+              <Button variant="outline"><Download className="w-4 h-4 mr-2" />PDF</Button>
+              <Button variant="gold"><Send className="w-4 h-4 mr-2" />Send</Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+    </DashboardLayout>
+  );
+};
+
+export default Invoices;
