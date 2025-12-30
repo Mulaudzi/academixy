@@ -1,0 +1,229 @@
+import { motion } from "framer-motion";
+import { Link } from "react-router-dom";
+import { Check, Star, Sparkles, Crown } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+const tiers = [
+  {
+    name: "Essential",
+    icon: Sparkles,
+    price: "R5,000",
+    period: "/month",
+    description: "Perfect for smaller schools starting their digital transformation journey.",
+    features: [
+      "Up to 300 students",
+      "Student & parent management",
+      "Basic attendance tracking",
+      "Simple gradebook",
+      "Fee collection & invoicing",
+      "Email support",
+      "Basic reports",
+      "Mobile app access",
+    ],
+    notIncluded: [
+      "Advanced timetabling",
+      "Library management",
+      "Transport tracking",
+      "Custom reports",
+      "AI predictions",
+    ],
+    cta: "Get Started",
+    popular: false,
+    highlight: false,
+  },
+  {
+    name: "Prestige",
+    icon: Star,
+    price: "R12,500",
+    period: "/month",
+    description: "Comprehensive solution for growing private schools seeking excellence.",
+    features: [
+      "Up to 1,000 students",
+      "Everything in Essential",
+      "Advanced timetabling",
+      "Library management",
+      "Transport tracking",
+      "SMS notifications",
+      "Custom report builder",
+      "Analytics dashboard",
+      "Multi-user roles",
+      "Priority support",
+      "API access",
+    ],
+    notIncluded: [
+      "AI-powered predictions",
+      "Multi-campus support",
+      "White-label branding",
+    ],
+    cta: "Start Free Trial",
+    popular: true,
+    highlight: true,
+  },
+  {
+    name: "Legacy",
+    icon: Crown,
+    price: "Custom",
+    period: "",
+    description: "Enterprise solution for elite boarding schools and multi-campus institutions.",
+    features: [
+      "Unlimited students",
+      "Everything in Prestige",
+      "AI-powered predictions",
+      "Multi-campus support",
+      "Health & clinic module",
+      "Alumni management",
+      "Advanced accounting",
+      "Xero/QuickBooks export",
+      "White-label branding",
+      "Dedicated account manager",
+      "24/7 phone support",
+      "Custom integrations",
+      "On-site training",
+    ],
+    notIncluded: [],
+    cta: "Contact Sales",
+    popular: false,
+    highlight: false,
+  },
+];
+
+export function PricingSection() {
+  return (
+    <section id="pricing" className="py-24 bg-gradient-dark relative overflow-hidden">
+      {/* Background effects */}
+      <div className="absolute inset-0 bg-hero-pattern opacity-30" />
+      <motion.div
+        animate={{ scale: [1, 1.1, 1], opacity: [0.2, 0.3, 0.2] }}
+        transition={{ duration: 10, repeat: Infinity }}
+        className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-3xl"
+      />
+      <motion.div
+        animate={{ scale: [1.1, 1, 1.1], opacity: [0.15, 0.25, 0.15] }}
+        transition={{ duration: 12, repeat: Infinity }}
+        className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-accent/15 rounded-full blur-3xl"
+      />
+
+      <div className="container mx-auto px-4 relative z-10">
+        {/* Section Header */}
+        <motion.div
+          initial={{ opacity: 0, y: 30 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.6 }}
+          className="text-center max-w-3xl mx-auto mb-16"
+        >
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-accent/20 border border-accent/30 mb-6">
+            <span className="text-sm font-medium text-accent font-body">Flexible Pricing</span>
+          </div>
+          <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold text-secondary-foreground mb-6">
+            Choose Your Path to{" "}
+            <span className="text-gradient-gold">Excellence</span>
+          </h2>
+          <p className="text-lg text-secondary-foreground/80 font-body">
+            Tailored plans for every institution. Start small, scale infinitely. 
+            All plans include free setup and data migration.
+          </p>
+        </motion.div>
+
+        {/* Pricing Cards */}
+        <div className="grid lg:grid-cols-3 gap-8 max-w-6xl mx-auto">
+          {tiers.map((tier, index) => (
+            <motion.div
+              key={tier.name}
+              initial={{ opacity: 0, y: 30 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.5, delay: index * 0.1 }}
+              className={cn(
+                "relative rounded-2xl overflow-hidden",
+                tier.highlight && "lg:-mt-4 lg:mb-4"
+              )}
+            >
+              {/* Popular Badge */}
+              {tier.popular && (
+                <div className="absolute top-0 left-0 right-0 bg-gradient-gold text-accent-foreground text-center py-2 text-sm font-semibold font-body">
+                  Most Popular
+                </div>
+              )}
+
+              <div className={cn(
+                "h-full p-8 flex flex-col",
+                tier.highlight 
+                  ? "bg-card border-2 border-accent shadow-2xl" 
+                  : "bg-card/90 border border-border",
+                tier.popular && "pt-14"
+              )}>
+                {/* Header */}
+                <div className="flex items-center gap-3 mb-4">
+                  <div className={cn(
+                    "w-12 h-12 rounded-xl flex items-center justify-center",
+                    tier.highlight ? "bg-accent text-accent-foreground" : "bg-primary/10 text-primary"
+                  )}>
+                    <tier.icon className="w-6 h-6" />
+                  </div>
+                  <h3 className="font-display text-2xl font-bold text-foreground">
+                    {tier.name}
+                  </h3>
+                </div>
+
+                {/* Price */}
+                <div className="mb-4">
+                  <span className="font-display text-4xl font-bold text-foreground">{tier.price}</span>
+                  <span className="text-muted-foreground font-body">{tier.period}</span>
+                </div>
+
+                <p className="text-sm text-muted-foreground font-body mb-6">
+                  {tier.description}
+                </p>
+
+                {/* Features */}
+                <div className="flex-1 space-y-3 mb-8">
+                  {tier.features.map((feature) => (
+                    <div key={feature} className="flex items-start gap-3">
+                      <div className="w-5 h-5 rounded-full bg-success/20 flex items-center justify-center flex-shrink-0 mt-0.5">
+                        <Check className="w-3 h-3 text-success" />
+                      </div>
+                      <span className="text-sm text-foreground font-body">{feature}</span>
+                    </div>
+                  ))}
+                  {tier.notIncluded.map((feature) => (
+                    <div key={feature} className="flex items-start gap-3 opacity-50">
+                      <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center flex-shrink-0 mt-0.5">
+                        <span className="text-xs text-muted-foreground">—</span>
+                      </div>
+                      <span className="text-sm text-muted-foreground font-body">{feature}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* CTA */}
+                <Link to="/demo">
+                  <Button 
+                    variant={tier.highlight ? "gold" : "outline"} 
+                    size="lg" 
+                    className="w-full"
+                  >
+                    {tier.cta}
+                  </Button>
+                </Link>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+
+        {/* Bottom Note */}
+        <motion.p
+          initial={{ opacity: 0 }}
+          whileInView={{ opacity: 1 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.6, delay: 0.4 }}
+          className="text-center text-sm text-secondary-foreground/60 font-body mt-12"
+        >
+          All prices exclude VAT. Enterprise pricing scales with student count. 
+          Contact us for custom requirements.
+        </motion.p>
+      </div>
+    </section>
+  );
+}
