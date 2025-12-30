@@ -1,0 +1,384 @@
+<?php
+/**
+ * Teacher Controller
+ */
+
+require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+
+class TeacherController {
+    private $db;
+
+    public function __construct() {
+        $this->db = getDB();
+    }
+
+    public function index($params = []) {
+        $payload = RBACMiddleware::requirePermission('teachers.view');
+
+        $page = max(1, intval($params['page'] ?? 1));
+        $limit = min(MAX_PAGE_SIZE, max(1, intval($params['limit'] ?? DEFAULT_PAGE_SIZE)));
+        $offset = ($page - 1) * $limit;
+        $search = $params['search'] ?? '';
+        $subject = $params['subject'] ?? '';
+        $status = $params['status'] ?? '';
+        $schoolId = $payload['school_id'];
+
+        $where = ["t.school_id = ?"];
+        $bindings = [$schoolId];
+
+        if (!empty($search)) {
+            $where[] = "(t.first_name LIKE ? OR t.last_name LIKE ? OR t.employee_id LIKE ? OR u.email LIKE ?)";
+            $searchTerm = "%{$search}%";
+            $bindings = array_merge($bindings, [$searchTerm, $searchTerm, $searchTerm, $searchTerm]);
+        }
+
+        if (!empty($subject)) {
+            $where[] = "t.id IN (SELECT teacher_id FROM teacher_subjects WHERE subject_id = ?)";
+            $bindings[] = $subject;
+        }
+
+        if (!empty($status)) {
+            $where[] = "t.status = ?";
+            $bindings[] = $status;
+        }
+
+        $whereClause = implode(' AND ', $where);
+
+        // Get total count
+        $countStmt = $this->db->prepare("
+            SELECT COUNT(*) as total 
+            FROM teachers t
+            LEFT JOIN users u ON t.user_id = u.id
+            WHERE {$whereClause}
+        ");
+        $countStmt->execute($bindings);
+        $total = $countStmt->fetch()['total'];
+
+        // Get teachers
+        $stmt = $this->db->prepare("
+            SELECT t.*, u.email, u.phone, u.avatar,
+                   GROUP_CONCAT(DISTINCT s.name) as subjects,
+                   GROUP_CONCAT(DISTINCT c.name) as classes
+            FROM teachers t
+            LEFT JOIN users u ON t.user_id = u.id
+            LEFT JOIN teacher_subjects ts ON t.id = ts.teacher_id
+            LEFT JOIN subjects s ON ts.subject_id = s.id
+            LEFT JOIN teacher_classes tc ON t.id = tc.teacher_id
+            LEFT JOIN classes c ON tc.class_id = c.id
+            WHERE {$whereClause}
+            GROUP BY t.id
+            ORDER BY t.last_name, t.first_name
+            LIMIT {$limit} OFFSET {$offset}
+        ");
+        $stmt->execute($bindings);
+        $teachers = $stmt->fetchAll();
+
+        return $this->success([
+            'teachers' => $teachers,
+            'meta' => [
+                'total' => $total,
+                'page' => $page,
+                'limit' => $limit,
+                'pages' => ceil($total / $limit)
+            ]
+        ]);
+    }
+
+    public function show($id) {
+        $payload = RBACMiddleware::requirePermission('teachers.view');
+
+        $stmt = $this->db->prepare("
+            SELECT t.*, u.email, u.phone, u.avatar
+            FROM teachers t
+            LEFT JOIN users u ON t.user_id = u.id
+            WHERE t.id = ? AND t.school_id = ?
+        ");
+        $stmt->execute([$id, $payload['school_id']]);
+        $teacher = $stmt->fetch();
+
+        if (!$teacher) {
+            return $this->error('Teacher not found', 404);
+        }
+
+        // Get subjects
+        $stmt = $this->db->prepare("
+            SELECT s.* FROM subjects s
+            JOIN teacher_subjects ts ON s.id = ts.subject_id
+            WHERE ts.teacher_id = ?
+        ");
+        $stmt->execute([$id]);
+        $teacher['subjects'] = $stmt->fetchAll();
+
+        // Get classes
+        $stmt = $this->db->prepare("
+            SELECT c.*, COUNT(s.id) as student_count
+            FROM classes c
+            JOIN teacher_classes tc ON c.id = tc.class_id
+            LEFT JOIN students s ON c.id = s.class_id AND s.status = 'active'
+            WHERE tc.teacher_id = ?
+            GROUP BY c.id
+        ");
+        $stmt->execute([$id]);
+        $teacher['classes'] = $stmt->fetchAll();
+
+        // Get schedule summary
+        $stmt = $this->db->prepare("
+            SELECT COUNT(*) as total_periods,
+                   SUM(CASE WHEN day_of_week = DAYOFWEEK(CURDATE()) THEN 1 ELSE 0 END) as today_periods
+            FROM timetable
+            WHERE teacher_id = ?
+        ");
+        $stmt->execute([$id]);
+        $teacher['schedule_summary'] = $stmt->fetch();
+
+        return $this->success($teacher);
+    }
+
+    public function store($data) {
+        $payload = RBACMiddleware::requirePermission('teachers.create');
+
+        $required = ['first_name', 'last_name', 'email'];
+        foreach ($required as $field) {
+            if (empty($data[$field])) {
+                return $this->error("$field is required", 400);
+            }
+        }
+
+        // Check email uniqueness
+        $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ?");
+        $stmt->execute([$data['email']]);
+        if ($stmt->fetch()) {
+            return $this->error('Email already exists', 409);
+        }
+
+        // Generate employee ID
+        $year = date('Y');
+        $stmt = $this->db->prepare("
+            SELECT COUNT(*) as count FROM teachers 
+            WHERE school_id = ? AND YEAR(hire_date) = ?
+        ");
+        $stmt->execute([$payload['school_id'], $year]);
+        $count = $stmt->fetch()['count'] + 1;
+        $employeeId = "TCH{$year}" . str_pad($count, 4, '0', STR_PAD_LEFT);
+
+        // Create user account
+        $stmt = $this->db->prepare("
+            INSERT INTO users (email, password, first_name, last_name, phone, school_id, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'active', NOW())
+        ");
+        $defaultPassword = password_hash('teacher123', PASSWORD_ARGON2ID);
+        $stmt->execute([
+            $data['email'],
+            $defaultPassword,
+            $data['first_name'],
+            $data['last_name'],
+            $data['phone'] ?? null,
+            $payload['school_id']
+        ]);
+        $userId = $this->db->lastInsertId();
+
+        // Assign teacher role
+        $stmt = $this->db->prepare("
+            INSERT INTO user_roles (user_id, role_id) 
+            SELECT ?, id FROM roles WHERE role_name = 'teacher'
+        ");
+        $stmt->execute([$userId]);
+
+        // Create teacher record
+        $stmt = $this->db->prepare("
+            INSERT INTO teachers (
+                employee_id, user_id, school_id, first_name, last_name,
+                qualification, specialization, experience_years,
+                salary, hire_date, status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
+        ");
+        $stmt->execute([
+            $employeeId,
+            $userId,
+            $payload['school_id'],
+            $data['first_name'],
+            $data['last_name'],
+            $data['qualification'] ?? null,
+            $data['specialization'] ?? null,
+            $data['experience_years'] ?? 0,
+            $data['salary'] ?? null,
+            $data['hire_date'] ?? date('Y-m-d')
+        ]);
+
+        $teacherId = $this->db->lastInsertId();
+
+        // Assign subjects
+        if (!empty($data['subject_ids']) && is_array($data['subject_ids'])) {
+            $stmt = $this->db->prepare("INSERT INTO teacher_subjects (teacher_id, subject_id) VALUES (?, ?)");
+            foreach ($data['subject_ids'] as $subjectId) {
+                $stmt->execute([$teacherId, $subjectId]);
+            }
+        }
+
+        // Assign classes
+        if (!empty($data['class_ids']) && is_array($data['class_ids'])) {
+            $stmt = $this->db->prepare("INSERT INTO teacher_classes (teacher_id, class_id) VALUES (?, ?)");
+            foreach ($data['class_ids'] as $classId) {
+                $stmt->execute([$teacherId, $classId]);
+            }
+        }
+
+        $this->logAudit($payload['user_id'], 'teacher_create', "Created teacher: {$employeeId}");
+
+        return $this->success([
+            'id' => $teacherId,
+            'employee_id' => $employeeId
+        ], 'Teacher created successfully', 201);
+    }
+
+    public function update($id, $data) {
+        $payload = RBACMiddleware::requirePermission('teachers.update');
+
+        $stmt = $this->db->prepare("SELECT * FROM teachers WHERE id = ? AND school_id = ?");
+        $stmt->execute([$id, $payload['school_id']]);
+        $teacher = $stmt->fetch();
+
+        if (!$teacher) {
+            return $this->error('Teacher not found', 404);
+        }
+
+        $fields = [];
+        $values = [];
+        $updatable = [
+            'first_name', 'last_name', 'qualification', 'specialization',
+            'experience_years', 'salary', 'status'
+        ];
+
+        foreach ($updatable as $field) {
+            if (isset($data[$field])) {
+                $fields[] = "{$field} = ?";
+                $values[] = $data[$field];
+            }
+        }
+
+        if (!empty($fields)) {
+            $fields[] = "updated_at = NOW()";
+            $values[] = $id;
+            $values[] = $payload['school_id'];
+
+            $stmt = $this->db->prepare("
+                UPDATE teachers SET " . implode(', ', $fields) . " 
+                WHERE id = ? AND school_id = ?
+            ");
+            $stmt->execute($values);
+        }
+
+        // Update subjects
+        if (isset($data['subject_ids']) && is_array($data['subject_ids'])) {
+            $this->db->prepare("DELETE FROM teacher_subjects WHERE teacher_id = ?")->execute([$id]);
+            $stmt = $this->db->prepare("INSERT INTO teacher_subjects (teacher_id, subject_id) VALUES (?, ?)");
+            foreach ($data['subject_ids'] as $subjectId) {
+                $stmt->execute([$id, $subjectId]);
+            }
+        }
+
+        // Update classes
+        if (isset($data['class_ids']) && is_array($data['class_ids'])) {
+            $this->db->prepare("DELETE FROM teacher_classes WHERE teacher_id = ?")->execute([$id]);
+            $stmt = $this->db->prepare("INSERT INTO teacher_classes (teacher_id, class_id) VALUES (?, ?)");
+            foreach ($data['class_ids'] as $classId) {
+                $stmt->execute([$id, $classId]);
+            }
+        }
+
+        // Update user account
+        if ($teacher['user_id']) {
+            $userFields = [];
+            $userValues = [];
+            foreach (['first_name', 'last_name', 'phone'] as $field) {
+                if (isset($data[$field])) {
+                    $userFields[] = "{$field} = ?";
+                    $userValues[] = $data[$field];
+                }
+            }
+            if (!empty($userFields)) {
+                $userFields[] = "updated_at = NOW()";
+                $userValues[] = $teacher['user_id'];
+                $this->db->prepare("
+                    UPDATE users SET " . implode(', ', $userFields) . " WHERE id = ?
+                ")->execute($userValues);
+            }
+        }
+
+        $this->logAudit($payload['user_id'], 'teacher_update', "Updated teacher: {$teacher['employee_id']}");
+
+        return $this->success(null, 'Teacher updated successfully');
+    }
+
+    public function destroy($id) {
+        $payload = RBACMiddleware::requirePermission('teachers.delete');
+
+        $stmt = $this->db->prepare("SELECT * FROM teachers WHERE id = ? AND school_id = ?");
+        $stmt->execute([$id, $payload['school_id']]);
+        $teacher = $stmt->fetch();
+
+        if (!$teacher) {
+            return $this->error('Teacher not found', 404);
+        }
+
+        // Soft delete
+        $stmt = $this->db->prepare("UPDATE teachers SET status = 'inactive', updated_at = NOW() WHERE id = ?");
+        $stmt->execute([$id]);
+
+        if ($teacher['user_id']) {
+            $stmt = $this->db->prepare("UPDATE users SET status = 'inactive' WHERE id = ?");
+            $stmt->execute([$teacher['user_id']]);
+        }
+
+        $this->logAudit($payload['user_id'], 'teacher_delete', "Deleted teacher: {$teacher['employee_id']}");
+
+        return $this->success(null, 'Teacher deleted successfully');
+    }
+
+    public function getSchedule($id) {
+        $payload = RBACMiddleware::requirePermission('teachers.view');
+
+        $stmt = $this->db->prepare("
+            SELECT tt.*, s.name as subject_name, c.name as class_name, r.name as room_name
+            FROM timetable tt
+            JOIN subjects s ON tt.subject_id = s.id
+            JOIN classes c ON tt.class_id = c.id
+            LEFT JOIN rooms r ON tt.room_id = r.id
+            WHERE tt.teacher_id = ?
+            ORDER BY tt.day_of_week, tt.start_time
+        ");
+        $stmt->execute([$id]);
+        $schedule = $stmt->fetchAll();
+
+        // Group by day
+        $grouped = [];
+        foreach ($schedule as $period) {
+            $day = $period['day_of_week'];
+            if (!isset($grouped[$day])) {
+                $grouped[$day] = [];
+            }
+            $grouped[$day][] = $period;
+        }
+
+        return $this->success($grouped);
+    }
+
+    private function logAudit($userId, $action, $details) {
+        $stmt = $this->db->prepare("
+            INSERT INTO audit_logs (user_id, action, details, ip_address, created_at)
+            VALUES (?, ?, ?, ?, NOW())
+        ");
+        $stmt->execute([$userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
+    }
+
+    private function success($data, $message = 'Success', $code = 200) {
+        http_response_code($code);
+        return ['success' => true, 'data' => $data, 'message' => $message];
+    }
+
+    private function error($message, $code = 400) {
+        http_response_code($code);
+        return ['success' => false, 'data' => null, 'message' => $message];
+    }
+}
