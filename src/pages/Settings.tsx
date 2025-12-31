@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,9 +8,9 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { 
-  Settings as SettingsIcon, 
   School, 
   Users, 
   Bell, 
@@ -19,16 +19,16 @@ import {
   Mail,
   MessageSquare,
   CreditCard,
-  Palette,
-  Globe,
   Save,
   Plus,
   Trash2,
   Key,
-  Lock
+  Lock,
+  Loader2
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { useAuth, UserRole } from "@/contexts/AuthContext";
+import api from "@/lib/api";
 
 // Define which tabs each role can access
 const roleTabAccess: Record<UserRole, string[]> = {
@@ -41,6 +41,56 @@ const roleTabAccess: Record<UserRole, string[]> = {
   staff: ["notifications", "customfields", "integrations"],
 };
 
+interface SchoolSettings {
+  name: string;
+  code: string;
+  email: string;
+  phone: string;
+  address: string;
+  logo: string;
+  timezone: string;
+  language: string;
+  academic_year_start: string;
+  currency: string;
+}
+
+interface NotificationSettings {
+  email_notifications: boolean;
+  sms_notifications: boolean;
+  push_notifications: boolean;
+  attendance_alerts: boolean;
+  fee_reminders: boolean;
+  exam_notifications: boolean;
+  event_reminders: boolean;
+}
+
+interface SecuritySettings {
+  two_factor_auth: boolean;
+  session_timeout: string;
+  password_expiry: string;
+  min_password_length: string;
+  require_special_chars: boolean;
+  login_attempts: string;
+}
+
+interface CustomField {
+  id: number;
+  entity: string;
+  name: string;
+  label: string;
+  type: string;
+  options: string[];
+}
+
+interface SystemUser {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  status: string;
+  last_login: string;
+}
+
 const Settings = () => {
   const { currentViewRole } = useAuth();
   
@@ -48,80 +98,199 @@ const Settings = () => {
   const allowedTabs = roleTabAccess[currentViewRole] || ["notifications"];
   const defaultTab = allowedTabs[0] || "notifications";
 
-  const [schoolSettings, setSchoolSettings] = useState({
-    name: "Academixy Demo School",
-    code: "DEMO001",
-    email: "admin@academixy.com",
-    phone: "+27 11 123 4567",
-    address: "123 Education Street, Johannesburg",
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState<string | null>(null);
+
+  const [schoolSettings, setSchoolSettings] = useState<SchoolSettings>({
+    name: "",
+    code: "",
+    email: "",
+    phone: "",
+    address: "",
     logo: "",
     timezone: "Africa/Johannesburg",
     language: "en",
-    academicYearStart: "January",
+    academic_year_start: "January",
     currency: "ZAR"
   });
 
-  const [notificationSettings, setNotificationSettings] = useState({
-    emailNotifications: true,
-    smsNotifications: true,
-    pushNotifications: false,
-    attendanceAlerts: true,
-    feeReminders: true,
-    examNotifications: true,
-    eventReminders: true
+  const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>({
+    email_notifications: true,
+    sms_notifications: true,
+    push_notifications: false,
+    attendance_alerts: true,
+    fee_reminders: true,
+    exam_notifications: true,
+    event_reminders: true
   });
 
-  const [securitySettings, setSecuritySettings] = useState({
-    twoFactorAuth: false,
-    sessionTimeout: "30",
-    passwordExpiry: "90",
-    minPasswordLength: "8",
-    requireSpecialChars: true,
-    loginAttempts: "5"
+  const [securitySettings, setSecuritySettings] = useState<SecuritySettings>({
+    two_factor_auth: false,
+    session_timeout: "30",
+    password_expiry: "90",
+    min_password_length: "8",
+    require_special_chars: true,
+    login_attempts: "5"
   });
 
-  const [customFields, setCustomFields] = useState([
-    { id: 1, entity: "student", name: "blood_type", label: "Blood Type", type: "select", options: ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"] },
-    { id: 2, entity: "student", name: "uniform_size", label: "Uniform Size", type: "select", options: ["XS", "S", "M", "L", "XL"] },
-    { id: 3, entity: "teacher", name: "sace_number", label: "SACE Number", type: "text", options: [] }
-  ]);
+  const [customFields, setCustomFields] = useState<CustomField[]>([]);
+  const [users, setUsers] = useState<SystemUser[]>([]);
 
-  const [users, setUsers] = useState([
-    { id: 1, name: "Admin User", email: "admin@academixy.com", role: "admin", status: "active", lastLogin: "2024-01-15 09:30" },
-    { id: 2, name: "Teacher Demo", email: "teacher@academixy.com", role: "teacher", status: "active", lastLogin: "2024-01-15 08:45" },
-    { id: 3, name: "Developer Admin", email: "developer@academixy.com", role: "developer", status: "active", lastLogin: "2024-01-15 10:00" }
-  ]);
+  useEffect(() => {
+    fetchSettings();
+  }, []);
 
-  const handleSaveSchool = () => {
-    toast.success("School settings saved successfully");
+  const fetchSettings = async () => {
+    setLoading(true);
+    try {
+      const [schoolRes, notifRes, securityRes, fieldsRes] = await Promise.all([
+        api.getSchoolSettings(1),
+        api.getNotificationSettings(),
+        api.getSecuritySettings(1),
+        api.getCustomFields(1)
+      ]);
+
+      if (schoolRes.success && schoolRes.data) {
+        setSchoolSettings(schoolRes.data as SchoolSettings);
+      }
+      if (notifRes.success && notifRes.data) {
+        setNotificationSettings(notifRes.data as NotificationSettings);
+      }
+      if (securityRes.success && securityRes.data) {
+        setSecuritySettings(securityRes.data as SecuritySettings);
+      }
+      if (fieldsRes.success && fieldsRes.data) {
+        setCustomFields(fieldsRes.data as CustomField[]);
+      }
+    } catch (error) {
+      console.error("Failed to fetch settings:", error);
+      toast.error("Failed to load settings");
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleSaveNotifications = () => {
-    toast.success("Notification settings saved successfully");
+  const handleSaveSchool = async () => {
+    setSaving("school");
+    try {
+      const response = await api.updateSchoolSettings(1, schoolSettings);
+      if (response.success) {
+        toast.success("School settings saved successfully");
+      } else {
+        toast.error(response.message || "Failed to save settings");
+      }
+    } catch (error) {
+      console.error("Failed to save school settings:", error);
+      toast.error("Failed to save school settings");
+    } finally {
+      setSaving(null);
+    }
   };
 
-  const handleSaveSecurity = () => {
-    toast.success("Security settings saved successfully");
+  const handleSaveNotifications = async () => {
+    setSaving("notifications");
+    try {
+      const response = await api.updateNotificationSettings(notificationSettings);
+      if (response.success) {
+        toast.success("Notification settings saved successfully");
+      } else {
+        toast.error(response.message || "Failed to save settings");
+      }
+    } catch (error) {
+      console.error("Failed to save notification settings:", error);
+      toast.error("Failed to save notification settings");
+    } finally {
+      setSaving(null);
+    }
   };
 
-  const handleAddCustomField = () => {
-    const newField = {
-      id: customFields.length + 1,
-      entity: "student",
-      name: "",
-      label: "",
-      type: "text",
-      options: []
-    };
-    setCustomFields([...customFields, newField]);
+  const handleSaveSecurity = async () => {
+    setSaving("security");
+    try {
+      const response = await api.updateSecuritySettings(1, securitySettings);
+      if (response.success) {
+        toast.success("Security settings saved successfully");
+      } else {
+        toast.error(response.message || "Failed to save settings");
+      }
+    } catch (error) {
+      console.error("Failed to save security settings:", error);
+      toast.error("Failed to save security settings");
+    } finally {
+      setSaving(null);
+    }
   };
 
-  const handleDeleteCustomField = (id: number) => {
-    setCustomFields(customFields.filter(f => f.id !== id));
-    toast.success("Custom field deleted");
+  const handleAddCustomField = async () => {
+    try {
+      const response = await api.createCustomField({
+        school_id: 1,
+        entity: "student",
+        name: "",
+        label: "",
+        type: "text",
+        options: []
+      });
+      
+      if (response.success && response.data) {
+        setCustomFields([...customFields, response.data as CustomField]);
+        toast.success("Custom field added");
+      } else {
+        toast.error(response.message || "Failed to add custom field");
+      }
+    } catch (error) {
+      console.error("Failed to add custom field:", error);
+      toast.error("Failed to add custom field");
+    }
+  };
+
+  const handleDeleteCustomField = async (id: number) => {
+    try {
+      const response = await api.deleteCustomField(id);
+      if (response.success) {
+        setCustomFields(customFields.filter(f => f.id !== id));
+        toast.success("Custom field deleted");
+      } else {
+        toast.error(response.message || "Failed to delete custom field");
+      }
+    } catch (error) {
+      console.error("Failed to delete custom field:", error);
+      toast.error("Failed to delete custom field");
+    }
   };
 
   const isTabAllowed = (tab: string) => allowedTabs.includes(tab);
+
+  if (loading) {
+    return (
+      <DashboardLayout>
+        <div className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <Skeleton className="h-8 w-32" />
+              <Skeleton className="h-4 w-48 mt-2" />
+            </div>
+          </div>
+          <Card>
+            <CardHeader>
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="h-4 w-64" />
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                {[1, 2, 3, 4].map((i) => (
+                  <div key={i}>
+                    <Skeleton className="h-4 w-24 mb-2" />
+                    <Skeleton className="h-10 w-full" />
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>
@@ -261,8 +430,12 @@ const Settings = () => {
                       </Select>
                     </div>
                   </div>
-                  <Button onClick={handleSaveSchool} className="flex items-center gap-2">
-                    <Save className="h-4 w-4" />
+                  <Button onClick={handleSaveSchool} disabled={saving === "school"} className="flex items-center gap-2">
+                    {saving === "school" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Save className="h-4 w-4" />
+                    )}
                     Save Changes
                   </Button>
                 </CardContent>
@@ -301,26 +474,34 @@ const Settings = () => {
                         </tr>
                       </thead>
                       <tbody>
-                        {users.map((user) => (
-                          <tr key={user.id} className="border-b">
-                            <td className="p-3">{user.name}</td>
-                            <td className="p-3">{user.email}</td>
-                            <td className="p-3">
-                              <Badge variant={user.role === 'developer' ? 'default' : 'secondary'}>
-                                {user.role}
-                              </Badge>
-                            </td>
-                            <td className="p-3">
-                              <Badge variant={user.status === 'active' ? 'default' : 'destructive'}>
-                                {user.status}
-                              </Badge>
-                            </td>
-                            <td className="p-3 text-muted-foreground">{user.lastLogin}</td>
-                            <td className="p-3">
-                              <Button variant="ghost" size="sm" onClick={() => toast.success("Edit user dialog would open")}>Edit</Button>
+                        {users.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="p-6 text-center text-muted-foreground">
+                              No users found
                             </td>
                           </tr>
-                        ))}
+                        ) : (
+                          users.map((user) => (
+                            <tr key={user.id} className="border-b">
+                              <td className="p-3">{user.name}</td>
+                              <td className="p-3">{user.email}</td>
+                              <td className="p-3">
+                                <Badge variant={user.role === 'developer' ? 'default' : 'secondary'}>
+                                  {user.role}
+                                </Badge>
+                              </td>
+                              <td className="p-3">
+                                <Badge variant={user.status === 'active' ? 'default' : 'destructive'}>
+                                  {user.status}
+                                </Badge>
+                              </td>
+                              <td className="p-3 text-muted-foreground">{user.last_login}</td>
+                              <td className="p-3">
+                                <Button variant="ghost" size="sm" onClick={() => toast.success("Edit user dialog would open")}>Edit</Button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -350,8 +531,8 @@ const Settings = () => {
                           <p className="text-sm text-muted-foreground">Receive notifications via email</p>
                         </div>
                         <Switch 
-                          checked={notificationSettings.emailNotifications}
-                          onCheckedChange={(v) => setNotificationSettings({...notificationSettings, emailNotifications: v})}
+                          checked={notificationSettings.email_notifications}
+                          onCheckedChange={(v) => setNotificationSettings({...notificationSettings, email_notifications: v})}
                         />
                       </div>
                       <div className="flex items-center justify-between">
@@ -360,8 +541,8 @@ const Settings = () => {
                           <p className="text-sm text-muted-foreground">Receive notifications via SMS</p>
                         </div>
                         <Switch 
-                          checked={notificationSettings.smsNotifications}
-                          onCheckedChange={(v) => setNotificationSettings({...notificationSettings, smsNotifications: v})}
+                          checked={notificationSettings.sms_notifications}
+                          onCheckedChange={(v) => setNotificationSettings({...notificationSettings, sms_notifications: v})}
                         />
                       </div>
                       <div className="flex items-center justify-between">
@@ -370,8 +551,8 @@ const Settings = () => {
                           <p className="text-sm text-muted-foreground">Receive browser push notifications</p>
                         </div>
                         <Switch 
-                          checked={notificationSettings.pushNotifications}
-                          onCheckedChange={(v) => setNotificationSettings({...notificationSettings, pushNotifications: v})}
+                          checked={notificationSettings.push_notifications}
+                          onCheckedChange={(v) => setNotificationSettings({...notificationSettings, push_notifications: v})}
                         />
                       </div>
                     </div>
@@ -383,36 +564,40 @@ const Settings = () => {
                       <div className="flex items-center justify-between p-4 border rounded-lg">
                         <Label>Attendance Alerts</Label>
                         <Switch 
-                          checked={notificationSettings.attendanceAlerts}
-                          onCheckedChange={(v) => setNotificationSettings({...notificationSettings, attendanceAlerts: v})}
+                          checked={notificationSettings.attendance_alerts}
+                          onCheckedChange={(v) => setNotificationSettings({...notificationSettings, attendance_alerts: v})}
                         />
                       </div>
                       <div className="flex items-center justify-between p-4 border rounded-lg">
                         <Label>Fee Reminders</Label>
                         <Switch 
-                          checked={notificationSettings.feeReminders}
-                          onCheckedChange={(v) => setNotificationSettings({...notificationSettings, feeReminders: v})}
+                          checked={notificationSettings.fee_reminders}
+                          onCheckedChange={(v) => setNotificationSettings({...notificationSettings, fee_reminders: v})}
                         />
                       </div>
                       <div className="flex items-center justify-between p-4 border rounded-lg">
                         <Label>Exam Notifications</Label>
                         <Switch 
-                          checked={notificationSettings.examNotifications}
-                          onCheckedChange={(v) => setNotificationSettings({...notificationSettings, examNotifications: v})}
+                          checked={notificationSettings.exam_notifications}
+                          onCheckedChange={(v) => setNotificationSettings({...notificationSettings, exam_notifications: v})}
                         />
                       </div>
                       <div className="flex items-center justify-between p-4 border rounded-lg">
                         <Label>Event Reminders</Label>
                         <Switch 
-                          checked={notificationSettings.eventReminders}
-                          onCheckedChange={(v) => setNotificationSettings({...notificationSettings, eventReminders: v})}
+                          checked={notificationSettings.event_reminders}
+                          onCheckedChange={(v) => setNotificationSettings({...notificationSettings, event_reminders: v})}
                         />
                       </div>
                     </div>
                   </div>
 
-                  <Button onClick={handleSaveNotifications} className="flex items-center gap-2">
-                    <Save className="h-4 w-4" />
+                  <Button onClick={handleSaveNotifications} disabled={saving === "notifications"} className="flex items-center gap-2">
+                    {saving === "notifications" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Save className="h-4 w-4" />
+                    )}
                     Save Changes
                   </Button>
                 </CardContent>
@@ -439,8 +624,8 @@ const Settings = () => {
                         <p className="text-sm text-muted-foreground">Require 2FA for all users</p>
                       </div>
                       <Switch 
-                        checked={securitySettings.twoFactorAuth}
-                        onCheckedChange={(v) => setSecuritySettings({...securitySettings, twoFactorAuth: v})}
+                        checked={securitySettings.two_factor_auth}
+                        onCheckedChange={(v) => setSecuritySettings({...securitySettings, two_factor_auth: v})}
                       />
                     </div>
                     <div className="flex items-center justify-between p-4 border rounded-lg">
@@ -449,13 +634,13 @@ const Settings = () => {
                         <p className="text-sm text-muted-foreground">In passwords</p>
                       </div>
                       <Switch 
-                        checked={securitySettings.requireSpecialChars}
-                        onCheckedChange={(v) => setSecuritySettings({...securitySettings, requireSpecialChars: v})}
+                        checked={securitySettings.require_special_chars}
+                        onCheckedChange={(v) => setSecuritySettings({...securitySettings, require_special_chars: v})}
                       />
                     </div>
                     <div className="space-y-2">
                       <Label>Session Timeout (minutes)</Label>
-                      <Select value={securitySettings.sessionTimeout} onValueChange={(v) => setSecuritySettings({...securitySettings, sessionTimeout: v})}>
+                      <Select value={securitySettings.session_timeout} onValueChange={(v) => setSecuritySettings({...securitySettings, session_timeout: v})}>
                         <SelectTrigger>
                           <SelectValue />
                         </SelectTrigger>
@@ -469,7 +654,7 @@ const Settings = () => {
                     </div>
                     <div className="space-y-2">
                       <Label>Password Expiry (days)</Label>
-                      <Select value={securitySettings.passwordExpiry} onValueChange={(v) => setSecuritySettings({...securitySettings, passwordExpiry: v})}>
+                      <Select value={securitySettings.password_expiry} onValueChange={(v) => setSecuritySettings({...securitySettings, password_expiry: v})}>
                         <SelectTrigger>
                           <SelectValue />
                         </SelectTrigger>
@@ -485,21 +670,25 @@ const Settings = () => {
                       <Label>Minimum Password Length</Label>
                       <Input 
                         type="number" 
-                        value={securitySettings.minPasswordLength}
-                        onChange={(e) => setSecuritySettings({...securitySettings, minPasswordLength: e.target.value})}
+                        value={securitySettings.min_password_length}
+                        onChange={(e) => setSecuritySettings({...securitySettings, min_password_length: e.target.value})}
                       />
                     </div>
                     <div className="space-y-2">
                       <Label>Max Login Attempts</Label>
                       <Input 
                         type="number" 
-                        value={securitySettings.loginAttempts}
-                        onChange={(e) => setSecuritySettings({...securitySettings, loginAttempts: e.target.value})}
+                        value={securitySettings.login_attempts}
+                        onChange={(e) => setSecuritySettings({...securitySettings, login_attempts: e.target.value})}
                       />
                     </div>
                   </div>
-                  <Button onClick={handleSaveSecurity} className="flex items-center gap-2">
-                    <Save className="h-4 w-4" />
+                  <Button onClick={handleSaveSecurity} disabled={saving === "security"} className="flex items-center gap-2">
+                    {saving === "security" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Save className="h-4 w-4" />
+                    )}
                     Save Changes
                   </Button>
                 </CardContent>
@@ -526,52 +715,59 @@ const Settings = () => {
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-4">
-                    {customFields.map((field, index) => (
-                      <div key={field.id} className="flex items-center gap-4 p-4 border rounded-lg">
-                        <div className="flex-1 grid grid-cols-1 md:grid-cols-4 gap-4">
-                          <div className="space-y-1">
-                            <Label className="text-xs">Entity</Label>
-                            <Select value={field.entity}>
-                              <SelectTrigger>
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="student">Student</SelectItem>
-                                <SelectItem value="teacher">Teacher</SelectItem>
-                                <SelectItem value="parent">Parent</SelectItem>
-                                <SelectItem value="staff">Staff</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </div>
-                          <div className="space-y-1">
-                            <Label className="text-xs">Field Name</Label>
-                            <Input value={field.name} placeholder="field_name" />
-                          </div>
-                          <div className="space-y-1">
-                            <Label className="text-xs">Label</Label>
-                            <Input value={field.label} placeholder="Display Label" />
-                          </div>
-                          <div className="space-y-1">
-                            <Label className="text-xs">Type</Label>
-                            <Select value={field.type}>
-                              <SelectTrigger>
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="text">Text</SelectItem>
-                                <SelectItem value="number">Number</SelectItem>
-                                <SelectItem value="date">Date</SelectItem>
-                                <SelectItem value="select">Dropdown</SelectItem>
-                                <SelectItem value="checkbox">Checkbox</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </div>
-                        </div>
-                        <Button variant="ghost" size="icon" onClick={() => handleDeleteCustomField(field.id)}>
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        </Button>
+                    {customFields.length === 0 ? (
+                      <div className="text-center py-8 text-muted-foreground">
+                        <Database className="w-12 h-12 mx-auto mb-4 opacity-50" />
+                        <p>No custom fields defined yet.</p>
                       </div>
-                    ))}
+                    ) : (
+                      customFields.map((field) => (
+                        <div key={field.id} className="flex items-center gap-4 p-4 border rounded-lg">
+                          <div className="flex-1 grid grid-cols-1 md:grid-cols-4 gap-4">
+                            <div className="space-y-1">
+                              <Label className="text-xs">Entity</Label>
+                              <Select value={field.entity}>
+                                <SelectTrigger>
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="student">Student</SelectItem>
+                                  <SelectItem value="teacher">Teacher</SelectItem>
+                                  <SelectItem value="parent">Parent</SelectItem>
+                                  <SelectItem value="staff">Staff</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Field Name</Label>
+                              <Input value={field.name} placeholder="field_name" />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Label</Label>
+                              <Input value={field.label} placeholder="Display Label" />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Type</Label>
+                              <Select value={field.type}>
+                                <SelectTrigger>
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="text">Text</SelectItem>
+                                  <SelectItem value="number">Number</SelectItem>
+                                  <SelectItem value="date">Date</SelectItem>
+                                  <SelectItem value="select">Dropdown</SelectItem>
+                                  <SelectItem value="checkbox">Checkbox</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </div>
+                          </div>
+                          <Button variant="ghost" size="icon" onClick={() => handleDeleteCustomField(field.id)}>
+                            <Trash2 className="h-4 w-4 text-destructive" />
+                          </Button>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </CardContent>
               </Card>

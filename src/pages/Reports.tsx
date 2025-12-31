@@ -1,16 +1,14 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   FileText,
   Plus,
   Download,
   Calendar,
-  Users,
   BarChart3,
-  PieChart,
-  TrendingUp,
   Filter,
   FileSpreadsheet,
   Printer,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,40 +24,87 @@ import {
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
+import { Skeleton } from "@/components/ui/skeleton";
+import api from "@/lib/api";
 
 interface ReportTemplate {
-  id: string;
+  id: number;
   name: string;
   description: string;
   category: string;
-  lastGenerated: string;
+  last_generated: string;
   frequency: string;
-  format: string[];
+  formats: string[];
 }
 
-const reportTemplates: ReportTemplate[] = [
-  { id: "R001", name: "Student Enrollment Report", description: "Complete list of enrolled students with demographics", category: "Students", lastGenerated: "2024-03-14", frequency: "Monthly", format: ["PDF", "Excel"] },
-  { id: "R002", name: "Attendance Summary", description: "Daily/weekly/monthly attendance statistics", category: "Attendance", lastGenerated: "2024-03-15", frequency: "Weekly", format: ["PDF", "Excel"] },
-  { id: "R003", name: "Fee Collection Report", description: "Overview of fee payments and outstanding balances", category: "Finance", lastGenerated: "2024-03-10", frequency: "Monthly", format: ["PDF", "Excel"] },
-  { id: "R004", name: "Academic Performance Report", description: "Grade-wise academic performance analysis", category: "Academics", lastGenerated: "2024-03-12", frequency: "Termly", format: ["PDF"] },
-  { id: "R005", name: "Teacher Workload Report", description: "Teaching hours and class assignments per teacher", category: "Staff", lastGenerated: "2024-03-08", frequency: "Monthly", format: ["PDF", "Excel"] },
-  { id: "R006", name: "Transport Route Report", description: "Bus routes, capacity, and student allocations", category: "Transport", lastGenerated: "2024-03-05", frequency: "Termly", format: ["PDF"] },
-  { id: "R007", name: "Library Usage Report", description: "Book circulation and popular titles", category: "Library", lastGenerated: "2024-03-01", frequency: "Monthly", format: ["PDF", "Excel"] },
-  { id: "R008", name: "Discipline Summary", description: "Incidents, merits, and demerits summary", category: "Discipline", lastGenerated: "2024-03-13", frequency: "Weekly", format: ["PDF"] },
-];
+interface ReportStats {
+  total_templates: number;
+  generated_this_month: number;
+  scheduled_reports: number;
+  categories: number;
+}
 
 const categories = ["All", "Students", "Attendance", "Finance", "Academics", "Staff", "Transport", "Library", "Discipline"];
 
 const Reports = () => {
   const [categoryFilter, setCategoryFilter] = useState("All");
   const [dateRange, setDateRange] = useState("this-month");
+  const [templates, setTemplates] = useState<ReportTemplate[]>([]);
+  const [stats, setStats] = useState<ReportStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [generating, setGenerating] = useState<number | null>(null);
 
-  const filteredReports = reportTemplates.filter((r) =>
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  const fetchData = async () => {
+    setLoading(true);
+    try {
+      const [templatesRes, statsRes] = await Promise.all([
+        api.getReportTemplates({ category: categoryFilter !== "All" ? categoryFilter : undefined }),
+        api.getReportStats(1) // Default school_id
+      ]);
+      
+      if (templatesRes.success) {
+        setTemplates((templatesRes.data as ReportTemplate[]) || []);
+      }
+      if (statsRes.success) {
+        setStats(statsRes.data as ReportStats);
+      }
+    } catch (error) {
+      console.error("Failed to fetch reports:", error);
+      toast.error("Failed to load reports");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const filteredReports = templates.filter((r) =>
     categoryFilter === "All" || r.category === categoryFilter
   );
 
-  const handleGenerate = (report: ReportTemplate, format: string) => {
-    toast.success(`Generating ${report.name} in ${format} format...`);
+  const handleGenerate = async (report: ReportTemplate, format: string) => {
+    setGenerating(report.id);
+    try {
+      const response = await api.generateReport(report.id, {
+        format,
+        date_range: dateRange
+      });
+      
+      if (response.success) {
+        toast.success(`${report.name} generated successfully in ${format} format`);
+        // Refresh to update last_generated
+        fetchData();
+      } else {
+        toast.error(response.message || "Failed to generate report");
+      }
+    } catch (error) {
+      console.error("Failed to generate report:", error);
+      toast.error("Failed to generate report");
+    } finally {
+      setGenerating(null);
+    }
   };
 
   const getCategoryColor = (category: string) => {
@@ -99,7 +144,11 @@ const Reports = () => {
                   <FileText className="w-5 h-5 text-primary" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">{reportTemplates.length}</p>
+                  {loading ? (
+                    <Skeleton className="h-8 w-12" />
+                  ) : (
+                    <p className="text-2xl font-bold">{stats?.total_templates || templates.length}</p>
+                  )}
                   <p className="text-sm text-muted-foreground">Report Templates</p>
                 </div>
               </div>
@@ -112,7 +161,11 @@ const Reports = () => {
                   <Download className="w-5 h-5 text-success" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">47</p>
+                  {loading ? (
+                    <Skeleton className="h-8 w-12" />
+                  ) : (
+                    <p className="text-2xl font-bold">{stats?.generated_this_month || 0}</p>
+                  )}
                   <p className="text-sm text-muted-foreground">Generated This Month</p>
                 </div>
               </div>
@@ -125,7 +178,11 @@ const Reports = () => {
                   <Calendar className="w-5 h-5 text-warning" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">5</p>
+                  {loading ? (
+                    <Skeleton className="h-8 w-12" />
+                  ) : (
+                    <p className="text-2xl font-bold">{stats?.scheduled_reports || 0}</p>
+                  )}
                   <p className="text-sm text-muted-foreground">Scheduled Reports</p>
                 </div>
               </div>
@@ -138,7 +195,11 @@ const Reports = () => {
                   <BarChart3 className="w-5 h-5 text-accent" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">{categories.length - 1}</p>
+                  {loading ? (
+                    <Skeleton className="h-8 w-12" />
+                  ) : (
+                    <p className="text-2xl font-bold">{stats?.categories || categories.length - 1}</p>
+                  )}
                   <p className="text-sm text-muted-foreground">Categories</p>
                 </div>
               </div>
@@ -185,41 +246,90 @@ const Reports = () => {
             </Card>
 
             {/* Report Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredReports.map((report) => (
-                <Card key={report.id} className="hover:shadow-lg transition-shadow">
-                  <CardHeader className="pb-3">
-                    <div className="flex items-start justify-between">
-                      <Badge className={getCategoryColor(report.category)}>{report.category}</Badge>
-                      <Badge variant="outline">{report.frequency}</Badge>
-                    </div>
-                    <CardTitle className="text-lg mt-2">{report.name}</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <p className="text-sm text-muted-foreground">{report.description}</p>
-                    <div className="text-xs text-muted-foreground flex items-center gap-1">
-                      <Calendar className="w-3 h-3" />
-                      Last generated: {new Date(report.lastGenerated).toLocaleDateString()}
-                    </div>
-                    <div className="flex gap-2 pt-2 border-t">
-                      {report.format.includes("PDF") && (
-                        <Button size="sm" variant="outline" onClick={() => handleGenerate(report, "PDF")}>
-                          <FileText className="w-4 h-4 mr-1" /> PDF
+            {loading ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {[1, 2, 3, 4, 5, 6].map((i) => (
+                  <Card key={i}>
+                    <CardHeader className="pb-3">
+                      <Skeleton className="h-6 w-20" />
+                      <Skeleton className="h-5 w-full mt-2" />
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <Skeleton className="h-4 w-full" />
+                      <Skeleton className="h-4 w-32" />
+                      <div className="flex gap-2 pt-2 border-t">
+                        <Skeleton className="h-8 w-16" />
+                        <Skeleton className="h-8 w-16" />
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            ) : filteredReports.length === 0 ? (
+              <Card>
+                <CardContent className="p-6 text-center">
+                  <FileText className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
+                  <h3 className="text-lg font-semibold mb-2">No Reports Found</h3>
+                  <p className="text-muted-foreground">No report templates available for this category.</p>
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {filteredReports.map((report) => (
+                  <Card key={report.id} className="hover:shadow-lg transition-shadow">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-start justify-between">
+                        <Badge className={getCategoryColor(report.category)}>{report.category}</Badge>
+                        <Badge variant="outline">{report.frequency}</Badge>
+                      </div>
+                      <CardTitle className="text-lg mt-2">{report.name}</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <p className="text-sm text-muted-foreground">{report.description}</p>
+                      <div className="text-xs text-muted-foreground flex items-center gap-1">
+                        <Calendar className="w-3 h-3" />
+                        Last generated: {report.last_generated ? new Date(report.last_generated).toLocaleDateString() : "Never"}
+                      </div>
+                      <div className="flex gap-2 pt-2 border-t">
+                        {(report.formats || ["PDF", "Excel"]).includes("PDF") && (
+                          <Button 
+                            size="sm" 
+                            variant="outline" 
+                            onClick={() => handleGenerate(report, "PDF")}
+                            disabled={generating === report.id}
+                          >
+                            {generating === report.id ? (
+                              <Loader2 className="w-4 h-4 mr-1 animate-spin" />
+                            ) : (
+                              <FileText className="w-4 h-4 mr-1" />
+                            )}
+                            PDF
+                          </Button>
+                        )}
+                        {(report.formats || ["PDF", "Excel"]).includes("Excel") && (
+                          <Button 
+                            size="sm" 
+                            variant="outline" 
+                            onClick={() => handleGenerate(report, "Excel")}
+                            disabled={generating === report.id}
+                          >
+                            {generating === report.id ? (
+                              <Loader2 className="w-4 h-4 mr-1 animate-spin" />
+                            ) : (
+                              <FileSpreadsheet className="w-4 h-4 mr-1" />
+                            )}
+                            Excel
+                          </Button>
+                        )}
+                        <Button size="sm" variant="ghost">
+                          <Printer className="w-4 h-4" />
                         </Button>
-                      )}
-                      {report.format.includes("Excel") && (
-                        <Button size="sm" variant="outline" onClick={() => handleGenerate(report, "Excel")}>
-                          <FileSpreadsheet className="w-4 h-4 mr-1" /> Excel
-                        </Button>
-                      )}
-                      <Button size="sm" variant="ghost">
-                        <Printer className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
           </TabsContent>
 
           <TabsContent value="builder" className="space-y-4">
@@ -232,7 +342,7 @@ const Reports = () => {
                   <div className="space-y-4">
                     <div>
                       <Label>Report Name</Label>
-                      <input type="text" className="w-full mt-1 p-2 border rounded-md" placeholder="Enter report name" />
+                      <input type="text" className="w-full mt-1 p-2 border rounded-md bg-background" placeholder="Enter report name" />
                     </div>
                     <div>
                       <Label>Data Source</Label>
@@ -250,8 +360,8 @@ const Reports = () => {
                     <div>
                       <Label>Date Range</Label>
                       <div className="grid grid-cols-2 gap-2 mt-1">
-                        <input type="date" className="p-2 border rounded-md" />
-                        <input type="date" className="p-2 border rounded-md" />
+                        <input type="date" className="p-2 border rounded-md bg-background" />
+                        <input type="date" className="p-2 border rounded-md bg-background" />
                       </div>
                     </div>
                   </div>
