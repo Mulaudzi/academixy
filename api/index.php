@@ -3,7 +3,7 @@
  * Academixy API Entry Point
  */
 
-// === CORS FIX - ALLOW PRODUCTION DOMAINS, LOVABLE PREVIEW, AND LOCALHOST ===
+// === CORS FIX: Allow both academixy.com and www.academixy.com ===
 $allowedOrigins = [
     'https://academixy.com',
     'https://www.academixy.com'
@@ -14,14 +14,17 @@ $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 // Check if origin is in allowed list
 if (in_array($origin, $allowedOrigins)) {
     header("Access-Control-Allow-Origin: $origin");
+    header("Vary: Origin");
 } elseif (preg_match('/^https:\/\/.*\.lovable\.app$/', $origin) || 
           preg_match('/^https:\/\/.*\.lovableproject\.com$/', $origin) ||
           preg_match('/^https:\/\/.*lovable\.dev$/', $origin)) {
     // Allow Lovable preview domains
     header("Access-Control-Allow-Origin: $origin");
+    header("Vary: Origin");
 } elseif (strpos($origin, 'localhost') !== false || strpos($origin, '127.0.0.1') !== false) {
     // Allow localhost for development
     header("Access-Control-Allow-Origin: $origin");
+    header("Vary: Origin");
 } elseif (empty($origin)) {
     // No origin header (direct API calls, curl, etc.)
     header('Access-Control-Allow-Origin: *');
