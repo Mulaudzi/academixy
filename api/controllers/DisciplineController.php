@@ -143,6 +143,33 @@ class DisciplineController {
         return $this->error('Failed to resolve record', 500);
     }
 
+    public function destroy($id) {
+        $this->rbac->requirePermission('discipline.delete');
+        
+        // Verify record exists
+        $stmt = $this->db->prepare("SELECT * FROM discipline_records WHERE id = ?");
+        $stmt->bind_param("i", $id);
+        $stmt->execute();
+        $record = $stmt->get_result()->fetch_assoc();
+
+        if (!$record) {
+            return $this->error('Discipline record not found', 404);
+        }
+
+        $user = $this->auth->authenticate();
+
+        // Delete the record
+        $stmt = $this->db->prepare("DELETE FROM discipline_records WHERE id = ?");
+        $stmt->bind_param("i", $id);
+
+        if ($stmt->execute()) {
+            $this->logAudit('discipline.deleted', 'discipline_records', $id, $user['user_id']);
+            return $this->success(null, 'Discipline record deleted successfully');
+        }
+
+        return $this->error('Failed to delete discipline record', 500);
+    }
+
     public function notifyParent($id) {
         $this->rbac->requirePermission('discipline.notify');
         
