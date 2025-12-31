@@ -52,6 +52,9 @@ import { StaffFormWizard } from "@/components/forms";
 import { useStaff } from "@/hooks/useApi";
 import { PageSkeleton } from "@/components/ui/loading-skeleton";
 import { ErrorDisplay } from "@/components/ui/error-boundary";
+import { ExportDropdown } from "@/components/export/ExportDropdown";
+import { DeleteConfirmationModal } from "@/components/modals";
+import api from "@/lib/api";
 
 interface Staff {
   id: string;
@@ -76,6 +79,9 @@ const StaffPage = () => {
   const [departmentFilter, setDepartmentFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [staffToDelete, setStaffToDelete] = useState<Staff | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
     fetchStaff();
@@ -126,6 +132,31 @@ const StaffPage = () => {
       toast.success("Staff member added successfully");
     } else {
       toast.error(result.error || "Failed to add staff member");
+    }
+  };
+
+  const handleDeleteClick = (member: Staff) => {
+    setStaffToDelete(member);
+    setDeleteModalOpen(true);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!staffToDelete) return;
+    setIsDeleting(true);
+    try {
+      const response = await api.deleteStaff(Number(staffToDelete.id));
+      if (response.success) {
+        toast.success(`${staffToDelete.first_name} ${staffToDelete.last_name} has been deleted.`);
+        fetchStaff();
+      } else {
+        toast.error(response.message || "Failed to delete staff member");
+      }
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to delete staff member");
+    } finally {
+      setIsDeleting(false);
+      setDeleteModalOpen(false);
+      setStaffToDelete(null);
     }
   };
 

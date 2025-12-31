@@ -52,6 +52,9 @@ import { ParentFormWizard } from "@/components/forms";
 import { useParents, useStudents } from "@/hooks/useApi";
 import { PageSkeleton } from "@/components/ui/loading-skeleton";
 import { ErrorDisplay } from "@/components/ui/error-boundary";
+import { ExportDropdown } from "@/components/export/ExportDropdown";
+import { DeleteConfirmationModal } from "@/components/modals";
+import api from "@/lib/api";
 
 interface Parent {
   id: string;
@@ -74,6 +77,9 @@ const Parents = () => {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isLinkOpen, setIsLinkOpen] = useState(false);
   const [selectedParent, setSelectedParent] = useState<Parent | null>(null);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [parentToDelete, setParentToDelete] = useState<Parent | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
     fetchParents();
@@ -141,6 +147,31 @@ const Parents = () => {
       toast.success(`Linked ${student.name} as ${relation}`);
     } else {
       toast.error(result.error || "Failed to link student");
+    }
+  };
+
+  const handleDeleteClick = (parent: Parent) => {
+    setParentToDelete(parent);
+    setDeleteModalOpen(true);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!parentToDelete) return;
+    setIsDeleting(true);
+    try {
+      const response = await api.deleteParent(Number(parentToDelete.id));
+      if (response.success) {
+        toast.success(`${parentToDelete.first_name} ${parentToDelete.last_name} has been deleted successfully.`);
+        fetchParents();
+      } else {
+        toast.error(response.message || "Failed to delete parent");
+      }
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to delete parent");
+    } finally {
+      setIsDeleting(false);
+      setDeleteModalOpen(false);
+      setParentToDelete(null);
     }
   };
 
@@ -269,6 +300,18 @@ const Parents = () => {
                   <SelectItem value="inactive">Inactive</SelectItem>
                 </SelectContent>
               </Select>
+              <ExportDropdown 
+                module="parents" 
+                data={filteredParents.map(p => ({
+                  name: `${p.first_name} ${p.last_name}`,
+                  email: p.email,
+                  phone: p.phone,
+                  occupation: p.occupation,
+                  linked_students: p.linked_students.map(s => s.name).join("; "),
+                  status: p.status,
+                }))}
+                filename="parents_export"
+              />
             </div>
           </CardContent>
         </Card>
@@ -355,7 +398,10 @@ const Parents = () => {
                           <DropdownMenuItem>
                             <Edit className="w-4 h-4 mr-2" /> Edit
                           </DropdownMenuItem>
-                          <DropdownMenuItem className="text-destructive">
+                          <DropdownMenuItem 
+                            className="text-destructive"
+                            onClick={() => handleDeleteClick(parent)}
+                          >
                             <Trash2 className="w-4 h-4 mr-2" /> Delete
                           </DropdownMenuItem>
                         </DropdownMenuContent>
@@ -399,6 +445,15 @@ const Parents = () => {
             </div>
           </DialogContent>
         </Dialog>
+
+        <DeleteConfirmationModal
+          open={deleteModalOpen}
+          onOpenChange={setDeleteModalOpen}
+          title="Delete Parent"
+          description={`Are you sure you want to delete ${parentToDelete?.first_name} ${parentToDelete?.last_name}? This action cannot be undone.`}
+          onConfirm={handleDeleteConfirm}
+          isLoading={isDeleting}
+        />
       </div>
     </DashboardLayout>
   );
