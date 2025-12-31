@@ -13,108 +13,132 @@
 @import "@fontsource/inter/700.css";
 
 /* Academixy Design System - Elite Academic Aesthetic */
+/* Color System: Emerald Primary, Navy Sidebar, Gold Accent */
 
 @layer base {
   :root {
-    /* Core Brand Colors */
-    --primary: 164 87% 17%;           /* Emerald Green #064E3B */
-    --primary-foreground: 43 65% 95%;
-    --primary-light: 164 70% 25%;
-    --primary-dark: 164 90% 12%;
+    /* Core Brand Colors - Emerald Primary */
+    --primary: 161 87% 15%;              /* Emerald #064E3B */
+    --primary-foreground: 0 0% 100%;     /* White text on primary */
+    --primary-light: 160 60% 20%;        /* Hover: #053A2C */
+    --primary-dark: 161 90% 12%;
+    --primary-soft: 152 76% 91%;         /* Soft tint: #D1FAE5 */
     
-    --secondary: 222 47% 11%;          /* Navy #0F172A */
+    /* Secondary - Navy */
+    --secondary: 222 47% 11%;            /* Navy #0F172A */
     --secondary-foreground: 220 14% 96%;
+    --secondary-hover: 222 40% 15%;      /* #1E293B */
     
-    --accent: 43 65% 52%;              /* Soft Gold #D4AF37 */
-    --accent-foreground: 222 47% 11%;
-    --accent-light: 43 70% 65%;
-    --accent-dark: 43 65% 40%;
+    /* Accent - Soft Gold (use sparingly) */
+    --accent: 43 67% 52%;                /* Gold #D4AF37 */
+    --accent-foreground: 222 47% 11%;    /* Navy text on gold */
+    --accent-light: 43 75% 80%;          /* Gold tint: #F6E7B5 */
+    --accent-dark: 43 67% 40%;
     
-    --background: 220 14% 96%;         /* Warm Gray #F3F4F6 */
-    --foreground: 217 33% 17%;         /* Dark Slate #1E293B */
+    /* App Background */
+    --background: 220 14% 96%;           /* Warm Gray #F3F4F6 */
+    --foreground: 217 33% 17%;           /* Dark Slate #1E293B */
     
     /* Surface Colors */
-    --card: 0 0% 100%;
+    --card: 0 0% 100%;                   /* Pure White #FFFFFF */
     --card-foreground: 217 33% 17%;
     
     --popover: 0 0% 100%;
     --popover-foreground: 217 33% 17%;
     
-    --muted: 220 14% 92%;
-    --muted-foreground: 217 20% 45%;
+    --muted: 220 14% 92%;                /* Hover surface: #E5E7EB */
+    --muted-foreground: 215 16% 47%;     /* Slate Gray: #64748B */
     
-    --border: 220 14% 88%;
-    --input: 220 14% 88%;
-    --ring: 164 87% 17%;
+    /* Borders & Inputs */
+    --border: 220 13% 84%;               /* Divider: #D1D5DB */
+    --input: 220 13% 84%;
+    --ring: 161 87% 15%;
     
-    --destructive: 0 72% 51%;
+    /* Status Colors */
+    --destructive: 0 72% 51%;            /* Muted Red: #DC2626 */
     --destructive-foreground: 0 0% 100%;
     
-    --success: 142 72% 29%;
+    --success: 142 72% 29%;              /* Emerald success */
     --success-foreground: 0 0% 100%;
     
-    --warning: 38 92% 50%;
+    --warning: 43 67% 52%;               /* Soft Gold warning */
     --warning-foreground: 222 47% 11%;
     
-    --radius: 0.5rem;
+    --radius: 0.625rem;                  /* 10px - between 8-12px */
     
     /* Gradients */
-    --gradient-hero: linear-gradient(135deg, hsl(164 87% 17%) 0%, hsl(164 70% 25%) 50%, hsl(222 47% 11%) 100%);
-    --gradient-gold: linear-gradient(135deg, hsl(43 65% 52%) 0%, hsl(43 70% 65%) 100%);
-    --gradient-dark: linear-gradient(180deg, hsl(222 47% 11%) 0%, hsl(222 47% 8%) 100%);
+    --gradient-hero: linear-gradient(135deg, hsl(161 87% 15%) 0%, hsl(160 60% 20%) 50%, hsl(222 47% 11%) 100%);
+    --gradient-gold: linear-gradient(135deg, hsl(43 67% 52%) 0%, hsl(43 75% 70%) 100%);
+    --gradient-dark: linear-gradient(180deg, hsl(222 47% 11%) 0%, hsl(222 47% 5%) 100%);
     --gradient-card: linear-gradient(180deg, hsl(0 0% 100%) 0%, hsl(220 14% 98%) 100%);
     
-    /* Shadows */
-    --shadow-sm: 0 1px 2px 0 hsl(217 33% 17% / 0.05);
-    --shadow-md: 0 4px 6px -1px hsl(217 33% 17% / 0.1), 0 2px 4px -2px hsl(217 33% 17% / 0.1);
-    --shadow-lg: 0 10px 15px -3px hsl(217 33% 17% / 0.1), 0 4px 6px -4px hsl(217 33% 17% / 0.1);
-    --shadow-xl: 0 20px 25px -5px hsl(217 33% 17% / 0.1), 0 8px 10px -6px hsl(217 33% 17% / 0.1);
-    --shadow-glow: 0 0 40px hsl(164 87% 17% / 0.3);
-    --shadow-gold: 0 0 30px hsl(43 65% 52% / 0.3);
+    /* Shadows - Soft & Elegant */
+    --shadow-sm: 0 1px 2px 0 hsl(217 33% 17% / 0.03);
+    --shadow-md: 0 2px 6px hsl(0 0% 0% / 0.05);
+    --shadow-lg: 0 4px 12px -2px hsl(217 33% 17% / 0.08);
+    --shadow-xl: 0 12px 24px -4px hsl(217 33% 17% / 0.1);
+    --shadow-glow: 0 0 40px hsl(161 87% 15% / 0.25);
+    --shadow-gold: 0 0 30px hsl(43 67% 52% / 0.25);
     
     /* Typography */
     --font-display: "Playfair Display", Georgia, serif;
     --font-body: "Inter", system-ui, sans-serif;
     
-    /* Sidebar */
-    --sidebar-background: 222 47% 11%;
+    /* Sidebar - Navy Theme */
+    --sidebar-background: 222 47% 11%;   /* Navy #0F172A */
     --sidebar-foreground: 220 14% 96%;
-    --sidebar-primary: 164 87% 17%;
+    --sidebar-primary: 161 87% 15%;      /* Emerald */
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 222 47% 16%;
+    --sidebar-accent: 222 40% 15%;       /* Hover: #1E293B */
     --sidebar-accent-foreground: 220 14% 96%;
-    --sidebar-border: 222 47% 18%;
-    --sidebar-ring: 164 87% 17%;
+    --sidebar-border: 222 40% 18%;
+    --sidebar-ring: 161 87% 15%;
   }
 
   .dark {
-    --background: 222 47% 8%;
-    --foreground: 220 14% 96%;
+    --background: 222 47% 5%;            /* Deep dark: #020617 */
+    --foreground: 220 14% 90%;           /* Light text: #E5E7EB */
     
-    --card: 222 47% 11%;
-    --card-foreground: 220 14% 96%;
+    --card: 222 47% 8%;                  /* Card dark: #0F172A-ish */
+    --card-foreground: 220 14% 90%;
     
-    --popover: 222 47% 11%;
-    --popover-foreground: 220 14% 96%;
+    --popover: 222 47% 8%;
+    --popover-foreground: 220 14% 90%;
     
-    --primary: 164 70% 35%;
-    --primary-foreground: 222 47% 11%;
+    --primary: 161 70% 32%;              /* Brighter emerald for dark mode */
+    --primary-foreground: 0 0% 100%;
     
-    --secondary: 220 14% 20%;
-    --secondary-foreground: 220 14% 96%;
+    --secondary: 220 14% 16%;
+    --secondary-foreground: 220 14% 90%;
     
-    --muted: 222 47% 15%;
+    --muted: 222 47% 12%;
     --muted-foreground: 220 14% 65%;
     
-    --accent: 43 65% 52%;
+    --accent: 43 67% 52%;                /* Gold stays consistent */
     --accent-foreground: 222 47% 11%;
     
-    --border: 222 47% 18%;
-    --input: 222 47% 18%;
-    --ring: 164 70% 35%;
+    --border: 222 40% 18%;
+    --input: 222 40% 18%;
+    --ring: 161 70% 32%;
     
-    --destructive: 0 62% 30%;
+    --destructive: 0 62% 45%;
     --destructive-foreground: 0 0% 100%;
+    
+    --success: 142 60% 40%;
+    --success-foreground: 0 0% 100%;
+    
+    --warning: 43 67% 52%;
+    --warning-foreground: 222 47% 11%;
+    
+    /* Dark Sidebar */
+    --sidebar-background: 222 47% 5%;
+    --sidebar-foreground: 220 14% 90%;
+    --sidebar-primary: 161 70% 32%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 222 47% 12%;
+    --sidebar-accent-foreground: 220 14% 90%;
+    --sidebar-border: 222 40% 15%;
+    --sidebar-ring: 161 70% 32%;
   }
 }
 
@@ -130,15 +154,51 @@
   body {
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-body);
+    font-size: 14px;
+    line-height: 1.6;
   }
 
-  h1, h2, h3, h4, h5, h6 {
+  /* Typography Scale */
+  h1 {
+    font-family: var(--font-display);
+    @apply text-[28px] sm:text-[32px] font-semibold tracking-tight;
+  }
+  
+  h2 {
+    font-family: var(--font-display);
+    @apply text-[20px] sm:text-[24px] font-semibold tracking-tight;
+  }
+  
+  h3 {
+    font-family: var(--font-display);
+    @apply text-[16px] sm:text-[18px] font-semibold tracking-tight;
+  }
+  
+  h4, h5, h6 {
     font-family: var(--font-display);
     @apply font-semibold tracking-tight;
+  }
+
+  /* Body text */
+  p, span, div {
+    font-family: var(--font-body);
+  }
+
+  /* Labels */
+  label {
+    font-family: var(--font-body);
+    @apply text-[12px] sm:text-[13px] font-medium;
+  }
+
+  /* Table text */
+  table {
+    font-family: var(--font-body);
+    @apply text-[13px] sm:text-[14px];
   }
 }
 
 @layer components {
+  /* Text Gradients */
   .text-gradient-hero {
     background: var(--gradient-hero);
     -webkit-background-clip: text;
@@ -153,6 +213,7 @@
     background-clip: text;
   }
   
+  /* Background Gradients */
   .bg-gradient-hero {
     background: var(--gradient-hero);
   }
@@ -169,6 +230,7 @@
     background: var(--gradient-card);
   }
   
+  /* Shadows */
   .shadow-glow {
     box-shadow: var(--shadow-glow);
   }
@@ -176,21 +238,76 @@
   .shadow-gold {
     box-shadow: var(--shadow-gold);
   }
+
+  .shadow-soft {
+    box-shadow: var(--shadow-md);
+  }
   
+  /* Card Styles */
   .card-elevated {
-    @apply bg-card rounded-lg border shadow-lg transition-all duration-300;
+    @apply bg-card rounded-xl border border-border transition-all duration-300;
+    box-shadow: var(--shadow-md);
   }
   
   .card-elevated:hover {
-    @apply shadow-xl -translate-y-1;
+    box-shadow: var(--shadow-lg);
+    @apply -translate-y-0.5;
   }
   
+  /* Glass Effect */
   .glass-effect {
-    @apply bg-white/80 backdrop-blur-lg border border-white/20;
+    @apply bg-card/80 backdrop-blur-lg border border-border/50;
+  }
+
+  /* Page Title - Prestige Style */
+  .page-title {
+    font-family: var(--font-display);
+    @apply text-[28px] sm:text-[32px] font-bold tracking-tight text-foreground;
+  }
+
+  /* Section Title */
+  .section-title {
+    font-family: var(--font-display);
+    @apply text-[20px] sm:text-[24px] font-semibold tracking-tight text-foreground;
+  }
+
+  /* Card Title */
+  .card-title {
+    font-family: var(--font-display);
+    @apply text-[16px] sm:text-[18px] font-semibold text-foreground;
+  }
+
+  /* Body Text */
+  .body-text {
+    font-family: var(--font-body);
+    @apply text-[14px] sm:text-[16px] font-normal text-foreground;
+  }
+
+  /* Table Text */
+  .table-text {
+    font-family: var(--font-body);
+    @apply text-[13px] sm:text-[14px] font-normal;
+  }
+
+  /* Label Text */
+  .label-text {
+    font-family: var(--font-body);
+    @apply text-[12px] sm:text-[13px] font-medium text-foreground;
+  }
+
+  /* Input focus styles */
+  input:focus, textarea:focus, select:focus {
+    @apply ring-2 ring-primary/20 border-primary;
+  }
+
+  /* Premium badge */
+  .badge-gold {
+    @apply bg-accent/10 text-accent border border-accent/20;
   }
 }
 
 @layer utilities {
+  /* Animations */
   .animate-float {
     animation: float 6s ease-in-out infinite;
   }
@@ -202,6 +319,10 @@
   .animate-pulse-slow {
     animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   }
+
+  .animate-fade-in {
+    animation: fadeIn 0.3s ease-out;
+  }
   
   @keyframes float {
     0%, 100% { transform: translateY(0px); }
@@ -211,5 +332,19 @@
   @keyframes shimmer {
     0% { background-position: -200% 0; }
     100% { background-position: 200% 0; }
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Spacing utilities for generous padding */
+  .p-generous {
+    @apply p-6 sm:p-8;
+  }
+
+  .p-card {
+    @apply p-5 sm:p-6;
   }
 }
