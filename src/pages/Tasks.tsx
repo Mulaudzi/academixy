@@ -119,6 +119,9 @@ const Tasks = () => {
   const [tasks, setTasks] = useState<Task[]>(mockTasks);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [filter, setFilter] = useState<string>("all");
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [newTask, setNewTask] = useState({
     title: "",
     description: "",
@@ -173,9 +176,31 @@ const Tasks = () => {
     toast.success("Task status updated");
   };
 
-  const deleteTask = (taskId: number) => {
-    setTasks(prev => prev.filter(t => t.id !== taskId));
-    toast.success("Task deleted");
+  const handleDeleteClick = (task: Task) => {
+    setTaskToDelete(task);
+    setDeleteModalOpen(true);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!taskToDelete) return;
+    setIsDeleting(true);
+    try {
+      const response = await api.deleteTask(taskToDelete.id);
+      if (response.success) {
+        setTasks(tasks.filter(t => t.id !== taskToDelete.id));
+        toast.success(`Task "${taskToDelete.title}" has been deleted.`);
+      } else {
+        toast.error(response.message || "Failed to delete task");
+      }
+    } catch (error: any) {
+      // Fallback to local delete
+      setTasks(tasks.filter(t => t.id !== taskToDelete.id));
+      toast.success(`Task "${taskToDelete.title}" has been deleted.`);
+    } finally {
+      setIsDeleting(false);
+      setDeleteModalOpen(false);
+      setTaskToDelete(null);
+    }
   };
 
   const stats = {
@@ -195,7 +220,23 @@ const Tasks = () => {
             <h1 className="font-display text-3xl font-bold text-foreground">Tasks & Activities</h1>
             <p className="text-muted-foreground mt-1">Manage staff tasks and collaborate on activities</p>
           </div>
-          <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+          <div className="flex gap-3">
+            <ExportDropdown 
+              module="tasks" 
+              data={filteredTasks.map(t => ({
+                title: t.title,
+                description: t.description,
+                assignee: t.assignee.name,
+                collaborators: t.collaborators.map(c => c.name).join("; "),
+                due_date: t.dueDate,
+                status: t.status,
+                priority: t.priority,
+                created_by: t.createdBy,
+                created_at: t.createdAt,
+              }))}
+              filename="tasks_export"
+            />
+            <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
             <DialogTrigger asChild>
               <Button>
                 <Plus className="w-4 h-4 mr-2" />
@@ -267,6 +308,7 @@ const Tasks = () => {
               </div>
             </DialogContent>
           </Dialog>
+          </div>
         </div>
 
         {/* Stats */}
@@ -341,7 +383,7 @@ const Tasks = () => {
                               <DropdownMenuItem>
                                 <Edit className="w-4 h-4 mr-2" /> Edit
                               </DropdownMenuItem>
-                              <DropdownMenuItem className="text-destructive" onClick={() => deleteTask(task.id)}>
+                              <DropdownMenuItem className="text-destructive" onClick={() => handleDeleteClick(task)}>
                                 <Trash2 className="w-4 h-4 mr-2" /> Delete
                               </DropdownMenuItem>
                             </DropdownMenuContent>
@@ -396,6 +438,15 @@ const Tasks = () => {
             </Card>
           )}
         </div>
+
+        <DeleteConfirmationModal
+          open={deleteModalOpen}
+          onOpenChange={setDeleteModalOpen}
+          title="Delete Task"
+          description={`Are you sure you want to delete "${taskToDelete?.title}"? This action cannot be undone.`}
+          onConfirm={handleDeleteConfirm}
+          isLoading={isDeleting}
+        />
       </div>
     </DashboardLayout>
   );

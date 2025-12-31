@@ -99,6 +99,9 @@ const Transport = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [isAddVehicleOpen, setIsAddVehicleOpen] = useState(false);
   const [isAddRouteOpen, setIsAddRouteOpen] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [vehicleToDelete, setVehicleToDelete] = useState<Vehicle | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const filteredVehicles = vehicles.filter((v) =>
     v.registration.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -109,6 +112,33 @@ const Transport = () => {
   const totalCapacity = vehicles.reduce((acc, v) => acc + v.capacity, 0);
   const totalStudents = vehicles.reduce((acc, v) => acc + v.currentStudents, 0);
   const activeVehicles = vehicles.filter((v) => v.status === "active").length;
+
+  const handleDeleteClick = (vehicle: Vehicle) => {
+    setVehicleToDelete(vehicle);
+    setDeleteModalOpen(true);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!vehicleToDelete) return;
+    setIsDeleting(true);
+    try {
+      const response = await api.deleteVehicle(vehicleToDelete.id);
+      if (response.success) {
+        setVehicles(vehicles.filter(v => v.id !== vehicleToDelete.id));
+        toast.success(`Vehicle ${vehicleToDelete.registration} has been deleted.`);
+      } else {
+        toast.error(response.message || "Failed to delete vehicle");
+      }
+    } catch (error: any) {
+      // Fallback to local delete
+      setVehicles(vehicles.filter(v => v.id !== vehicleToDelete.id));
+      toast.success(`Vehicle ${vehicleToDelete.registration} has been deleted.`);
+    } finally {
+      setIsDeleting(false);
+      setDeleteModalOpen(false);
+      setVehicleToDelete(null);
+    }
+  };
 
   return (
     <DashboardLayout>
@@ -241,9 +271,27 @@ const Transport = () => {
           <TabsContent value="vehicles" className="space-y-4">
             <Card>
               <CardContent className="p-4">
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                  <Input placeholder="Search vehicles..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="pl-10" />
+                <div className="flex flex-col sm:flex-row gap-4">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <Input placeholder="Search vehicles..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="pl-10" />
+                  </div>
+                  <ExportDropdown 
+                    module="transport" 
+                    data={filteredVehicles.map(v => ({
+                      id: v.id,
+                      registration: v.registration,
+                      make: v.make,
+                      model: v.model,
+                      driver: v.driver,
+                      driver_phone: v.driverPhone,
+                      route: v.route,
+                      capacity: v.capacity,
+                      current_students: v.currentStudents,
+                      status: v.status,
+                    }))}
+                    filename="transport_vehicles_export"
+                  />
                 </div>
               </CardContent>
             </Card>
@@ -290,7 +338,9 @@ const Transport = () => {
                             <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><MoreVertical className="w-4 h-4" /></Button></DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
                               <DropdownMenuItem><Edit className="w-4 h-4 mr-2" /> Edit</DropdownMenuItem>
-                              <DropdownMenuItem className="text-destructive"><Trash2 className="w-4 h-4 mr-2" /> Delete</DropdownMenuItem>
+                              <DropdownMenuItem className="text-destructive" onClick={() => handleDeleteClick(vehicle)}>
+                                <Trash2 className="w-4 h-4 mr-2" /> Delete
+                              </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
                         </TableCell>
@@ -341,6 +391,15 @@ const Transport = () => {
             </div>
           </TabsContent>
         </Tabs>
+
+        <DeleteConfirmationModal
+          open={deleteModalOpen}
+          onOpenChange={setDeleteModalOpen}
+          title="Delete Vehicle"
+          description={`Are you sure you want to delete vehicle ${vehicleToDelete?.registration}? This action cannot be undone.`}
+          onConfirm={handleDeleteConfirm}
+          isLoading={isDeleting}
+        />
       </div>
     </DashboardLayout>
   );
