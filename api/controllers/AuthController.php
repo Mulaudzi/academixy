@@ -279,6 +279,123 @@ class AuthController {
         ], 'Impersonation successful');
     }
 
+    /**
+     * Request password reset
+     */
+    public function forgotPassword($data) {
+        $email = $data['email'] ?? '';
+
+        if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return $this->error('Valid email is required', 400);
+        }
+
+        // Find user
+        $stmt = $this->db->prepare("SELECT id, first_name, email FROM users WHERE email = ? AND status = 'active'");
+        $stmt->execute([$email]);
+        $user = $stmt->fetch();
+
+        // Always return success to prevent email enumeration
+        if (!$user) {
+            return $this->success(null, 'If an account exists with that email, a reset link has been sent.');
+        }
+
+        // Generate reset token
+        $token = bin2hex(random_bytes(32));
+        $expiry = date('Y-m-d H:i:s', strtotime('+1 hour'));
+
+        // Invalidate existing tokens
+        $stmt = $this->db->prepare("UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL");
+        $stmt->execute([$user['id']]);
+
+        // Create new reset token
+        $stmt = $this->db->prepare("
+            INSERT INTO password_resets (user_id, token, expires_at, created_at)
+            VALUES (?, ?, ?, NOW())
+        ");
+        $stmt->execute([$user['id'], $token, $expiry]);
+
+        // Send email
+        require_once __DIR__ . '/../config/email.php';
+        $emailService = EmailService::getInstance();
+        $emailService->sendPasswordReset($user['email'], $token, $user['first_name']);
+
+        $this->logAudit($user['id'], 'password_reset_request', 'Password reset requested');
+
+        return $this->success(null, 'If an account exists with that email, a reset link has been sent.');
+    }
+
+    /**
+     * Verify reset token
+     */
+    public function verifyResetToken($data) {
+        $token = $data['token'] ?? '';
+
+        if (empty($token)) {
+            return $this->error('Token is required', 400);
+        }
+
+        $stmt = $this->db->prepare("
+            SELECT pr.*, u.email, u.first_name
+            FROM password_resets pr
+            JOIN users u ON pr.user_id = u.id
+            WHERE pr.token = ? AND pr.used_at IS NULL AND pr.expires_at > NOW()
+        ");
+        $stmt->execute([$token]);
+        $reset = $stmt->fetch();
+
+        if (!$reset) {
+            return $this->error('Invalid or expired reset token', 400);
+        }
+
+        return $this->success([
+            'valid' => true,
+            'email' => $reset['email']
+        ], 'Token is valid');
+    }
+
+    /**
+     * Reset password with token
+     */
+    public function resetPassword($data) {
+        $token = $data['token'] ?? '';
+        $newPassword = $data['password'] ?? '';
+
+        if (empty($token) || empty($newPassword)) {
+            return $this->error('Token and new password are required', 400);
+        }
+
+        if (strlen($newPassword) < 8) {
+            return $this->error('Password must be at least 8 characters', 400);
+        }
+
+        // Find valid reset token
+        $stmt = $this->db->prepare("
+            SELECT pr.*, u.email
+            FROM password_resets pr
+            JOIN users u ON pr.user_id = u.id
+            WHERE pr.token = ? AND pr.used_at IS NULL AND pr.expires_at > NOW()
+        ");
+        $stmt->execute([$token]);
+        $reset = $stmt->fetch();
+
+        if (!$reset) {
+            return $this->error('Invalid or expired reset token', 400);
+        }
+
+        // Update password
+        $hashedPassword = password_hash($newPassword, PASSWORD_ARGON2ID);
+        $stmt = $this->db->prepare("UPDATE users SET password = ?, updated_at = NOW() WHERE id = ?");
+        $stmt->execute([$hashedPassword, $reset['user_id']]);
+
+        // Mark token as used
+        $stmt = $this->db->prepare("UPDATE password_resets SET used_at = NOW() WHERE id = ?");
+        $stmt->execute([$reset['id']]);
+
+        $this->logAudit($reset['user_id'], 'password_reset_complete', 'Password reset via email token');
+
+        return $this->success(null, 'Password has been reset successfully. You can now log in.');
+    }
+
     private function assignRole($userId, $roleName) {
         $stmt = $this->db->prepare("SELECT id FROM roles WHERE role_name = ?");
         $stmt->execute([$roleName]);
