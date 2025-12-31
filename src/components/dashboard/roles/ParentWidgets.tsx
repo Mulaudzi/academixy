@@ -5,7 +5,7 @@ import { MetricChart } from "../widgets/MetricChart";
 import { TaskList } from "../widgets/TaskList";
 import { AlertWidget } from "../widgets/AlertWidget";
 import { ProfileInsights } from "../widgets/ProfileInsights";
-import { MessagesWidget, RealtimeActivity } from "../widgets";
+import { MessagesWidget, RealtimeActivity, PaymentDueWidget, ChildOverviewWidget } from "../widgets";
 import { DashboardSkeleton } from "./DeveloperWidgets";
 
 export const ParentWidgets = () => {
@@ -41,8 +41,27 @@ export const ParentWidgets = () => {
     priority: t.priority as "low" | "medium" | "high" | undefined,
   }));
 
+  const childrenData = [
+    { id: 1, name: "John Smith", grade: "Grade 10", avgScore: 82, attendance: 96, assignmentsComplete: 8, totalAssignments: 10 },
+    { id: 2, name: "Emma Smith", grade: "Grade 8", avgScore: 88, attendance: 98, assignmentsComplete: 12, totalAssignments: 12 },
+  ];
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="lg:col-span-2">
+        <ChildOverviewWidget 
+          children={childrenData} 
+          onViewChild={(id) => navigate(`/dashboard/grades`)} 
+        />
+      </div>
+
+      <PaymentDueWidget 
+        totalDue={17500}
+        totalPaid={45000}
+        onPayNow={() => navigate("/dashboard/payments")}
+        onViewAll={() => navigate("/dashboard/invoices")}
+      />
+
       <div className="lg:col-span-2">
         <ActivityList
           title="Children's Recent Grades"
