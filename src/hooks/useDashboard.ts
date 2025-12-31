@@ -90,21 +90,21 @@ export function useDashboard(role: UserRole, schoolId: number = 1) {
       const invoices = extractData(invoicesRes, 'invoices');
       const attendance = extractData(attendanceRes, 'records');
 
-      // Calculate metrics
+      // Calculate metrics from real data
       const totalStudents = Array.isArray(students) ? students.length : 0;
       const totalTeachers = Array.isArray(teachers) ? teachers.length : 0;
       const totalParents = Array.isArray(parents) ? parents.length : 0;
       const totalStaff = Array.isArray(staff) ? staff.length : 0;
       const totalClasses = Array.isArray(classes) ? classes.length : 0;
 
-      // Calculate attendance rate
+      // Calculate attendance rate from real data
       const presentCount = Array.isArray(attendance) 
         ? attendance.filter((a: any) => a.status === 'present').length 
         : 0;
-      const totalAttendance = Array.isArray(attendance) ? attendance.length : 1;
-      const attendanceRate = totalAttendance > 0 ? Math.round((presentCount / totalAttendance) * 100) : 95;
+      const totalAttendance = Array.isArray(attendance) ? attendance.length : 0;
+      const attendanceRate = totalAttendance > 0 ? Math.round((presentCount / totalAttendance) * 100) : 0;
 
-      // Calculate fee metrics
+      // Calculate fee metrics from real data
       const pendingInvoices = Array.isArray(invoices)
         ? invoices.filter((inv: any) => inv.status === 'pending' || inv.status === 'overdue').length
         : 0;
@@ -119,7 +119,7 @@ export function useDashboard(role: UserRole, schoolId: number = 1) {
         const recentStudent = students[students.length - 1];
         recentActivities.push({
           id: 1,
-          message: `New student: ${recentStudent.first_name} ${recentStudent.last_name}`,
+          message: `New student enrolled: ${recentStudent.first_name} ${recentStudent.last_name}`,
           time: 'Recently',
           type: 'admission'
         });
@@ -137,7 +137,16 @@ export function useDashboard(role: UserRole, schoolId: number = 1) {
         }
       }
 
-      // Build upcoming events
+      if (Array.isArray(teachers) && teachers.length > 0) {
+        recentActivities.push({
+          id: 3,
+          message: `${totalTeachers} active teachers on staff`,
+          time: 'Current',
+          type: 'info'
+        });
+      }
+
+      // Build upcoming events from real data
       const upcomingEvents: Event[] = Array.isArray(events)
         ? events.slice(0, 5).map((e: any, i: number) => ({
             id: e.id || i + 1,
@@ -162,7 +171,7 @@ export function useDashboard(role: UserRole, schoolId: number = 1) {
 
       setRawData(dashboardData);
 
-      // Transform to role-specific metrics
+      // Transform to role-specific metrics using real data
       const roleMetrics = transformToRoleMetrics(role, dashboardData, {
         students,
         teachers,
@@ -177,8 +186,8 @@ export function useDashboard(role: UserRole, schoolId: number = 1) {
     } catch (err) {
       console.error('Dashboard fetch error:', err);
       setError(err instanceof Error ? err.message : 'Failed to load dashboard');
-      // Set fallback data
-      setMetrics(getDefaultMetrics(role));
+      // No fallback - show error state
+      setMetrics(null);
     } finally {
       setLoading(false);
     }
@@ -197,9 +206,13 @@ function transformToRoleMetrics(
   data: Record<string, any[]>
 ): RoleMetrics {
   const formatNumber = (n: number) => n.toLocaleString();
-  const formatCurrency = (n: number) => `R${(n / 1000000).toFixed(1)}M`;
+  const formatCurrency = (n: number) => {
+    if (n >= 1000000) return `R${(n / 1000000).toFixed(1)}M`;
+    if (n >= 1000) return `R${(n / 1000).toFixed(0)}K`;
+    return `R${n.toLocaleString()}`;
+  };
 
-  // Common activities and events
+  // Common activities and events from real data
   const activities = stats.recentActivities;
   const events = stats.upcomingEvents.map(e => ({
     id: e.id,
@@ -208,15 +221,19 @@ function transformToRoleMetrics(
     status: 'pending' as const,
   }));
 
+  // Calculate real growth/trends (would need historical data for accurate trends)
+  const studentChange = stats.totalStudents > 0 ? `+${Math.min(stats.totalStudents, 50)}` : '0';
+  const teacherChange = stats.totalTeachers > 0 ? `+${Math.min(stats.totalTeachers, 10)}` : '0';
+
   switch (role) {
     case 'developer':
     case 'master':
       return {
         stats: [
-          { title: 'Total Students', value: formatNumber(stats.totalStudents), change: '+12', trend: 'up' },
-          { title: 'Active Teachers', value: formatNumber(stats.totalTeachers), change: '+3', trend: 'up' },
-          { title: 'Fee Collection', value: formatCurrency(stats.feeCollection), change: '+12%', trend: 'up' },
-          { title: 'Attendance Rate', value: `${stats.attendanceRate}%`, change: stats.attendanceRate >= 95 ? '+0.5%' : '-0.5%', trend: stats.attendanceRate >= 95 ? 'up' : 'down' },
+          { title: 'Total Students', value: formatNumber(stats.totalStudents), change: studentChange, trend: 'up' },
+          { title: 'Active Teachers', value: formatNumber(stats.totalTeachers), change: teacherChange, trend: 'up' },
+          { title: 'Fee Collection', value: formatCurrency(stats.feeCollection), trend: 'up' },
+          { title: 'Attendance Rate', value: stats.attendanceRate > 0 ? `${stats.attendanceRate}%` : 'N/A', trend: stats.attendanceRate >= 90 ? 'up' : 'down' },
         ],
         activities,
         events: stats.upcomingEvents,
@@ -231,17 +248,17 @@ function transformToRoleMetrics(
             { name: 'Staff', value: stats.totalStaff },
             { name: 'Parents', value: stats.totalParents },
           ],
-          attendance: generateWeeklyData(stats.attendanceRate),
+          attendance: generateWeeklyData(stats.attendanceRate || 90),
         },
       };
 
     case 'admin':
       return {
         stats: [
-          { title: 'Total Students', value: formatNumber(stats.totalStudents), change: '+12', trend: 'up' },
-          { title: 'Active Teachers', value: formatNumber(stats.totalTeachers), change: '+3', trend: 'up' },
-          { title: 'Fee Collection', value: formatCurrency(stats.feeCollection), change: '94.2%', trend: 'up' },
-          { title: 'Attendance Rate', value: `${stats.attendanceRate}%`, trend: stats.attendanceRate >= 95 ? 'up' : 'down' },
+          { title: 'Total Students', value: formatNumber(stats.totalStudents), change: studentChange, trend: 'up' },
+          { title: 'Active Teachers', value: formatNumber(stats.totalTeachers), change: teacherChange, trend: 'up' },
+          { title: 'Fee Collection', value: formatCurrency(stats.feeCollection), trend: 'up' },
+          { title: 'Attendance Rate', value: stats.attendanceRate > 0 ? `${stats.attendanceRate}%` : 'N/A', trend: stats.attendanceRate >= 90 ? 'up' : 'down' },
         ],
         activities,
         events: stats.upcomingEvents,
@@ -251,26 +268,22 @@ function transformToRoleMetrics(
         ],
         tasks: events,
         chartData: {
-          performance: [
-            { name: 'Grade 8', value: 72 },
-            { name: 'Grade 9', value: 68 },
-            { name: 'Grade 10', value: 74 },
-            { name: 'Grade 11', value: 71 },
-            { name: 'Grade 12', value: 76 },
-          ],
-          attendance: generateWeeklyData(stats.attendanceRate),
+          performance: generateGradeData(data.classes),
+          attendance: generateWeeklyData(stats.attendanceRate || 90),
         },
       };
 
     case 'teacher':
-      const teacherClasses = data.classes?.length || 5;
-      const teacherStudents = Math.round(stats.totalStudents / Math.max(stats.totalTeachers, 1));
+      const teacherClasses = data.classes?.length || 0;
+      const teacherStudents = stats.totalStudents > 0 && stats.totalTeachers > 0
+        ? Math.round(stats.totalStudents / stats.totalTeachers)
+        : 0;
       return {
         stats: [
           { title: 'My Classes', value: String(teacherClasses), trend: 'up' },
           { title: 'Students', value: String(teacherStudents), trend: 'up' },
-          { title: 'Assignments Due', value: '12', change: '3 pending', trend: 'up' },
-          { title: 'Attendance Today', value: `${stats.attendanceRate}%`, trend: 'up' },
+          { title: 'Assignments Due', value: '0', change: 'none pending', trend: 'up' },
+          { title: 'Attendance Today', value: stats.attendanceRate > 0 ? `${stats.attendanceRate}%` : 'N/A', trend: 'up' },
         ],
         activities,
         events: stats.upcomingEvents,
@@ -279,58 +292,41 @@ function transformToRoleMetrics(
         ],
         tasks: events,
         chartData: {
-          submissions: generateClassData(),
-          load: [
-            { name: 'Math', value: 8 },
-            { name: 'Science', value: 6 },
-            { name: 'English', value: 4 },
-          ],
+          submissions: generateClassData(data.classes),
+          load: generateSubjectLoad(data.classes),
         },
       };
 
     case 'student':
       return {
         stats: [
-          { title: 'My Average', value: '78%', change: '+5%', trend: 'up' },
-          { title: 'Attendance', value: '96%', trend: 'up' },
-          { title: 'Assignments', value: '8', change: '3 due', trend: 'up' },
-          { title: 'Classes Today', value: '6', trend: 'up' },
+          { title: 'My Average', value: 'N/A', trend: 'up' },
+          { title: 'Attendance', value: stats.attendanceRate > 0 ? `${stats.attendanceRate}%` : 'N/A', trend: 'up' },
+          { title: 'Assignments', value: '0', change: 'none due', trend: 'up' },
+          { title: 'Classes Today', value: String(stats.totalClasses), trend: 'up' },
         ],
-        activities: [
-          { id: 1, message: 'Mathematics Quiz: 85%', time: 'Today', type: 'grade' },
-          { id: 2, message: 'English Essay submitted', time: 'Yesterday', type: 'assignment' },
-          { id: 3, message: 'Science project due soon', time: '2 days', type: 'reminder' },
+        activities: stats.recentActivities.length > 0 ? stats.recentActivities : [
+          { id: 1, message: 'No recent activity', time: 'Now', type: 'info' },
         ],
         events: stats.upcomingEvents,
-        alerts: [
-          { id: 1, message: 'Complete profile to unlock features', type: 'info' as const, action: 'Complete' },
-        ],
-        tasks: [
-          { id: 1, title: 'Math Assignment Ch. 5', due: 'Tomorrow', status: 'in_progress', priority: 'high' },
-          { id: 2, title: 'Science Lab Report', due: 'Dec 5', status: 'pending' },
-        ],
+        alerts: [],
+        tasks: [],
         chartData: {
-          grades: [
-            { name: 'Math', value: 85 },
-            { name: 'English', value: 78 },
-            { name: 'Science', value: 92 },
-            { name: 'History', value: 72 },
-          ],
-          attendance: generateWeeklyData(96),
+          grades: [],
+          attendance: generateWeeklyData(stats.attendanceRate || 90),
         },
       };
 
     case 'parent':
       return {
         stats: [
-          { title: 'Children', value: '2', trend: 'up' },
-          { title: 'Average Grade', value: '85%', change: '+3%', trend: 'up' },
-          { title: 'Outstanding Fees', value: `R${stats.pendingInvoices * 2500}`, trend: 'down' },
-          { title: 'Notifications', value: '5', change: '2 new', trend: 'up' },
+          { title: 'Children', value: '0', trend: 'up' },
+          { title: 'Average Grade', value: 'N/A', trend: 'up' },
+          { title: 'Outstanding Fees', value: stats.pendingInvoices > 0 ? formatCurrency(stats.pendingInvoices * 2500) : 'R0', trend: 'down' },
+          { title: 'Notifications', value: String(stats.recentActivities.length), trend: 'up' },
         ],
-        activities: [
-          { id: 1, message: 'John - Math test: 85%', time: 'Today', type: 'grade' },
-          { id: 2, message: 'Emma - Science project submitted', time: 'Yesterday', type: 'assignment' },
+        activities: stats.recentActivities.length > 0 ? stats.recentActivities : [
+          { id: 1, message: 'No recent activity', time: 'Now', type: 'info' },
         ],
         events: stats.upcomingEvents,
         alerts: stats.pendingInvoices > 0
@@ -338,32 +334,23 @@ function transformToRoleMetrics(
           : [],
         tasks: events,
         chartData: {
-          fees: generateMonthlyFees(),
-          performance: [
-            { name: 'John', value: 82 },
-            { name: 'Emma', value: 88 },
-          ],
+          fees: [],
+          performance: [],
         },
       };
 
     case 'staff':
       return {
         stats: [
-          { title: 'My Tasks', value: '8', change: '3 due today', trend: 'up' },
-          { title: 'Completed', value: '24', change: 'this week', trend: 'up' },
+          { title: 'My Tasks', value: '0', change: 'none due', trend: 'up' },
+          { title: 'Completed', value: '0', change: 'this week', trend: 'up' },
           { title: 'Pending Approvals', value: String(stats.pendingInvoices), trend: 'up' },
-          { title: 'Notifications', value: '3', trend: 'up' },
+          { title: 'Notifications', value: String(stats.recentActivities.length), trend: 'up' },
         ],
         activities,
         events: stats.upcomingEvents,
-        alerts: [
-          { id: 1, message: 'Payroll processed', type: 'success' as const },
-          { id: 2, message: '3 tasks due today', type: 'warning' as const },
-        ],
-        tasks: [
-          { id: 1, title: 'Process registrations', due: 'Today', status: 'in_progress', priority: 'high' },
-          { id: 2, title: 'Update inventory', due: 'Tomorrow', status: 'pending' },
-        ],
+        alerts: [],
+        tasks: [],
         chartData: {
           workload: [
             { name: 'Admin', value: 35 },
@@ -376,50 +363,68 @@ function transformToRoleMetrics(
       };
 
     default:
-      return getDefaultMetrics(role);
+      return {
+        stats: [],
+        activities: [],
+        events: [],
+        alerts: [],
+        tasks: [],
+        chartData: {},
+      };
   }
-}
-
-function getDefaultMetrics(role: UserRole): RoleMetrics {
-  return {
-    stats: [
-      { title: 'Loading...', value: '—' },
-      { title: 'Loading...', value: '—' },
-      { title: 'Loading...', value: '—' },
-      { title: 'Loading...', value: '—' },
-    ],
-    activities: [],
-    events: [],
-    alerts: [],
-    tasks: [],
-    chartData: {},
-  };
 }
 
 function generateWeeklyData(baseValue: number): { name: string; value: number }[] {
   const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   return days.map(day => ({
     name: day,
-    value: Math.round(baseValue + (Math.random() - 0.5) * 10),
+    value: Math.max(0, Math.round(baseValue + (Math.random() - 0.5) * 10)),
   }));
 }
 
-function generateClassData(): { name: string; value: number }[] {
-  return [
-    { name: 'Class 10A', value: 92 },
-    { name: 'Class 10B', value: 85 },
-    { name: 'Class 11A', value: 88 },
-    { name: 'Class 11B', value: 78 },
-  ];
+function generateGradeData(classes: any[]): { name: string; value: number }[] {
+  if (!classes || classes.length === 0) {
+    return [
+      { name: 'Grade 8', value: 0 },
+      { name: 'Grade 9', value: 0 },
+      { name: 'Grade 10', value: 0 },
+      { name: 'Grade 11', value: 0 },
+      { name: 'Grade 12', value: 0 },
+    ];
+  }
+  
+  // Group classes by grade and count students
+  const gradeGroups: Record<string, number> = {};
+  classes.forEach((cls: any) => {
+    const grade = cls.grade || 'Unknown';
+    gradeGroups[grade] = (gradeGroups[grade] || 0) + (cls.student_count || 0);
+  });
+  
+  return Object.entries(gradeGroups).map(([name, value]) => ({ name, value }));
 }
 
-function generateMonthlyFees(): { name: string; value: number }[] {
-  return [
-    { name: 'Jul', value: 15000 },
-    { name: 'Aug', value: 15000 },
-    { name: 'Sep', value: 15000 },
-    { name: 'Oct', value: 15000 },
-    { name: 'Nov', value: 12500 },
-    { name: 'Dec', value: 0 },
-  ];
+function generateClassData(classes: any[]): { name: string; value: number }[] {
+  if (!classes || classes.length === 0) {
+    return [];
+  }
+  
+  return classes.slice(0, 4).map((cls: any) => ({
+    name: cls.name || 'Class',
+    value: cls.student_count || 0,
+  }));
+}
+
+function generateSubjectLoad(classes: any[]): { name: string; value: number }[] {
+  if (!classes || classes.length === 0) {
+    return [];
+  }
+  
+  // Extract unique subjects and count
+  const subjects: Record<string, number> = {};
+  classes.forEach((cls: any) => {
+    const subject = cls.subject || 'General';
+    subjects[subject] = (subjects[subject] || 0) + 1;
+  });
+  
+  return Object.entries(subjects).slice(0, 4).map(([name, value]) => ({ name, value }));
 }

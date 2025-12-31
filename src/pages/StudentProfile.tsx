@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
@@ -18,6 +18,7 @@ import {
   Plus,
   Award,
   Activity,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,54 +27,190 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
+import { api } from "@/lib/api";
 
-const mockStudent = {
-  id: "STU001",
-  firstName: "Thabo",
-  lastName: "Molefe",
-  dateOfBirth: "2008-05-15",
-  gender: "Male",
-  email: "thabo.molefe@student.academixy.com",
-  phone: "+27 72 123 4567",
-  address: "45 Oak Avenue, Sandton, Johannesburg, 2196",
-  enrollmentDate: "2022-01-15",
-  grade: "Grade 10",
-  class: "10A",
-  status: "Active",
-  admissionNumber: "ADM2022001",
-  nationalId: "0805155012089",
-  photo: "",
-  bloodType: "O+",
-  allergies: ["Peanuts", "Dust"],
-  medicalConditions: ["Mild Asthma"],
-  emergencyContact: "+27 82 987 6543",
-  previousSchool: "Parktown Primary School",
-  previousGrade: "Grade 7",
-  transferDate: "2022-01-10",
-  extracurriculars: ["Soccer", "Chess Club", "Debate Society"],
-  notes: "Excellent student with leadership potential. Class prefect for 2024.",
-  parents: [
-    { id: "PAR001", name: "Sipho Molefe", relation: "Father", phone: "+27 82 111 2222", email: "sipho.molefe@email.com" },
-    { id: "PAR002", name: "Nomsa Molefe", relation: "Mother", phone: "+27 82 333 4444", email: "nomsa.molefe@email.com" },
-  ],
-  academicHistory: [
-    { year: "2023", grade: "Grade 9", average: 78, position: 5 },
-    { year: "2022", grade: "Grade 8", average: 75, position: 8 },
-  ],
-  attendance: { present: 156, absent: 4, late: 2, percentage: 96.3 },
-  fees: { total: 45000, paid: 45000, balance: 0, status: "Paid" },
-};
+interface StudentData {
+  id: string;
+  firstName: string;
+  lastName: string;
+  dateOfBirth: string;
+  gender: string;
+  email: string;
+  phone: string;
+  address: string;
+  enrollmentDate: string;
+  grade: string;
+  class: string;
+  status: string;
+  admissionNumber: string;
+  nationalId: string;
+  photo: string;
+  bloodType: string;
+  allergies: string[];
+  medicalConditions: string[];
+  emergencyContact: string;
+  previousSchool: string;
+  previousGrade: string;
+  transferDate: string;
+  extracurriculars: string[];
+  notes: string;
+  parents: { id: string; name: string; relation: string; phone: string; email: string }[];
+  academicHistory: { year: string; grade: string; average: number; position: number }[];
+  attendance: { present: number; absent: number; late: number; percentage: number };
+  fees: { total: number; paid: number; balance: number; status: string };
+}
 
 const StudentProfile = () => {
   const { id } = useParams();
   const [isEditing, setIsEditing] = useState(false);
-  const [student, setStudent] = useState(mockStudent);
+  const [loading, setLoading] = useState(true);
+  const [student, setStudent] = useState<StudentData | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleSave = () => {
-    setIsEditing(false);
-    toast.success("Student profile updated successfully");
+  useEffect(() => {
+    const fetchStudent = async () => {
+      if (!id) return;
+      
+      setLoading(true);
+      setError(null);
+      
+      try {
+        const response = await api.getStudent(parseInt(id));
+        if (response.success && response.data) {
+          const data = (response.data as any).student || response.data;
+          setStudent({
+            id: String(data.id || id),
+            firstName: data.first_name || '',
+            lastName: data.last_name || '',
+            dateOfBirth: data.date_of_birth || '',
+            gender: data.gender || '',
+            email: data.email || '',
+            phone: data.phone || '',
+            address: data.address || '',
+            enrollmentDate: data.enrollment_date || data.created_at || '',
+            grade: data.grade || '',
+            class: data.class_name || data.class || '',
+            status: data.status || 'Active',
+            admissionNumber: data.admission_number || `ADM${id}`,
+            nationalId: data.national_id || '',
+            photo: data.photo || '',
+            bloodType: data.blood_type || 'Unknown',
+            allergies: data.allergies ? (typeof data.allergies === 'string' ? data.allergies.split(',') : data.allergies) : [],
+            medicalConditions: data.medical_conditions ? (typeof data.medical_conditions === 'string' ? data.medical_conditions.split(',') : data.medical_conditions) : [],
+            emergencyContact: data.emergency_contact || '',
+            previousSchool: data.previous_school || '',
+            previousGrade: data.previous_grade || '',
+            transferDate: data.transfer_date || '',
+            extracurriculars: data.extracurriculars ? (typeof data.extracurriculars === 'string' ? data.extracurriculars.split(',') : data.extracurriculars) : [],
+            notes: data.notes || '',
+            parents: data.parents || [],
+            academicHistory: data.academic_history || [],
+            attendance: data.attendance || { present: 0, absent: 0, late: 0, percentage: 0 },
+            fees: data.fees || { total: 0, paid: 0, balance: 0, status: 'Pending' },
+          });
+        } else {
+          setError('Student not found');
+        }
+      } catch (err) {
+        console.error('Error fetching student:', err);
+        setError('Failed to load student data');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchStudent();
+  }, [id]);
+
+  const handleSave = async () => {
+    if (!student) return;
+    
+    try {
+      const response = await api.updateStudent(parseInt(student.id), {
+        first_name: student.firstName,
+        last_name: student.lastName,
+        email: student.email,
+        phone: student.phone,
+        address: student.address,
+        date_of_birth: student.dateOfBirth,
+        gender: student.gender,
+        grade: student.grade,
+        status: student.status,
+      });
+      
+      if (response.success) {
+        setIsEditing(false);
+        toast.success("Student profile updated successfully");
+      } else {
+        toast.error("Failed to update profile");
+      }
+    } catch (err) {
+      console.error('Error updating student:', err);
+      toast.error("Failed to update profile");
+    }
   };
+
+  if (loading) {
+    return (
+      <DashboardLayout>
+        <div className="space-y-6">
+          <div className="flex items-center gap-4">
+            <Skeleton className="w-10 h-10 rounded-full" />
+            <div className="space-y-2">
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="h-4 w-32" />
+            </div>
+          </div>
+          <Card>
+            <CardContent className="p-6">
+              <div className="flex gap-6">
+                <Skeleton className="w-32 h-32 rounded-full" />
+                <div className="flex-1 space-y-4">
+                  <Skeleton className="h-8 w-64" />
+                  <Skeleton className="h-4 w-48" />
+                  <div className="flex gap-2">
+                    <Skeleton className="h-6 w-20" />
+                    <Skeleton className="h-6 w-24" />
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
+  if (error || !student) {
+    return (
+      <DashboardLayout>
+        <div className="space-y-6">
+          <div className="flex items-center gap-4">
+            <Link to="/dashboard/students">
+              <Button variant="ghost" size="icon">
+                <ArrowLeft className="w-5 h-5" />
+              </Button>
+            </Link>
+            <div>
+              <h1 className="font-display text-2xl font-bold text-foreground">Student Profile</h1>
+            </div>
+          </div>
+          <Card className="border-destructive">
+            <CardContent className="p-6 text-center">
+              <p className="text-destructive">{error || 'Student not found'}</p>
+              <Link to="/dashboard/students">
+                <Button variant="outline" className="mt-4">
+                  Back to Students
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+        </div>
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>
