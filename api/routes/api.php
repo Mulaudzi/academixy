@@ -40,6 +40,9 @@ function handleRoute($method, $uri, $params) {
         'POST:auth/logout' => fn($p) => (new AuthController())->logout(),
         'GET:auth/me' => fn($p) => (new AuthController())->me(),
         'POST:auth/impersonate' => fn($p) => (new AuthController())->impersonate($p),
+        'POST:auth/forgot-password' => fn($p) => (new AuthController())->forgotPassword($p),
+        'POST:auth/verify-reset-token' => fn($p) => (new AuthController())->verifyResetToken($p),
+        'POST:auth/reset-password' => fn($p) => (new AuthController())->resetPassword($p),
         
         // Students
         'GET:students' => fn($p) => (new StudentController())->index($p),
