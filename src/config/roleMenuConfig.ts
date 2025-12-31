@@ -167,16 +167,41 @@ export const menuItems: MenuItem[] = [
     icon: ClipboardList,
     label: "Tasks",
     href: "/dashboard/tasks",
-    roles: ["developer", "admin", "staff"],
+    roles: ["developer", "master", "admin", "staff"],
+  },
+  {
+    icon: Briefcase,
+    label: "Staff Management",
+    roles: ["staff"],
+    children: [
+      { label: "My Tasks", href: "/dashboard/tasks" },
+      { label: "Library", href: "/dashboard/library" },
+      { label: "Transport", href: "/dashboard/transport" },
+      { label: "Health Records", href: "/dashboard/health" },
+    ],
+  },
+  {
+    icon: CreditCard,
+    label: "Payroll",
+    href: "/dashboard/payroll",
+    roles: ["staff"],
   },
   {
     icon: TrendingUp,
     label: "Advanced",
-    roles: ["developer", "master", "admin", "staff"],
+    roles: ["developer", "master", "admin"],
     children: [
       { label: "Alumni", href: "/dashboard/alumni" },
       { label: "Reports", href: "/dashboard/reports" },
       { label: "Analytics", href: "/dashboard/analytics" },
+    ],
+  },
+  {
+    icon: TrendingUp,
+    label: "Reports",
+    roles: ["staff"],
+    children: [
+      { label: "View Reports", href: "/dashboard/reports" },
     ],
   },
   {
