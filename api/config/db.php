@@ -19,7 +19,7 @@ class Database {
         $this->host = getenv('DB_HOST') ?: 'localhost';
         $this->db_name = getenv('DB_NAME') ?: 'sxndfomx_academixy';
         $this->username = getenv('DB_USERNAME') ?: 'sxndfomx_academixy';
-        $this->password = getenv('DB_PASSWORD') ?: 'vQjHcT(yl55;}fRK';
+        $this->password = getenv('DB_PASSWORD') ?: 'AcademixyFromIeosuia2026';
         
         $this->connect();
     }

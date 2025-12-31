@@ -2,12 +2,13 @@
 /**
  * PDF Generation Service
  * Uses TCPDF for generating invoices, report cards, and other documents
+ * MANUAL TCPDF INCLUDE - NO COMPOSER REQUIRED
  */
 
-require_once __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/../config/db.php';
 
-use TCPDF;
+// Manual include of TCPDF (download from https://tcpdf.org and place in this folder)
+require_once __DIR__ . '/../vendor/tecnickcom/tcpdf/tcpdf.php'; // Adjust path if needed
 
 class PDFService {
     private static $instance = null;
@@ -35,7 +36,7 @@ class PDFService {
             $stmt = $this->db->prepare("
                 SELECT i.*, s.first_name as student_first, s.last_name as student_last,
                        s.student_id as student_number, c.name as class_name,
-                       sc.name as school_name, sc.address as school_address, 
+                       sc.name as school_name, sc.address as school_address,
                        sc.phone as school_phone, sc.email as school_email,
                        sc.logo_path as school_logo
                 FROM invoices i
@@ -52,9 +53,7 @@ class PDFService {
             }
 
             // Fetch invoice items
-            $stmt = $this->db->prepare("
-                SELECT * FROM invoice_items WHERE invoice_id = ?
-            ");
+            $stmt = $this->db->prepare("SELECT * FROM invoice_items WHERE invoice_id = ?");
             $stmt->execute([$invoiceId]);
             $items = $stmt->fetchAll();
 
@@ -69,9 +68,9 @@ class PDFService {
             $stmt->execute([$invoice['student_id']]);
             $parent = $stmt->fetch();
 
-            // Create PDF
+            // Create PDF using manual TCPDF class
             $pdf = new TCPDF(PDF_PAGE_ORIENTATION, PDF_UNIT, PDF_PAGE_FORMAT, true, 'UTF-8', false);
-            
+
             // Set document information
             $pdf->SetCreator('Academixy');
             $pdf->SetAuthor($invoice['school_name']);
@@ -93,7 +92,7 @@ class PDFService {
             $pdf->SetFont('helvetica', 'B', 20);
             $pdf->SetTextColor(30, 64, 175);
             $pdf->Cell(0, 10, $invoice['school_name'], 0, 1, 'C');
-            
+
             $pdf->SetFont('helvetica', '', 10);
             $pdf->SetTextColor(100, 100, 100);
             $pdf->Cell(0, 5, $invoice['school_address'] ?? '', 0, 1, 'C');
@@ -111,26 +110,26 @@ class PDFService {
             // Invoice details box
             $pdf->SetFont('helvetica', '', 10);
             $pdf->SetFillColor(245, 245, 245);
-            
+
             // Left column - Bill To
             $pdf->SetFont('helvetica', 'B', 10);
             $pdf->Cell(90, 6, 'BILL TO:', 0, 0);
             $pdf->Cell(90, 6, 'INVOICE DETAILS:', 0, 1);
-            
+
             $pdf->SetFont('helvetica', '', 10);
             $parentName = $parent ? ($parent['first_name'] . ' ' . $parent['last_name']) : 'Parent/Guardian';
             $pdf->Cell(90, 5, $parentName, 0, 0);
             $pdf->Cell(40, 5, 'Invoice #:', 0, 0);
             $pdf->Cell(50, 5, $invoice['invoice_number'], 0, 1);
-            
+
             $pdf->Cell(90, 5, $parent['address'] ?? '', 0, 0);
             $pdf->Cell(40, 5, 'Date:', 0, 0);
             $pdf->Cell(50, 5, date('d M Y', strtotime($invoice['issue_date'])), 0, 1);
-            
+
             $pdf->Cell(90, 5, ($parent['city'] ?? '') . ' ' . ($parent['postal_code'] ?? ''), 0, 0);
             $pdf->Cell(40, 5, 'Due Date:', 0, 0);
             $pdf->Cell(50, 5, date('d M Y', strtotime($invoice['due_date'])), 0, 1);
-            
+
             $pdf->Cell(90, 5, 'Email: ' . ($parent['email'] ?? 'N/A'), 0, 0);
             $pdf->Cell(40, 5, 'Status:', 0, 0);
             $pdf->SetFont('helvetica', 'B', 10);
@@ -138,15 +137,15 @@ class PDFService {
             $pdf->SetTextColor(...$statusColor);
             $pdf->Cell(50, 5, strtoupper($invoice['status']), 0, 1);
             $pdf->SetTextColor(0, 0, 0);
-            
+
             $pdf->Ln(5);
-            
+
             // Student info
             $pdf->SetFont('helvetica', 'B', 10);
             $pdf->Cell(40, 6, 'Student:', 0, 0);
             $pdf->SetFont('helvetica', '', 10);
             $pdf->Cell(0, 6, $invoice['student_first'] . ' ' . $invoice['student_last'] . ' (' . $invoice['student_number'] . ')', 0, 1);
-            
+
             $pdf->Cell(40, 6, 'Class:', 0, 0);
             $pdf->Cell(0, 6, $invoice['class_name'] ?? 'N/A', 0, 1);
 
@@ -165,11 +164,11 @@ class PDFService {
             $pdf->SetFont('helvetica', '', 10);
             $pdf->SetTextColor(0, 0, 0);
             $subtotal = 0;
-            
+
             foreach ($items as $item) {
                 $amount = $item['quantity'] * $item['unit_price'];
                 $subtotal += $amount;
-                
+
                 $pdf->Cell(90, 7, $item['description'], 1, 0, 'L');
                 $pdf->Cell(30, 7, $item['quantity'], 1, 0, 'C');
                 $pdf->Cell(30, 7, 'R ' . number_format($item['unit_price'], 2), 1, 0, 'R');
@@ -231,11 +230,11 @@ class PDFService {
             // Save PDF
             $filename = "Invoice_{$invoice['invoice_number']}.pdf";
             $savePath = $this->uploadPath . "schools/school_{$schoolId}/invoices/";
-            
+
             if (!is_dir($savePath)) {
                 mkdir($savePath, 0755, true);
             }
-            
+
             $fullPath = $savePath . $filename;
             $pdf->Output($fullPath, 'F');
 
@@ -299,7 +298,7 @@ class PDFService {
 
             // Create PDF
             $pdf = new TCPDF('P', 'mm', 'A4', true, 'UTF-8', false);
-            
+
             $pdf->SetCreator('Academixy');
             $pdf->SetTitle('Report Card - ' . $student['first_name'] . ' ' . $student['last_name']);
             $pdf->setPrintHeader(false);
@@ -311,11 +310,11 @@ class PDFService {
             $pdf->SetFont('helvetica', 'B', 18);
             $pdf->SetTextColor(30, 64, 175);
             $pdf->Cell(0, 10, $student['school_name'], 0, 1, 'C');
-            
+
             $pdf->SetFont('helvetica', 'B', 14);
             $pdf->SetTextColor(0, 0, 0);
             $pdf->Cell(0, 8, 'STUDENT REPORT CARD', 0, 1, 'C');
-            
+
             $pdf->SetFont('helvetica', '', 10);
             $pdf->Cell(0, 6, ($term['name'] ?? 'Term') . ' - ' . ($term['academic_year'] ?? date('Y')), 0, 1, 'C');
 
@@ -361,7 +360,7 @@ class PDFService {
                 $pdf->Cell(25, 7, $grade['mark'] ?? '-', 1, 0, 'C');
                 $pdf->Cell(25, 7, $grade['letter_grade'] ?? '-', 1, 0, 'C');
                 $pdf->Cell(70, 7, substr($grade['comment'] ?? '', 0, 40), 1, 1, 'L');
-                
+
                 if ($grade['mark']) {
                     $totalMarks += $grade['mark'];
                     $subjectCount++;
@@ -382,7 +381,7 @@ class PDFService {
             $pdf->Cell(60, 6, '________________________', 0, 0, 'C');
             $pdf->Cell(60, 6, '________________________', 0, 0, 'C');
             $pdf->Cell(60, 6, '________________________', 0, 1, 'C');
-            
+
             $pdf->Cell(60, 6, 'Class Teacher', 0, 0, 'C');
             $pdf->Cell(60, 6, 'Principal', 0, 0, 'C');
             $pdf->Cell(60, 6, 'Parent/Guardian', 0, 1, 'C');
@@ -390,11 +389,11 @@ class PDFService {
             // Save PDF
             $filename = "ReportCard_{$student['student_id']}_{$termId}.pdf";
             $savePath = $this->uploadPath . "schools/school_{$schoolId}/reports/";
-            
+
             if (!is_dir($savePath)) {
                 mkdir($savePath, 0755, true);
             }
-            
+
             $fullPath = $savePath . $filename;
             $pdf->Output($fullPath, 'F');
 
