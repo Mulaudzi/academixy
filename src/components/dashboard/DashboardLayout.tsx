@@ -11,6 +11,8 @@ import {
   User,
   LogOut,
   MessageSquare,
+  Moon,
+  Sun,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +31,12 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
   const [chatOpen, setChatOpen] = useState(false);
+  const [darkMode, setDarkMode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return document.documentElement.classList.contains('dark');
+    }
+    return false;
+  });
   const location = useLocation();
   const navigate = useNavigate();
   
@@ -41,6 +49,16 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     setExpandedMenus((prev) =>
       prev.includes(label) ? prev.filter((l) => l !== label) : [...prev, label]
     );
+  };
+
+  const toggleDarkMode = () => {
+    const newMode = !darkMode;
+    setDarkMode(newMode);
+    if (newMode) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
   };
 
   const isActive = (href: string) => location.pathname === href;
@@ -69,16 +87,16 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       >
         <div className="h-full bg-sidebar flex flex-col border-r border-sidebar-border">
           {/* Logo */}
-          <div className="h-20 flex items-center justify-between px-4 border-b border-sidebar-border">
+          <div className="h-16 flex items-center justify-between px-4 border-b border-sidebar-border">
             <Link to="/dashboard" className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-sidebar-primary flex items-center justify-center flex-shrink-0">
+              <div className="w-10 h-10 rounded-lg bg-sidebar-primary flex items-center justify-center flex-shrink-0">
                 <GraduationCap className="w-6 h-6 text-sidebar-primary-foreground" />
               </div>
               {sidebarOpen && (
                 <motion.span
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  className="font-display text-xl font-bold text-sidebar-foreground"
+                  className="text-lg font-medium text-sidebar-foreground"
                 >
                   Academixy
                 </motion.span>
@@ -140,7 +158,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                                   className={cn(
                                     "block px-3 py-2 rounded-lg text-sm transition-colors",
                                     isActive(child.href)
-                                      ? "bg-sidebar-accent text-accent"
+                                      ? "bg-sidebar-accent text-sidebar-primary font-medium"
                                       : "text-sidebar-foreground/60 hover:text-sidebar-foreground hover:bg-sidebar-accent"
                                   )}
                                 >
@@ -209,12 +227,12 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
             className="fixed top-0 left-0 z-50 h-screen w-64 bg-sidebar lg:hidden"
           >
             <div className="h-full flex flex-col border-r border-sidebar-border">
-              <div className="h-20 flex items-center justify-between px-4 border-b border-sidebar-border">
+              <div className="h-16 flex items-center justify-between px-4 border-b border-sidebar-border">
                 <Link to="/dashboard" className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-sidebar-primary flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-lg bg-sidebar-primary flex items-center justify-center">
                     <GraduationCap className="w-6 h-6 text-sidebar-primary-foreground" />
                   </div>
-                  <span className="font-display text-xl font-bold text-sidebar-foreground">
+                  <span className="text-lg font-medium text-sidebar-foreground">
                     Academixy
                   </span>
                 </Link>
@@ -269,7 +287,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                                       className={cn(
                                         "block px-3 py-2 rounded-lg text-sm transition-colors",
                                         isActive(child.href)
-                                          ? "bg-sidebar-accent text-accent"
+                                          ? "bg-sidebar-accent text-sidebar-primary font-medium"
                                           : "text-sidebar-foreground/60 hover:text-sidebar-foreground hover:bg-sidebar-accent"
                                       )}
                                     >
@@ -321,9 +339,9 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           sidebarOpen ? "lg:ml-64" : "lg:ml-20"
         )}
       >
-        {/* Top Header */}
-        <header className="sticky top-0 z-30 h-20 bg-card/80 backdrop-blur-lg border-b border-border">
-          <div className="h-full flex items-center justify-between px-4 lg:px-8">
+        {/* Top Header - Material Design Style */}
+        <header className="sticky top-0 z-30 h-16 bg-card border-b border-border shadow-elevation-1">
+          <div className="h-full flex items-center justify-between px-4 lg:px-6">
             {/* Mobile Menu Button */}
             <Button
               variant="ghost"
@@ -346,13 +364,23 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
             </div>
 
             {/* Right Actions */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
               {/* Developer Role Switcher */}
               <RoleSwitcher
                 currentRole={currentViewRole}
                 onRoleChange={handleRoleChange}
                 isDeveloper={isDeveloper}
               />
+
+              {/* Dark Mode Toggle */}
+              <Button 
+                variant="ghost" 
+                size="icon"
+                onClick={toggleDarkMode}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+              </Button>
 
               {/* Chat */}
               <Button 
@@ -380,11 +408,11 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                 </div>
                 <div className={cn(
                   "w-10 h-10 rounded-full flex items-center justify-center",
-                  isDeveloper ? "bg-purple-500/20" : "bg-gradient-hero"
+                  isDeveloper ? "bg-info/20" : "bg-primary"
                 )}>
                   <CurrentRoleIcon className={cn(
                     "w-5 h-5",
-                    isDeveloper ? "text-purple-500" : "text-primary-foreground"
+                    isDeveloper ? "text-info" : "text-primary-foreground"
                   )} />
                 </div>
               </div>
@@ -393,7 +421,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         </header>
 
         {/* Page Content */}
-        <main className="p-4 lg:p-8">{children}</main>
+        <main className="p-4 lg:p-6">{children}</main>
 
         {/* Chat Panel */}
         <ChatPanelWithPolling isOpen={chatOpen} onClose={() => setChatOpen(false)} />
