@@ -2,7 +2,10 @@
 /**
  * Academixy API Entry Point
  */
-
+ ini_set('display_errors', 1);
+ ini_set('display_startup_errors', 1);
+ error_reporting(E_ALL);
+ 
 // === DEBUG: Log that PHP is receiving the request ===
 error_log("API Request: " . $_SERVER['REQUEST_METHOD'] . " " . $_SERVER['REQUEST_URI']);
 
@@ -18,7 +21,7 @@ $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 if (in_array($origin, $allowedOrigins)) {
     header("Access-Control-Allow-Origin: $origin");
     header("Vary: Origin");
-} elseif (preg_match('/^https:\/\/.*\.lovable\.app$/', $origin) || 
+} elseif (preg_match('/^https:\/\/.*\.lovable\.app$/', $origin) ||
           preg_match('/^https:\/\/.*\.lovableproject\.com$/', $origin) ||
           preg_match('/^https:\/\/.*lovable\.dev$/', $origin)) {
     // Allow Lovable preview domains

@@ -1,30 +1,37 @@
-# API .htaccess - Ensure all requests go to PHP
+# =====================================================
+# API Folder .htaccess - Academixy
+# Safe for .htaccess – no server-only directives
+# =====================================================
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteBase /api/
-    
-    # Route all requests through index.php
+
+    # Route all requests through index.php (except real files/directories)
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteRule ^(.*)$ index.php [QSA,L]
 </IfModule>
 
-# Disable mod_security if it's blocking POST requests
-<IfModule mod_security.c>
-    SecFilterEngine Off
-    SecFilterScanPOST Off
-</IfModule>
-
-<IfModule mod_security2.c>
-    SecRuleEngine Off
-</IfModule>
-
-# Allow all HTTP methods
+# -------------------------------------------------
+# Allow common HTTP methods
+# -------------------------------------------------
 <Limit GET POST PUT DELETE PATCH OPTIONS>
-    Allow from all
+    Require all granted
 </Limit>
 
-# Ensure PHP handles JSON content type
+# -------------------------------------------------
+# Force JSON response for API
+# -------------------------------------------------
 <IfModule mod_headers.c>
     Header set Content-Type "application/json; charset=UTF-8"
 </IfModule>
+
+# -------------------------------------------------
+# Basic security – prevent directory listing
+# -------------------------------------------------
+Options -Indexes
+
+# =====================================================
+# END OF /api/.htaccess
+# =====================================================
