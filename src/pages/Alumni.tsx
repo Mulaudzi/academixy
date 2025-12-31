@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   GraduationCap,
   Plus,
@@ -13,6 +13,7 @@ import {
   Users,
   Calendar,
   Award,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -49,6 +50,7 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
 import { DeleteConfirmationModal } from "@/components/modals";
@@ -71,22 +73,52 @@ interface Alumnus {
   totalDonations: number;
 }
 
-const mockAlumni: Alumnus[] = [
-  { id: "A001", name: "John Pretorius", email: "john.pretorius@email.com", phone: "+27 82 111 2222", graduationYear: 2015, grade: "Grade 12", currentOccupation: "Software Engineer", company: "Google", location: "San Francisco, USA", achievements: ["Dean's List 2015", "Top Matric 2015"], socialLinks: { linkedin: "linkedin.com/in/johnp" }, lastContact: "2024-02-15", donorStatus: true, totalDonations: 50000 },
-  { id: "A002", name: "Naledi Mokoena", email: "naledi.m@email.com", phone: "+27 83 222 3333", graduationYear: 2018, grade: "Grade 12", currentOccupation: "Medical Doctor", company: "Groote Schuur Hospital", location: "Cape Town, SA", achievements: ["Sports Captain 2018", "Dux Scholar 2018"], socialLinks: { linkedin: "linkedin.com/in/naledim" }, lastContact: "2024-01-20", donorStatus: true, totalDonations: 25000 },
-  { id: "A003", name: "David Van Wyk", email: "david.vw@email.com", phone: "+27 84 333 4444", graduationYear: 2020, grade: "Grade 12", currentOccupation: "Accountant", company: "PwC", location: "Johannesburg, SA", achievements: ["Academic Excellence 2020"], socialLinks: { linkedin: "linkedin.com/in/davidvw" }, lastContact: "2024-03-01", donorStatus: false, totalDonations: 0 },
-  { id: "A004", name: "Sarah Williams", email: "sarah.w@email.com", phone: "+27 85 444 5555", graduationYear: 2012, grade: "Grade 12", currentOccupation: "CEO", company: "TechStart SA", location: "Cape Town, SA", achievements: ["Head Girl 2012", "Business Award 2022"], socialLinks: { linkedin: "linkedin.com/in/sarahw", twitter: "twitter.com/sarahw" }, lastContact: "2024-02-28", donorStatus: true, totalDonations: 100000 },
-  { id: "A005", name: "Thabo Dlamini", email: "thabo.d@email.com", phone: "+27 86 555 6666", graduationYear: 2019, grade: "Grade 12", currentOccupation: "Civil Engineer", company: "AECOM", location: "Durban, SA", achievements: ["Matric Distinction 2019"], socialLinks: { linkedin: "linkedin.com/in/thabod" }, lastContact: "2023-12-10", donorStatus: false, totalDonations: 0 },
-];
-
 const Alumni = () => {
-  const [alumni, setAlumni] = useState<Alumnus[]>(mockAlumni);
+  const [alumni, setAlumni] = useState<Alumnus[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [yearFilter, setYearFilter] = useState("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [alumnusToDelete, setAlumnusToDelete] = useState<Alumnus | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    const fetchAlumni = async () => {
+      setLoading(true);
+      try {
+        const response = await api.getAlumni({});
+        if (response.success && response.data) {
+          const alumniData = (response.data as any).alumni || response.data;
+          if (Array.isArray(alumniData)) {
+            setAlumni(alumniData.map((a: any) => ({
+              id: String(a.id),
+              name: `${a.first_name || ''} ${a.last_name || ''}`.trim() || a.name || 'Unknown',
+              email: a.email || '',
+              phone: a.phone || '',
+              graduationYear: a.graduation_year || new Date().getFullYear(),
+              grade: a.grade || 'Grade 12',
+              currentOccupation: a.current_occupation || a.occupation || '',
+              company: a.company || '',
+              location: a.location || '',
+              achievements: a.achievements ? (typeof a.achievements === 'string' ? a.achievements.split(',') : a.achievements) : [],
+              socialLinks: a.social_links || {},
+              lastContact: a.last_contact || '',
+              donorStatus: a.donor_status || false,
+              totalDonations: a.total_donations || 0,
+            })));
+          }
+        }
+      } catch (error) {
+        console.error('Error fetching alumni:', error);
+        toast.error('Failed to load alumni data');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchAlumni();
+  }, []);
 
   const filteredAlumni = alumni.filter((a) => {
     const matchesSearch = a.name.toLowerCase().includes(searchTerm.toLowerCase()) ||

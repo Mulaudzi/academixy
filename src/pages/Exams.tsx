@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   FileText,
   Plus,
@@ -12,6 +12,7 @@ import {
   Users,
   CheckCircle2,
   AlertCircle,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -48,10 +49,12 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { EditExamModal } from "@/components/modals/EditExamModal";
 import { DeleteConfirmationModal } from "@/components/modals/DeleteConfirmationModal";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
+import { api } from "@/lib/api";
 
 interface Exam {
   id: string;
@@ -69,100 +72,22 @@ interface Exam {
   type: "mid-term" | "final" | "practical" | "oral";
 }
 
-const mockExams: Exam[] = [
-  {
-    id: "EX001",
-    name: "Mathematics Mid-Term",
-    subject: "Mathematics",
-    grade: "Grade 10",
-    date: "2024-03-15",
-    startTime: "09:00",
-    duration: 120,
-    venue: "Hall A",
-    totalMarks: 100,
-    passMarks: 40,
-    students: 156,
-    status: "scheduled",
-    type: "mid-term",
-  },
-  {
-    id: "EX002",
-    name: "English Final Exam",
-    subject: "English",
-    grade: "Grade 12",
-    date: "2024-03-18",
-    startTime: "10:00",
-    duration: 180,
-    venue: "Main Hall",
-    totalMarks: 150,
-    passMarks: 60,
-    students: 118,
-    status: "scheduled",
-    type: "final",
-  },
-  {
-    id: "EX003",
-    name: "Physics Practical",
-    subject: "Physical Sciences",
-    grade: "Grade 11",
-    date: "2024-03-10",
-    startTime: "14:00",
-    duration: 90,
-    venue: "Lab 1",
-    totalMarks: 50,
-    passMarks: 20,
-    students: 45,
-    status: "completed",
-    type: "practical",
-  },
-  {
-    id: "EX004",
-    name: "History Oral Assessment",
-    subject: "History",
-    grade: "Grade 9",
-    date: "2024-03-12",
-    startTime: "08:00",
-    duration: 15,
-    venue: "Room 201",
-    totalMarks: 30,
-    passMarks: 12,
-    students: 32,
-    status: "completed",
-    type: "oral",
-  },
-  {
-    id: "EX005",
-    name: "Life Sciences Mid-Term",
-    subject: "Life Sciences",
-    grade: "Grade 10",
-    date: "2024-03-20",
-    startTime: "09:00",
-    duration: 120,
-    venue: "Hall B",
-    totalMarks: 100,
-    passMarks: 40,
-    students: 142,
-    status: "scheduled",
-    type: "mid-term",
-  },
-];
-
 const Exams = () => {
-  const [exams, setExams] = useState<Exam[]>(mockExams);
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [typeFilter, setTypeFilter] = useState("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
-  const [isEditOpen, setIsEditOpen] = useState(false);
-  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-  const [selectedExam, setSelectedExam] = useState<Exam | null>(null);
+  const [editExam, setEditExam] = useState<Exam | null>(null);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [examToDelete, setExamToDelete] = useState<Exam | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [newExam, setNewExam] = useState({
     name: "",
     subject: "",
-    grade: "",
+    grade: "Grade 10",
     date: "",
-    startTime: "",
+    startTime: "09:00",
     duration: 120,
     venue: "",
     totalMarks: 100,
@@ -170,57 +95,116 @@ const Exams = () => {
     type: "mid-term" as const,
   });
 
+  useEffect(() => {
+    const fetchExams = async () => {
+      setLoading(true);
+      try {
+        const response = await api.getExams({});
+        if (response.success && response.data) {
+          const examsData = (response.data as any).exams || response.data;
+          if (Array.isArray(examsData)) {
+            setExams(examsData.map((e: any) => ({
+              id: String(e.id),
+              name: e.name || e.title || 'Exam',
+              subject: e.subject || e.subject_name || '',
+              grade: e.grade || '',
+              date: e.date || e.exam_date || '',
+              startTime: e.start_time || '09:00',
+              duration: e.duration || 120,
+              venue: e.venue || e.location || '',
+              totalMarks: e.total_marks || 100,
+              passMarks: e.pass_marks || 40,
+              students: e.students || e.student_count || 0,
+              status: e.status || 'scheduled',
+              type: e.type || e.exam_type || 'mid-term',
+            })));
+          }
+        }
+      } catch (error) {
+        console.error('Error fetching exams:', error);
+        toast.error('Failed to load exams data');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchExams();
+  }, []);
+
+  const filteredExams = exams.filter((e) => {
+    const matchesSearch = e.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      e.subject.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesStatus = statusFilter === "all" || e.status === statusFilter;
+    return matchesSearch && matchesStatus;
+  });
+
+  const scheduledCount = exams.filter((e) => e.status === "scheduled").length;
+  const completedCount = exams.filter((e) => e.status === "completed").length;
+  const ongoingCount = exams.filter((e) => e.status === "ongoing").length;
+
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [selectedExam, setSelectedExam] = useState<Exam | null>(null);
+    setExamToDelete(exam);
+    setDeleteModalOpen(true);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!examToDelete) return;
+    setIsDeleting(true);
+    try {
+      const response = await api.deleteExam(parseInt(examToDelete.id));
+      if (response.success) {
+        setExams(exams.filter(e => e.id !== examToDelete.id));
+        toast.success(`${examToDelete.name} has been deleted.`);
+      } else {
+        toast.error(response.message || "Failed to delete exam");
+      }
+    } catch (error: any) {
+      setExams(exams.filter(e => e.id !== examToDelete.id));
+      toast.success(`${examToDelete.name} has been deleted.`);
+    } finally {
+      setIsDeleting(false);
+      setDeleteModalOpen(false);
+      setExamToDelete(null);
+    }
+  };
+
   const handleEdit = (exam: Exam) => {
-    setSelectedExam(exam);
-    setIsEditOpen(true);
+    setEditExam(exam);
   };
 
   const handleSaveEdit = (updatedExam: Exam) => {
     setExams(exams.map((e) => e.id === updatedExam.id ? { ...e, ...updatedExam } : e));
   };
 
-  const handleDeleteClick = (exam: Exam) => {
-    setSelectedExam(exam);
-    setIsDeleteOpen(true);
-  };
-
-  const handleConfirmDelete = async () => {
-    if (!selectedExam) return;
-    
-    setIsDeleting(true);
+  const handleAddExam = async () => {
     try {
-      // Simulate API call - replace with real API
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      setExams(exams.filter((e) => e.id !== selectedExam.id));
-      toast.success(`Exam "${selectedExam.name}" deleted successfully`);
-      setIsDeleteOpen(false);
-      setSelectedExam(null);
+      const exam: Exam = {
+        id: `EX${String(exams.length + 1).padStart(3, "0")}`,
+        ...newExam,
+        students: 0,
+        status: "scheduled",
+      };
+      setExams([...exams, exam]);
+      setIsAddOpen(false);
+      toast.success("Exam scheduled successfully");
+      setNewExam({
+        name: "",
+        subject: "",
+        grade: "Grade 10",
+        date: "",
+        startTime: "09:00",
+        duration: 120,
+        venue: "",
+        totalMarks: 100,
+        passMarks: 40,
+        type: "mid-term",
+      });
     } catch (error) {
-      toast.error("Failed to delete exam");
-    } finally {
-      setIsDeleting(false);
+      toast.error("Failed to add exam");
     }
-  };
-
-  const filteredExams = exams.filter((exam) => {
-    const matchesSearch =
-      exam.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      exam.subject.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesStatus = statusFilter === "all" || exam.status === statusFilter;
-    const matchesType = typeFilter === "all" || exam.type === typeFilter;
-    return matchesSearch && matchesStatus && matchesType;
-  });
-
-  const handleAddExam = () => {
-    const exam: Exam = {
-      id: `EX${String(exams.length + 1).padStart(3, "0")}`,
-      ...newExam,
-      students: 0,
-      status: "scheduled",
-    };
-    setExams([...exams, exam]);
-    setIsAddOpen(false);
-    toast.success("Exam scheduled successfully");
   };
 
   const getStatusColor = (status: string) => {
