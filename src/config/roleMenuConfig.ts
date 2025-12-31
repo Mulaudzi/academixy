@@ -14,14 +14,20 @@ import {
   Building2,
   ClipboardList,
   LucideIcon,
-  ScrollText,
   User,
+  Activity,
+  Database,
+  Shield,
+  BarChart3,
+  FolderOpen,
+  GraduationCap,
+  HelpCircle,
+  Calendar,
   Heart,
   Wallet,
-  FolderOpen,
-  Activity,
-  UserCircle,
   UsersRound,
+  BookMarked,
+  Bus,
 } from "lucide-react";
 import { UserRole } from "@/contexts/AuthContext";
 
@@ -30,7 +36,7 @@ export interface MenuItem {
   label: string;
   href?: string;
   children?: { label: string; href: string }[];
-  roles: UserRole[]; // Roles that can see this item
+  roles: UserRole[];
 }
 
 export const menuItems: MenuItem[] = [
@@ -40,7 +46,7 @@ export const menuItems: MenuItem[] = [
     href: "/dashboard",
     roles: ["developer", "master", "admin", "teacher", "student", "parent", "staff"],
   },
-  // Developer-specific: System Logs & User Sessions
+  // Developer-specific: System & Developer Tools
   {
     icon: Activity,
     label: "System",
@@ -48,6 +54,40 @@ export const menuItems: MenuItem[] = [
     children: [
       { label: "System Logs", href: "/dashboard/notification-logs" },
       { label: "User Sessions", href: "/dashboard/analytics" },
+      { label: "Backup Manager", href: "/dashboard/developer/backups" },
+      { label: "Database Health", href: "/dashboard/developer/schema" },
+    ],
+  },
+  {
+    icon: Code2,
+    label: "Developer Tools",
+    roles: ["developer"],
+    children: [
+      { label: "Test Agent", href: "/dashboard/developer/test-agent" },
+      { label: "API Tester", href: "/dashboard/developer/api-tester" },
+      { label: "Schema Editor", href: "/dashboard/developer/schema" },
+      { label: "Seed Database", href: "/dashboard/developer/seed" },
+    ],
+  },
+  // Master-specific: Cross-school management
+  {
+    icon: Building2,
+    label: "Schools",
+    roles: ["master"],
+    children: [
+      { label: "Manage Schools", href: "/dashboard/schools" },
+      { label: "School Comparison", href: "/dashboard/analytics" },
+      { label: "Cross-School Reports", href: "/dashboard/reports" },
+      { label: "Global Settings", href: "/dashboard/settings" },
+    ],
+  },
+  {
+    icon: Shield,
+    label: "Audit",
+    roles: ["master"],
+    children: [
+      { label: "User Audit", href: "/dashboard/notification-logs" },
+      { label: "Activity Logs", href: "/dashboard/notification-logs" },
     ],
   },
   {
@@ -59,7 +99,18 @@ export const menuItems: MenuItem[] = [
       { label: "Teachers", href: "/dashboard/teachers" },
       { label: "Parents", href: "/dashboard/parents" },
       { label: "Staff", href: "/dashboard/staff" },
-      { label: "Staff Directory", href: "/dashboard/staff" }, // Admin quick access
+      { label: "Staff Directory", href: "/dashboard/staff" },
+    ],
+  },
+  // Admin-specific additions
+  {
+    icon: BarChart3,
+    label: "Admin Reports",
+    roles: ["admin"],
+    children: [
+      { label: "Incident Reports", href: "/dashboard/discipline" },
+      { label: "Enrollment Stats", href: "/dashboard/admissions" },
+      { label: "Attendance Reports", href: "/dashboard/attendance" },
     ],
   },
   {
@@ -68,6 +119,7 @@ export const menuItems: MenuItem[] = [
     roles: ["teacher"],
     children: [
       { label: "Class Students", href: "/dashboard/students" },
+      { label: "Parent Contacts", href: "/dashboard/parents" },
     ],
   },
   { 
@@ -89,7 +141,7 @@ export const menuItems: MenuItem[] = [
       { label: "Assignments", href: "/dashboard/assignments" },
     ],
   },
-  // Teacher-specific: Includes My Resources
+  // Teacher-specific: Includes My Resources & Grade Book
   {
     icon: BookOpen,
     label: "Academics",
@@ -99,12 +151,12 @@ export const menuItems: MenuItem[] = [
       { label: "Subjects", href: "/dashboard/subjects" },
       { label: "Timetable", href: "/dashboard/timetable" },
       { label: "Exams", href: "/dashboard/exams" },
-      { label: "Grades", href: "/dashboard/grades" },
+      { label: "Grade Book", href: "/dashboard/grades" },
       { label: "Assignments", href: "/dashboard/assignments" },
-      { label: "My Resources", href: "/dashboard/library" }, // Teacher resources
+      { label: "My Resources", href: "/dashboard/library" },
     ],
   },
-  // Student-specific: My Profile quick access
+  // Student-specific: My Academics + Help
   {
     icon: BookOpen,
     label: "My Academics",
@@ -116,7 +168,7 @@ export const menuItems: MenuItem[] = [
       { label: "My Assignments", href: "/dashboard/assignments" },
     ],
   },
-  // Parent-specific: Child Academics + Child Health
+  // Parent-specific: Child Academics
   {
     icon: BookOpen,
     label: "Child Academics",
@@ -160,11 +212,11 @@ export const menuItems: MenuItem[] = [
       { label: "Fee Structures", href: "/dashboard/fees" },
       { label: "Invoices", href: "/dashboard/invoices" },
       { label: "Payments", href: "/dashboard/payments" },
-      { label: "My Payroll", href: "/dashboard/payroll" }, // Staff personal payroll
+      { label: "My Payroll", href: "/dashboard/payroll" },
       { label: "Accounting Ledger", href: "/dashboard/accounting" },
     ],
   },
-  // Parent-specific: Fees & Payments
+  // Parent-specific: Fees & Payments with Payment History
   {
     icon: CreditCard,
     label: "Fees & Payments",
@@ -172,6 +224,7 @@ export const menuItems: MenuItem[] = [
     children: [
       { label: "Invoices", href: "/dashboard/invoices" },
       { label: "Payments", href: "/dashboard/payments" },
+      { label: "Payment History", href: "/dashboard/payments" },
     ],
   },
   {
@@ -204,19 +257,20 @@ export const menuItems: MenuItem[] = [
       { label: "Discipline", href: "/dashboard/discipline" },
     ],
   },
-  // Parent-specific: Campus with Child Health
+  // Parent-specific: Campus with Child Health & School Calendar
   {
     icon: Award,
     label: "Campus",
     roles: ["parent"],
     children: [
+      { label: "School Calendar", href: "/dashboard/events" },
       { label: "Events", href: "/dashboard/events" },
       { label: "Library", href: "/dashboard/library" },
       { label: "Transport", href: "/dashboard/transport" },
-      { label: "Child Health", href: "/dashboard/health" }, // Parent quick access to child health
+      { label: "Child Health", href: "/dashboard/health" },
     ],
   },
-  // Student-specific: Campus
+  // Student-specific: Campus with Extracurriculars
   {
     icon: Award,
     label: "Campus",
@@ -225,6 +279,7 @@ export const menuItems: MenuItem[] = [
       { label: "Events", href: "/dashboard/events" },
       { label: "Library", href: "/dashboard/library" },
       { label: "Transport", href: "/dashboard/transport" },
+      { label: "Extracurriculars", href: "/dashboard/events" },
     ],
   },
   {
@@ -233,16 +288,17 @@ export const menuItems: MenuItem[] = [
     href: "/dashboard/tasks",
     roles: ["developer", "master", "admin"],
   },
-  // Staff-specific: Tasks with Collaborate
+  // Staff-specific: My Work with Collaborate Hub
   {
     icon: Briefcase,
     label: "My Work",
     roles: ["staff"],
     children: [
       { label: "My Tasks", href: "/dashboard/tasks" },
-      { label: "Collaborate", href: "/dashboard/tasks" }, // Task sharing
+      { label: "Collaborate Hub", href: "/dashboard/tasks" },
       { label: "Library", href: "/dashboard/library" },
       { label: "Transport", href: "/dashboard/transport" },
+      { label: "Resource Inventory", href: "/dashboard/library" },
       { label: "Health Records", href: "/dashboard/health" },
     ],
   },
@@ -254,7 +310,6 @@ export const menuItems: MenuItem[] = [
       { label: "Alumni", href: "/dashboard/alumni" },
       { label: "Reports", href: "/dashboard/reports" },
       { label: "Analytics", href: "/dashboard/analytics" },
-      { label: "School Comparison", href: "/dashboard/analytics" }, // Master cross-school
     ],
   },
   {
@@ -273,15 +328,6 @@ export const menuItems: MenuItem[] = [
     roles: ["staff"],
     children: [
       { label: "View Reports", href: "/dashboard/reports" },
-    ],
-  },
-  {
-    icon: Building2,
-    label: "Schools",
-    roles: ["developer", "master"],
-    children: [
-      { label: "Manage Schools", href: "/dashboard/schools" },
-      { label: "Cross-School Reports", href: "/dashboard/reports" },
     ],
   },
   // My Profile for all personal roles
@@ -308,6 +354,13 @@ export const menuItems: MenuItem[] = [
     label: "My Profile", 
     href: "/dashboard/staff-profile",
     roles: ["staff"],
+  },
+  // Help Center for students
+  {
+    icon: HelpCircle,
+    label: "Help Center",
+    href: "/dashboard/help",
+    roles: ["student"],
   },
   // Settings - role specific
   { 
@@ -351,16 +404,6 @@ export const menuItems: MenuItem[] = [
     children: [
       { label: "Account Settings", href: "/dashboard/settings" },
       { label: "Work Preferences", href: "/dashboard/settings" },
-    ],
-  },
-  {
-    icon: Code2,
-    label: "Developer Tools",
-    roles: ["developer"],
-    children: [
-      { label: "Test Agent", href: "/dashboard/developer/test-agent" },
-      { label: "API Tester", href: "/dashboard/developer/api-tester" },
-      { label: "Schema Editor", href: "/dashboard/developer/schema" },
     ],
   },
 ];
