@@ -2,7 +2,17 @@
  * API Service - Centralized API client for Academixy
  */
 
-const API_BASE_URL = 'https://www.academixy.com/api';
+// Dynamically determine API base URL to avoid CORS issues
+const getApiBaseUrl = () => {
+  // In production, use the same origin as the current page
+  if (typeof window !== 'undefined' && window.location.hostname.includes('academixy.com')) {
+    return `${window.location.origin}/api`;
+  }
+  // Fallback for development or preview environments
+  return 'https://www.academixy.com/api';
+};
+
+const API_BASE_URL = getApiBaseUrl();
 
 interface ApiResponse<T = any> {
   success: boolean;
