@@ -21,7 +21,7 @@ class EmailService {
             'host' => getenv('SMTP_HOST') ?: 'mail.academixy.com',
             'port' => (int)(getenv('SMTP_PORT') ?: 465),
             'username' => getenv('SMTP_USERNAME') ?: 'noreply@academixy.com',
-            'password' => getenv('SMTP_PASSWORD') ?: '',
+            'password' => getenv('SMTP_PASSWORD') ?: '2026TheYearOfExtraTime',
             'encryption' => getenv('SMTP_ENCRYPTION') ?: 'ssl',
             'from_email' => getenv('SMTP_FROM_EMAIL') ?: 'noreply@academixy.com',
             'from_name' => getenv('SMTP_FROM_NAME') ?: 'Academixy'
