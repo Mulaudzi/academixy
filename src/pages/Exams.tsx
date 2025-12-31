@@ -50,6 +50,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { EditExamModal } from "@/components/modals/EditExamModal";
+import { DeleteConfirmationModal } from "@/components/modals/DeleteConfirmationModal";
+import { ExportDropdown } from "@/components/export/ExportDropdown";
 
 interface Exam {
   id: string;
@@ -152,7 +154,9 @@ const Exams = () => {
   const [typeFilter, setTypeFilter] = useState("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [selectedExam, setSelectedExam] = useState<Exam | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [newExam, setNewExam] = useState({
     name: "",
     subject: "",
@@ -175,6 +179,29 @@ const Exams = () => {
     setExams(exams.map((e) => e.id === updatedExam.id ? { ...e, ...updatedExam } : e));
   };
 
+  const handleDeleteClick = (exam: Exam) => {
+    setSelectedExam(exam);
+    setIsDeleteOpen(true);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!selectedExam) return;
+    
+    setIsDeleting(true);
+    try {
+      // Simulate API call - replace with real API
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      setExams(exams.filter((e) => e.id !== selectedExam.id));
+      toast.success(`Exam "${selectedExam.name}" deleted successfully`);
+      setIsDeleteOpen(false);
+      setSelectedExam(null);
+    } catch (error) {
+      toast.error("Failed to delete exam");
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   const filteredExams = exams.filter((exam) => {
     const matchesSearch =
       exam.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -194,11 +221,6 @@ const Exams = () => {
     setExams([...exams, exam]);
     setIsAddOpen(false);
     toast.success("Exam scheduled successfully");
-  };
-
-  const handleDelete = (id: string) => {
-    setExams(exams.filter((e) => e.id !== id));
-    toast.success("Exam cancelled");
   };
 
   const getStatusColor = (status: string) => {
@@ -231,11 +253,17 @@ const Exams = () => {
               Schedule and manage exams and assessments
             </p>
           </div>
-          <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
-            <DialogTrigger asChild>
-              <Button variant="gold">
-                <Plus className="w-4 h-4 mr-2" />
-                Schedule Exam
+          <div className="flex gap-3">
+            <ExportDropdown 
+              module="exams" 
+              data={filteredExams} 
+              filename="exams_report" 
+            />
+            <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
+              <DialogTrigger asChild>
+                <Button variant="gold">
+                  <Plus className="w-4 h-4 mr-2" />
+                  Schedule Exam
               </Button>
             </DialogTrigger>
             <DialogContent className="max-w-md">
@@ -364,6 +392,7 @@ const Exams = () => {
               </div>
             </DialogContent>
           </Dialog>
+          </div>
         </div>
 
         {/* Stats */}
@@ -542,10 +571,10 @@ const Exams = () => {
                             <Edit className="w-4 h-4 mr-2" /> Edit
                           </DropdownMenuItem>
                           <DropdownMenuItem
-                            onClick={() => handleDelete(exam.id)}
+                            onClick={() => handleDeleteClick(exam)}
                             className="text-destructive"
                           >
-                            <Trash2 className="w-4 h-4 mr-2" /> Cancel
+                            <Trash2 className="w-4 h-4 mr-2" /> Delete
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -563,6 +592,15 @@ const Exams = () => {
         onOpenChange={setIsEditOpen}
         exam={selectedExam}
         onSave={handleSaveEdit}
+      />
+
+      <DeleteConfirmationModal
+        open={isDeleteOpen}
+        onOpenChange={setIsDeleteOpen}
+        title="Delete Exam"
+        description={`Are you sure you want to delete "${selectedExam?.name}"? This action cannot be undone.`}
+        onConfirm={handleConfirmDelete}
+        isLoading={isDeleting}
       />
     </DashboardLayout>
   );
