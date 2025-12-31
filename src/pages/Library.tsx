@@ -1,17 +1,17 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Book,
   Plus,
   Search,
   BookOpen,
   Users,
-  Calendar,
   AlertTriangle,
   MoreVertical,
   Edit,
   Trash2,
   RotateCcw,
   CheckCircle2,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -48,6 +48,7 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
 import { DeleteConfirmationModal } from "@/components/modals";
@@ -67,39 +68,32 @@ interface LibraryBook {
 
 interface BookIssue {
   id: string;
-  bookId: string;
-  bookTitle: string;
-  borrowerId: string;
-  borrowerName: string;
-  borrowerType: "student" | "teacher";
-  issueDate: string;
-  dueDate: string;
-  returnDate: string | null;
+  book_id: string;
+  book_title: string;
+  borrower_id: string;
+  borrower_name: string;
+  borrower_type: "student" | "teacher";
+  issue_date: string;
+  due_date: string;
+  return_date: string | null;
   status: "issued" | "returned" | "overdue";
   fine: number;
 }
 
-const mockBooks: LibraryBook[] = [
-  { id: "B001", title: "To Kill a Mockingbird", author: "Harper Lee", isbn: "978-0-06-112008-4", category: "Literature", copies: 10, available: 3, location: "Shelf A-12", status: "available" },
-  { id: "B002", title: "Mathematics for Grade 10", author: "J. Smith", isbn: "978-1-23-456789-0", category: "Textbooks", copies: 50, available: 45, location: "Shelf B-01", status: "available" },
-  { id: "B003", title: "Physics Fundamentals", author: "R. Feynman", isbn: "978-0-321-50103-0", category: "Science", copies: 15, available: 2, location: "Shelf C-05", status: "low-stock" },
-  { id: "B004", title: "South African History", author: "N. Mandela", isbn: "978-0-7432-2931-3", category: "History", copies: 8, available: 0, location: "Shelf D-08", status: "out-of-stock" },
-  { id: "B005", title: "English Grammar Guide", author: "M. Swan", isbn: "978-0-19-442099-7", category: "Languages", copies: 25, available: 20, location: "Shelf A-03", status: "available" },
-  { id: "B006", title: "Life Sciences Grade 11", author: "P. Naidoo", isbn: "978-0-947-04567-8", category: "Textbooks", copies: 40, available: 38, location: "Shelf B-05", status: "available" },
-];
-
-const mockIssues: BookIssue[] = [
-  { id: "I001", bookId: "B001", bookTitle: "To Kill a Mockingbird", borrowerId: "S001", borrowerName: "Sarah Johnson", borrowerType: "student", issueDate: "2024-03-01", dueDate: "2024-03-15", returnDate: null, status: "overdue", fine: 50 },
-  { id: "I002", bookId: "B003", bookTitle: "Physics Fundamentals", borrowerId: "S002", borrowerName: "James Johnson", borrowerType: "student", issueDate: "2024-03-10", dueDate: "2024-03-24", returnDate: null, status: "issued", fine: 0 },
-  { id: "I003", bookId: "B002", bookTitle: "Mathematics for Grade 10", borrowerId: "T001", borrowerName: "Dr. Thabo Mokoena", borrowerType: "teacher", issueDate: "2024-02-15", dueDate: "2024-03-15", returnDate: "2024-03-10", status: "returned", fine: 0 },
-  { id: "I004", bookId: "B005", bookTitle: "English Grammar Guide", borrowerId: "S003", borrowerName: "Peter Van Der Merwe", borrowerType: "student", issueDate: "2024-03-12", dueDate: "2024-03-26", returnDate: null, status: "issued", fine: 0 },
-];
+interface LibraryStats {
+  total_books: number;
+  available: number;
+  issued: number;
+  overdue: number;
+}
 
 const categories = ["All", "Textbooks", "Literature", "Science", "History", "Languages", "Arts"];
 
 const Library = () => {
-  const [books, setBooks] = useState<LibraryBook[]>(mockBooks);
-  const [issues, setIssues] = useState<BookIssue[]>(mockIssues);
+  const [books, setBooks] = useState<LibraryBook[]>([]);
+  const [issues, setIssues] = useState<BookIssue[]>([]);
+  const [stats, setStats] = useState<LibraryStats | null>(null);
+  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All");
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -107,6 +101,7 @@ const Library = () => {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [bookToDelete, setBookToDelete] = useState<LibraryBook | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [newBook, setNewBook] = useState({
     title: "",
     author: "",
@@ -115,6 +110,36 @@ const Library = () => {
     copies: 1,
     location: "",
   });
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  const fetchData = async () => {
+    setLoading(true);
+    try {
+      const [booksRes, issuesRes, statsRes] = await Promise.all([
+        api.getBooks({ school_id: 1 }),
+        api.getBookIssues({ school_id: 1 }),
+        api.getLibraryStats(1)
+      ]);
+
+      if (booksRes.success) {
+        setBooks((booksRes.data as LibraryBook[]) || []);
+      }
+      if (issuesRes.success) {
+        setIssues((issuesRes.data as BookIssue[]) || []);
+      }
+      if (statsRes.success) {
+        setStats(statsRes.data as LibraryStats);
+      }
+    } catch (error) {
+      console.error("Failed to fetch library data:", error);
+      toast.error("Failed to load library data");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const filteredBooks = books.filter((book) => {
     const matchesSearch =
@@ -125,24 +150,45 @@ const Library = () => {
     return matchesSearch && matchesCategory;
   });
 
-  const handleAddBook = () => {
-    const book: LibraryBook = {
-      id: `B${String(books.length + 1).padStart(3, "0")}`,
-      ...newBook,
-      available: newBook.copies,
-      status: "available",
-    };
-    setBooks([...books, book]);
-    setIsAddOpen(false);
-    setNewBook({ title: "", author: "", isbn: "", category: "", copies: 1, location: "" });
-    toast.success("Book added to library");
+  const handleAddBook = async () => {
+    setIsSaving(true);
+    try {
+      const response = await api.addBook({
+        ...newBook,
+        school_id: 1,
+        available: newBook.copies,
+        status: "available"
+      });
+
+      if (response.success) {
+        toast.success("Book added to library");
+        setIsAddOpen(false);
+        setNewBook({ title: "", author: "", isbn: "", category: "", copies: 1, location: "" });
+        fetchData();
+      } else {
+        toast.error(response.message || "Failed to add book");
+      }
+    } catch (error) {
+      console.error("Failed to add book:", error);
+      toast.error("Failed to add book");
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handleReturn = (issueId: string) => {
-    setIssues(issues.map((i) =>
-      i.id === issueId ? { ...i, status: "returned", returnDate: new Date().toISOString().split("T")[0] } : i
-    ));
-    toast.success("Book returned successfully");
+  const handleReturn = async (issueId: string) => {
+    try {
+      const response = await api.returnBook(parseInt(issueId));
+      if (response.success) {
+        toast.success("Book returned successfully");
+        fetchData();
+      } else {
+        toast.error(response.message || "Failed to return book");
+      }
+    } catch (error) {
+      console.error("Failed to return book:", error);
+      toast.error("Failed to return book");
+    }
   };
 
   const handleDeleteClick = (book: LibraryBook) => {
@@ -161,10 +207,9 @@ const Library = () => {
       } else {
         toast.error(response.message || "Failed to delete book");
       }
-    } catch (error: any) {
-      // Fallback to local delete
-      setBooks(books.filter(b => b.id !== bookToDelete.id));
-      toast.success(`"${bookToDelete.title}" has been deleted.`);
+    } catch (error) {
+      console.error("Failed to delete book:", error);
+      toast.error("Failed to delete book");
     } finally {
       setIsDeleting(false);
       setDeleteModalOpen(false);
@@ -172,9 +217,10 @@ const Library = () => {
     }
   };
 
-  const totalBooks = books.reduce((acc, b) => acc + b.copies, 0);
-  const availableBooks = books.reduce((acc, b) => acc + b.available, 0);
-  const overdueBooks = issues.filter((i) => i.status === "overdue").length;
+  const totalBooks = stats?.total_books || books.reduce((acc, b) => acc + b.copies, 0);
+  const availableBooks = stats?.available || books.reduce((acc, b) => acc + b.available, 0);
+  const overdueBooks = stats?.overdue || issues.filter((i) => i.status === "overdue").length;
+  const issuedBooks = stats?.issued || issues.filter((i) => i.status === "issued").length;
 
   return (
     <DashboardLayout>
@@ -285,7 +331,10 @@ const Library = () => {
                       <Input value={newBook.location} onChange={(e) => setNewBook({ ...newBook, location: e.target.value })} placeholder="e.g., Shelf A-01" />
                     </div>
                   </div>
-                  <Button onClick={handleAddBook} className="w-full">Add Book</Button>
+                  <Button onClick={handleAddBook} disabled={isSaving} className="w-full">
+                    {isSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
+                    Add Book
+                  </Button>
                 </div>
               </DialogContent>
             </Dialog>
@@ -301,7 +350,7 @@ const Library = () => {
                   <Book className="w-5 h-5 text-primary" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">{totalBooks}</p>
+                  {loading ? <Skeleton className="h-8 w-16" /> : <p className="text-2xl font-bold">{totalBooks}</p>}
                   <p className="text-sm text-muted-foreground">Total Books</p>
                 </div>
               </div>
@@ -314,7 +363,7 @@ const Library = () => {
                   <CheckCircle2 className="w-5 h-5 text-success" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">{availableBooks}</p>
+                  {loading ? <Skeleton className="h-8 w-16" /> : <p className="text-2xl font-bold">{availableBooks}</p>}
                   <p className="text-sm text-muted-foreground">Available</p>
                 </div>
               </div>
@@ -327,7 +376,7 @@ const Library = () => {
                   <Users className="w-5 h-5 text-warning" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">{issues.filter((i) => i.status === "issued").length}</p>
+                  {loading ? <Skeleton className="h-8 w-16" /> : <p className="text-2xl font-bold">{issuedBooks}</p>}
                   <p className="text-sm text-muted-foreground">Issued</p>
                 </div>
               </div>
@@ -340,7 +389,7 @@ const Library = () => {
                   <AlertTriangle className="w-5 h-5 text-destructive" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">{overdueBooks}</p>
+                  {loading ? <Skeleton className="h-8 w-16" /> : <p className="text-2xl font-bold">{overdueBooks}</p>}
                   <p className="text-sm text-muted-foreground">Overdue</p>
                 </div>
               </div>
@@ -389,51 +438,72 @@ const Library = () => {
 
             <Card>
               <CardContent className="p-0">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Book</TableHead>
-                      <TableHead>ISBN</TableHead>
-                      <TableHead>Category</TableHead>
-                      <TableHead>Location</TableHead>
-                      <TableHead>Copies</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {filteredBooks.map((book) => (
-                      <TableRow key={book.id}>
-                        <TableCell>
-                          <div>
-                            <p className="font-medium">{book.title}</p>
-                            <p className="text-sm text-muted-foreground">{book.author}</p>
-                          </div>
-                        </TableCell>
-                        <TableCell className="font-mono text-sm">{book.isbn}</TableCell>
-                        <TableCell><Badge variant="outline">{book.category}</Badge></TableCell>
-                        <TableCell>{book.location}</TableCell>
-                        <TableCell>{book.available}/{book.copies}</TableCell>
-                        <TableCell>
-                          <Badge variant={book.status === "available" ? "default" : book.status === "low-stock" ? "secondary" : "destructive"}>
-                            {book.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><MoreVertical className="w-4 h-4" /></Button></DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem><Edit className="w-4 h-4 mr-2" /> Edit</DropdownMenuItem>
-                              <DropdownMenuItem className="text-destructive" onClick={() => handleDeleteClick(book)}>
-                                <Trash2 className="w-4 h-4 mr-2" /> Delete
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </TableCell>
-                      </TableRow>
+                {loading ? (
+                  <div className="p-6 space-y-4">
+                    {[1, 2, 3, 4, 5].map((i) => (
+                      <div key={i} className="flex items-center gap-4">
+                        <Skeleton className="h-12 w-48" />
+                        <Skeleton className="h-12 w-32" />
+                        <Skeleton className="h-12 w-24" />
+                        <Skeleton className="h-12 w-24" />
+                        <Skeleton className="h-12 w-20" />
+                      </div>
                     ))}
-                  </TableBody>
-                </Table>
+                  </div>
+                ) : filteredBooks.length === 0 ? (
+                  <div className="p-6 text-center text-muted-foreground">
+                    <Book className="w-12 h-12 mx-auto mb-4 opacity-50" />
+                    <p>No books found</p>
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Book</TableHead>
+                        <TableHead>ISBN</TableHead>
+                        <TableHead>Category</TableHead>
+                        <TableHead>Location</TableHead>
+                        <TableHead>Copies</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead className="text-right">Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredBooks.map((book) => (
+                        <TableRow key={book.id}>
+                          <TableCell>
+                            <div>
+                              <p className="font-medium">{book.title}</p>
+                              <p className="text-sm text-muted-foreground">{book.author}</p>
+                            </div>
+                          </TableCell>
+                          <TableCell className="font-mono text-sm">{book.isbn}</TableCell>
+                          <TableCell><Badge variant="outline">{book.category}</Badge></TableCell>
+                          <TableCell>{book.location}</TableCell>
+                          <TableCell>{book.available}/{book.copies}</TableCell>
+                          <TableCell>
+                            <Badge variant={book.status === "available" ? "default" : book.status === "low-stock" ? "secondary" : "destructive"}>
+                              {book.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" size="sm"><MoreVertical className="w-4 h-4" /></Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem><Edit className="w-4 h-4 mr-2" /> Edit</DropdownMenuItem>
+                                <DropdownMenuItem className="text-destructive" onClick={() => handleDeleteClick(book)}>
+                                  <Trash2 className="w-4 h-4 mr-2" /> Delete
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
@@ -441,63 +511,79 @@ const Library = () => {
           <TabsContent value="issues" className="space-y-4">
             <Card>
               <CardContent className="p-0">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Book</TableHead>
-                      <TableHead>Borrower</TableHead>
-                      <TableHead>Issue Date</TableHead>
-                      <TableHead>Due Date</TableHead>
-                      <TableHead>Return Date</TableHead>
-                      <TableHead>Fine</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {issues.map((issue) => (
-                      <TableRow key={issue.id}>
-                        <TableCell className="font-medium">{issue.bookTitle}</TableCell>
-                        <TableCell>
-                          <div>
-                            <p>{issue.borrowerName}</p>
-                            <Badge variant="outline" className="text-xs">{issue.borrowerType}</Badge>
-                          </div>
-                        </TableCell>
-                        <TableCell>{new Date(issue.issueDate).toLocaleDateString()}</TableCell>
-                        <TableCell>{new Date(issue.dueDate).toLocaleDateString()}</TableCell>
-                        <TableCell>{issue.returnDate ? new Date(issue.returnDate).toLocaleDateString() : "-"}</TableCell>
-                        <TableCell>{issue.fine > 0 ? `R${issue.fine}` : "-"}</TableCell>
-                        <TableCell>
-                          <Badge variant={issue.status === "returned" ? "default" : issue.status === "overdue" ? "destructive" : "secondary"}>
-                            {issue.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {issue.status !== "returned" && (
-                            <Button variant="outline" size="sm" onClick={() => handleReturn(issue.id)}>
-                              <RotateCcw className="w-4 h-4 mr-1" /> Return
-                            </Button>
-                          )}
-                        </TableCell>
-                      </TableRow>
+                {loading ? (
+                  <div className="p-6 space-y-4">
+                    {[1, 2, 3].map((i) => (
+                      <div key={i} className="flex items-center gap-4">
+                        <Skeleton className="h-12 w-48" />
+                        <Skeleton className="h-12 w-32" />
+                        <Skeleton className="h-12 w-24" />
+                        <Skeleton className="h-12 w-20" />
+                      </div>
                     ))}
-                  </TableBody>
-                </Table>
+                  </div>
+                ) : issues.length === 0 ? (
+                  <div className="p-6 text-center text-muted-foreground">
+                    <BookOpen className="w-12 h-12 mx-auto mb-4 opacity-50" />
+                    <p>No book issues found</p>
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Book</TableHead>
+                        <TableHead>Borrower</TableHead>
+                        <TableHead>Issue Date</TableHead>
+                        <TableHead>Due Date</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Fine</TableHead>
+                        <TableHead className="text-right">Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {issues.map((issue) => (
+                        <TableRow key={issue.id}>
+                          <TableCell className="font-medium">{issue.book_title}</TableCell>
+                          <TableCell>
+                            <div>
+                              <p>{issue.borrower_name}</p>
+                              <p className="text-xs text-muted-foreground capitalize">{issue.borrower_type}</p>
+                            </div>
+                          </TableCell>
+                          <TableCell>{new Date(issue.issue_date).toLocaleDateString()}</TableCell>
+                          <TableCell>{new Date(issue.due_date).toLocaleDateString()}</TableCell>
+                          <TableCell>
+                            <Badge variant={issue.status === "returned" ? "default" : issue.status === "overdue" ? "destructive" : "secondary"}>
+                              {issue.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>{issue.fine > 0 ? `R ${issue.fine}` : "-"}</TableCell>
+                          <TableCell className="text-right">
+                            {issue.status !== "returned" && (
+                              <Button size="sm" variant="outline" onClick={() => handleReturn(issue.id)}>
+                                <RotateCcw className="w-4 h-4 mr-1" /> Return
+                              </Button>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
         </Tabs>
-
-        <DeleteConfirmationModal
-          open={deleteModalOpen}
-          onOpenChange={setDeleteModalOpen}
-          title="Delete Book"
-          description={`Are you sure you want to delete "${bookToDelete?.title}"? This action cannot be undone.`}
-          onConfirm={handleDeleteConfirm}
-          isLoading={isDeleting}
-        />
       </div>
+
+      <DeleteConfirmationModal
+        open={deleteModalOpen}
+        onOpenChange={setDeleteModalOpen}
+        onConfirm={handleDeleteConfirm}
+        title="Delete Book"
+        description={`Are you sure you want to delete "${bookToDelete?.title}"? This action cannot be undone.`}
+        isLoading={isDeleting}
+      />
     </DashboardLayout>
   );
 };
