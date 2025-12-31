@@ -174,7 +174,7 @@ const Demo = () => {
                     type="email"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    placeholder="you@school.co.za"
+                    placeholder="you@academixy.com"
                     className="pl-10"
                     required
                   />

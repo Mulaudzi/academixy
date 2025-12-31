@@ -22,14 +22,21 @@ const Login = () => {
     await new Promise((resolve) => setTimeout(resolve, 1000));
 
     // Demo credentials for different roles
-    if (email === "admin@academixy.co.za" && password === "admin123") {
+    if (email === "admin@academixy.com" && password === "admin123") {
       toast({ title: "Welcome back!", description: "Redirecting to admin dashboard..." });
       navigate("/dashboard");
-    } else if (email === "teacher@academixy.co.za" && password === "teacher123") {
+    } else if (email === "teacher@academixy.com" && password === "teacher123") {
       toast({ title: "Welcome back!", description: "Redirecting to teacher dashboard..." });
       navigate("/dashboard");
-    } else if (email === "parent@academixy.co.za" && password === "parent123") {
+    } else if (email === "parent@academixy.com" && password === "parent123") {
       toast({ title: "Welcome back!", description: "Redirecting to parent portal..." });
+      navigate("/dashboard");
+    } else if (email === "student@academixy.com" && password === "student123") {
+      toast({ title: "Welcome back!", description: "Redirecting to student portal..." });
+      navigate("/dashboard");
+    } else if (email === "developer@academixy.com" && password === "dev123") {
+      localStorage.setItem("isDeveloper", "true");
+      toast({ title: "Developer Mode Activated!", description: "Full system access enabled..." });
       navigate("/dashboard");
     } else {
       toast({
@@ -78,7 +85,7 @@ const Login = () => {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@school.co.za"
+                  placeholder="you@academixy.com"
                   className="pl-10"
                   required
                 />
@@ -132,9 +139,11 @@ const Login = () => {
           <div className="mt-8 p-4 rounded-lg bg-muted/50 border border-border">
             <p className="text-xs text-muted-foreground font-body mb-2">Demo Credentials:</p>
             <div className="space-y-1 text-xs font-mono text-muted-foreground">
-              <p>Admin: admin@academixy.co.za / admin123</p>
-              <p>Teacher: teacher@academixy.co.za / teacher123</p>
-              <p>Parent: parent@academixy.co.za / parent123</p>
+              <p>Developer: developer@academixy.com / dev123</p>
+              <p>Admin: admin@academixy.com / admin123</p>
+              <p>Teacher: teacher@academixy.com / teacher123</p>
+              <p>Student: student@academixy.com / student123</p>
+              <p>Parent: parent@academixy.com / parent123</p>
             </div>
           </div>
 

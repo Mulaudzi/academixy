@@ -64,7 +64,7 @@ export function ContactSection() {
                 </div>
                 <div>
                   <div className="text-sm text-muted-foreground font-body">Email</div>
-                  <div className="font-medium text-foreground font-body">hello@academixy.co.za</div>
+                  <div className="font-medium text-foreground font-body">hello@academixy.com</div>
                 </div>
               </div>
               
