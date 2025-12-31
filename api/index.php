@@ -3,6 +3,9 @@
  * Academixy API Entry Point
  */
 
+// === DEBUG: Log that PHP is receiving the request ===
+error_log("API Request: " . $_SERVER['REQUEST_METHOD'] . " " . $_SERVER['REQUEST_URI']);
+
 // === CORS FIX: Allow both academixy.com and www.academixy.com ===
 $allowedOrigins = [
     'https://academixy.com',

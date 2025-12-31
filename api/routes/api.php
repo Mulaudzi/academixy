@@ -36,6 +36,10 @@ function handleRoute($method, $uri, $params) {
     $uri = trim($uri, '/');
     
     $routes = [
+        // ==================== TEST ENDPOINT ====================
+        'GET:test' => fn($p) => ['success' => true, 'message' => 'API is working', 'timestamp' => date('Y-m-d H:i:s')],
+        'POST:test' => fn($p) => ['success' => true, 'message' => 'POST is working', 'data' => $p],
+        
         // ==================== AUTH ====================
         'POST:auth/login' => fn($p) => (new AuthController())->login($p),
         'POST:auth/register' => fn($p) => (new AuthController())->register($p),
