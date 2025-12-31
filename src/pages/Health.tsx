@@ -51,6 +51,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { EditHealthRecordModal } from "@/components/modals/EditHealthRecordModal";
+import { DeleteConfirmationModal } from "@/components/modals/DeleteConfirmationModal";
+import { ExportDropdown } from "@/components/export/ExportDropdown";
 
 interface HealthRecord {
   id: string;
@@ -103,7 +105,9 @@ const Health = () => {
   const [isAddRecordOpen, setIsAddRecordOpen] = useState(false);
   const [isAddIncidentOpen, setIsAddIncidentOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<HealthRecord | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const handleEdit = (record: HealthRecord) => {
     setSelectedRecord(record);
@@ -112,6 +116,29 @@ const Health = () => {
 
   const handleSaveEdit = (updatedRecord: HealthRecord) => {
     setRecords(records.map((r) => r.id === updatedRecord.id ? updatedRecord : r));
+  };
+
+  const handleDeleteClick = (record: HealthRecord) => {
+    setSelectedRecord(record);
+    setIsDeleteOpen(true);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!selectedRecord) return;
+    
+    setIsDeleting(true);
+    try {
+      // Simulate API call - replace with real API
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      setRecords(records.filter((r) => r.id !== selectedRecord.id));
+      toast.success(`Health record for "${selectedRecord.studentName}" deleted successfully`);
+      setIsDeleteOpen(false);
+      setSelectedRecord(null);
+    } catch (error) {
+      toast.error("Failed to delete health record");
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const filteredRecords = records.filter((r) =>
@@ -141,6 +168,11 @@ const Health = () => {
             <p className="text-muted-foreground mt-1">Manage student health records and incidents</p>
           </div>
           <div className="flex gap-3">
+            <ExportDropdown 
+              module="health" 
+              data={filteredRecords} 
+              filename="health_records" 
+            />
             <Dialog open={isAddIncidentOpen} onOpenChange={setIsAddIncidentOpen}>
               <DialogTrigger asChild>
                 <Button variant="outline">
@@ -352,7 +384,7 @@ const Health = () => {
                             <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><MoreVertical className="w-4 h-4" /></Button></DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
                               <DropdownMenuItem onClick={() => handleEdit(record)}><Edit className="w-4 h-4 mr-2" /> Edit</DropdownMenuItem>
-                              <DropdownMenuItem className="text-destructive"><Trash2 className="w-4 h-4 mr-2" /> Delete</DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => handleDeleteClick(record)} className="text-destructive"><Trash2 className="w-4 h-4 mr-2" /> Delete</DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
                         </TableCell>
@@ -412,6 +444,15 @@ const Health = () => {
         onOpenChange={setIsEditOpen}
         record={selectedRecord}
         onSave={handleSaveEdit}
+      />
+
+      <DeleteConfirmationModal
+        open={isDeleteOpen}
+        onOpenChange={setIsDeleteOpen}
+        title="Delete Health Record"
+        description={`Are you sure you want to delete the health record for "${selectedRecord?.studentName}"? This action cannot be undone.`}
+        onConfirm={handleConfirmDelete}
+        isLoading={isDeleting}
       />
     </DashboardLayout>
   );
