@@ -32,6 +32,8 @@ import {
   TrendingUp,
   Award,
   Briefcase,
+  UserPlus,
+  DollarSign,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -54,6 +56,7 @@ const menuItems = [
       { label: "Staff", href: "/dashboard/staff" },
     ],
   },
+  { icon: UserPlus, label: "Admissions", href: "/dashboard/admissions" },
   {
     icon: BookOpen,
     label: "Academics",
@@ -74,6 +77,7 @@ const menuItems = [
       { label: "Fee Structures", href: "/dashboard/fees" },
       { label: "Invoices", href: "/dashboard/invoices" },
       { label: "Payments", href: "/dashboard/payments" },
+      { label: "Payroll", href: "/dashboard/payroll" },
       { label: "Accounting Ledger", href: "/dashboard/accounting" },
     ],
   },
