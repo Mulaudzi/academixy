@@ -12,7 +12,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 
-export type UserRole = "developer" | "master" | "admin" | "teacher" | "student" | "parent";
+export type UserRole = "developer" | "master" | "admin" | "teacher" | "student" | "parent" | "staff";
 
 interface RoleConfig {
   label: string;
@@ -57,6 +57,12 @@ const roleConfigs: Record<UserRole, RoleConfig> = {
     icon: UserCog,
     color: "bg-pink-500/10 text-pink-500 border-pink-500/20",
     description: "Parent/Guardian portal",
+  },
+  staff: {
+    label: "Staff",
+    icon: UserCog,
+    color: "bg-orange-500/10 text-orange-500 border-orange-500/20",
+    description: "Non-teaching staff portal",
   },
 };
 
