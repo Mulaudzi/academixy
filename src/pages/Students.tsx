@@ -4,7 +4,6 @@ import { motion } from "framer-motion";
 import {
   Search,
   Plus,
-  Download,
   MoreVertical,
   Eye,
   Edit,
@@ -46,6 +45,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { StudentFormWizard } from "@/components/forms";
 import { useStudents } from "@/hooks/useApi";
+import { ExportDropdown } from "@/components/export/ExportDropdown";
 
 interface Student {
   id: string;
@@ -370,10 +370,23 @@ const Students = () => {
                   <SelectItem value="suspended">Suspended</SelectItem>
                 </SelectContent>
               </Select>
-              <Button variant="outline">
-                <Download className="w-4 h-4 mr-2" />
-                Export
-              </Button>
+              <ExportDropdown 
+                module="students" 
+                data={filteredStudents.map(s => ({
+                  id: s.id,
+                  firstName: s.firstName,
+                  lastName: s.lastName,
+                  email: s.email,
+                  phone: s.phone,
+                  grade: s.grade,
+                  class: s.class,
+                  status: s.status,
+                  admissionDate: s.admissionDate,
+                  parentName: s.parentName,
+                  address: s.address,
+                }))} 
+                filename="students_export" 
+              />
             </div>
           </CardContent>
         </Card>

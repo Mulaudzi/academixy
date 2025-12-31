@@ -43,6 +43,7 @@ import Settings from "./pages/Settings";
 import Admissions from "./pages/Admissions";
 import Payroll from "./pages/Payroll";
 import Tasks from "./pages/Tasks";
+import ActivityLog from "./pages/ActivityLog";
 import TestAgent from "./pages/developer/TestAgent";
 import SchemaEditor from "./pages/developer/SchemaEditor";
 import ApiTester from "./pages/developer/ApiTester";
@@ -112,7 +113,7 @@ const App = () => (
             <Route path="/dashboard/settings" element={<Settings />} />
             <Route path="/dashboard/admissions" element={<Admissions />} />
             <Route path="/dashboard/tasks" element={<Tasks />} />
-            {/* Developer */}
+            <Route path="/dashboard/activity/full" element={<ActivityLog />} />
             <Route path="/dashboard/developer/test-agent" element={<TestAgent />} />
             <Route path="/dashboard/developer/schema" element={<SchemaEditor />} />
             <Route path="/dashboard/developer/api-tester" element={<ApiTester />} />
