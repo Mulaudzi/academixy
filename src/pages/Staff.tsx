@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { motion } from "framer-motion";
 import {
   Users,
   Plus,
@@ -16,7 +15,7 @@ import {
   DollarSign,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -48,8 +47,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
+import { StaffFormWizard } from "@/components/forms";
 
 interface Staff {
   id: string;
@@ -141,23 +140,12 @@ const mockStaff: Staff[] = [
 
 const departments = ["All", "Administration", "Front Office", "Technology", "Finance", "Security", "Maintenance"];
 
-const Staff = () => {
+const StaffPage = () => {
   const [staff, setStaff] = useState<Staff[]>(mockStaff);
   const [searchTerm, setSearchTerm] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
-  const [newStaff, setNewStaff] = useState({
-    firstName: "",
-    lastName: "",
-    email: "",
-    phone: "",
-    role: "",
-    department: "",
-    dateOfBirth: "",
-    salary: 0,
-    address: "",
-  });
 
   const filteredStaff = staff.filter((member) => {
     const matchesSearch =
@@ -171,26 +159,23 @@ const Staff = () => {
 
   const totalSalary = staff.reduce((acc, s) => acc + s.salary, 0);
 
-  const handleAddStaff = () => {
+  const handleAddStaff = (data: Record<string, string | boolean | number>) => {
     const member: Staff = {
       id: `ST${String(staff.length + 1).padStart(3, "0")}`,
-      ...newStaff,
+      firstName: data.firstName as string || "",
+      lastName: data.lastName as string || "",
+      email: data.email as string || "",
+      phone: data.primaryPhone as string || "",
+      role: "",
+      department: data.department as string || "",
+      dateOfBirth: data.dateOfBirth as string || "",
       hireDate: new Date().toISOString().split("T")[0],
+      salary: Number(data.baseSalary) || 0,
       status: "active",
+      address: data.physicalAddress as string || "",
     };
     setStaff([...staff, member]);
     setIsAddOpen(false);
-    setNewStaff({
-      firstName: "",
-      lastName: "",
-      email: "",
-      phone: "",
-      role: "",
-      department: "",
-      dateOfBirth: "",
-      salary: 0,
-      address: "",
-    });
     toast.success("Staff member added successfully");
   };
 
@@ -216,96 +201,14 @@ const Staff = () => {
                 Add Staff
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-md">
+            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>Add New Staff Member</DialogTitle>
               </DialogHeader>
-              <div className="space-y-4 mt-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label>First Name</Label>
-                    <Input
-                      value={newStaff.firstName}
-                      onChange={(e) => setNewStaff({ ...newStaff, firstName: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <Label>Last Name</Label>
-                    <Input
-                      value={newStaff.lastName}
-                      onChange={(e) => setNewStaff({ ...newStaff, lastName: e.target.value })}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <Label>Email</Label>
-                  <Input
-                    type="email"
-                    value={newStaff.email}
-                    onChange={(e) => setNewStaff({ ...newStaff, email: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <Label>Phone</Label>
-                  <Input
-                    value={newStaff.phone}
-                    onChange={(e) => setNewStaff({ ...newStaff, phone: e.target.value })}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label>Role</Label>
-                    <Input
-                      value={newStaff.role}
-                      onChange={(e) => setNewStaff({ ...newStaff, role: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <Label>Department</Label>
-                    <Select
-                      value={newStaff.department}
-                      onValueChange={(value) => setNewStaff({ ...newStaff, department: value })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {departments.filter((d) => d !== "All").map((dept) => (
-                          <SelectItem key={dept} value={dept}>{dept}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label>Date of Birth</Label>
-                    <Input
-                      type="date"
-                      value={newStaff.dateOfBirth}
-                      onChange={(e) => setNewStaff({ ...newStaff, dateOfBirth: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <Label>Salary (R)</Label>
-                    <Input
-                      type="number"
-                      value={newStaff.salary}
-                      onChange={(e) => setNewStaff({ ...newStaff, salary: Number(e.target.value) })}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <Label>Address</Label>
-                  <Input
-                    value={newStaff.address}
-                    onChange={(e) => setNewStaff({ ...newStaff, address: e.target.value })}
-                  />
-                </div>
-                <Button onClick={handleAddStaff} className="w-full">
-                  Add Staff Member
-                </Button>
-              </div>
+              <StaffFormWizard
+                onSubmit={(data) => handleAddStaff(data as unknown as Record<string, string | boolean | number>)}
+                onCancel={() => setIsAddOpen(false)}
+              />
             </DialogContent>
           </Dialog>
         </div>
@@ -503,4 +406,4 @@ const Staff = () => {
   );
 };
 
-export default Staff;
+export default StaffPage;

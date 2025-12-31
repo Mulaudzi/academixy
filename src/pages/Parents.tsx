@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { motion } from "framer-motion";
 import {
   Users,
   Plus,
@@ -16,7 +15,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -50,6 +49,7 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
+import { ParentFormWizard } from "@/components/forms";
 
 interface Parent {
   id: string;
@@ -140,14 +140,6 @@ const Parents = () => {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isLinkOpen, setIsLinkOpen] = useState(false);
   const [selectedParent, setSelectedParent] = useState<Parent | null>(null);
-  const [newParent, setNewParent] = useState({
-    firstName: "",
-    lastName: "",
-    email: "",
-    phone: "",
-    occupation: "",
-    address: "",
-  });
 
   const filteredParents = parents.filter((parent) => {
     const matchesSearch =
@@ -157,17 +149,21 @@ const Parents = () => {
     return matchesSearch && matchesStatus;
   });
 
-  const handleAddParent = () => {
+  const handleAddParent = (data: Record<string, string | boolean>) => {
     const parent: Parent = {
       id: `P${String(parents.length + 1).padStart(3, "0")}`,
-      ...newParent,
+      firstName: data.firstName as string || "",
+      lastName: data.lastName as string || "",
+      email: data.email as string || "",
+      phone: data.primaryPhone as string || "",
+      occupation: data.occupation as string || "",
+      address: data.physicalAddress as string || "",
       linkedStudents: [],
       emergencyContact: false,
       status: "active",
     };
     setParents([...parents, parent]);
     setIsAddOpen(false);
-    setNewParent({ firstName: "", lastName: "", email: "", phone: "", occupation: "", address: "" });
     toast.success("Parent added successfully");
   };
 
@@ -211,66 +207,14 @@ const Parents = () => {
                 Add Parent
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-md">
+            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>Add New Parent/Guardian</DialogTitle>
               </DialogHeader>
-              <div className="space-y-4 mt-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label>First Name</Label>
-                    <Input
-                      value={newParent.firstName}
-                      onChange={(e) => setNewParent({ ...newParent, firstName: e.target.value })}
-                      placeholder="First name"
-                    />
-                  </div>
-                  <div>
-                    <Label>Last Name</Label>
-                    <Input
-                      value={newParent.lastName}
-                      onChange={(e) => setNewParent({ ...newParent, lastName: e.target.value })}
-                      placeholder="Last name"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <Label>Email</Label>
-                  <Input
-                    type="email"
-                    value={newParent.email}
-                    onChange={(e) => setNewParent({ ...newParent, email: e.target.value })}
-                    placeholder="email@example.com"
-                  />
-                </div>
-                <div>
-                  <Label>Phone</Label>
-                  <Input
-                    value={newParent.phone}
-                    onChange={(e) => setNewParent({ ...newParent, phone: e.target.value })}
-                    placeholder="+27 XX XXX XXXX"
-                  />
-                </div>
-                <div>
-                  <Label>Occupation</Label>
-                  <Input
-                    value={newParent.occupation}
-                    onChange={(e) => setNewParent({ ...newParent, occupation: e.target.value })}
-                    placeholder="Occupation"
-                  />
-                </div>
-                <div>
-                  <Label>Address</Label>
-                  <Input
-                    value={newParent.address}
-                    onChange={(e) => setNewParent({ ...newParent, address: e.target.value })}
-                    placeholder="Full address"
-                  />
-                </div>
-                <Button onClick={handleAddParent} className="w-full">
-                  Add Parent
-                </Button>
-              </div>
+              <ParentFormWizard
+                onSubmit={(data) => handleAddParent(data as unknown as Record<string, string | boolean>)}
+                onCancel={() => setIsAddOpen(false)}
+              />
             </DialogContent>
           </Dialog>
         </div>
