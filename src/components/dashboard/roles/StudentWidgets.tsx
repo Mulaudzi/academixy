@@ -1,24 +1,21 @@
 import { useNavigate } from "react-router-dom";
+import { useDashboard } from "@/hooks/useDashboard";
 import { ActivityList } from "../widgets/ActivityList";
 import { MetricChart } from "../widgets/MetricChart";
 import { TaskList } from "../widgets/TaskList";
 import { AlertWidget } from "../widgets/AlertWidget";
 import { ProfileInsights } from "../widgets/ProfileInsights";
+import { DashboardSkeleton } from "./DeveloperWidgets";
 
 export const StudentWidgets = () => {
   const navigate = useNavigate();
+  const { metrics, loading } = useDashboard("student");
 
-  // Recent grades
-  const recentGrades = [
-    { id: 1, message: "Mathematics Quiz: 85% (A)", time: "Today" },
-    { id: 2, message: "English Essay: 78% (B+)", time: "Yesterday" },
-    { id: 3, message: "Science Lab Report: 92% (A)", time: "2 days ago" },
-    { id: 4, message: "History Test: 72% (B)", time: "Last week" },
-    { id: 5, message: "Geography Project: 88% (A-)", time: "Last week" },
-  ];
+  if (loading || !metrics) {
+    return <DashboardSkeleton />;
+  }
 
-  // Attendance trends
-  const attendanceTrends = [
+  const attendanceTrends = metrics.chartData.attendance || [
     { name: "Week 1", value: 100 },
     { name: "Week 2", value: 100 },
     { name: "Week 3", value: 80 },
@@ -27,39 +24,35 @@ export const StudentWidgets = () => {
     { name: "Week 6", value: 90 },
   ];
 
-  // Upcoming tasks
-  const upcomingTasks = [
-    { id: 1, title: "Mathematics Assignment Ch. 5", due: "Tomorrow", status: "in_progress" as const, priority: "high" as const },
-    { id: 2, title: "Science Lab Report", due: "Dec 5", status: "pending" as const },
-    { id: 3, title: "English Book Report", due: "Dec 8", status: "pending" as const },
-    { id: 4, title: "History Presentation", due: "Dec 10", status: "pending" as const },
+  const gradeData = metrics.chartData.grades || [
+    { name: "Math", value: 85 },
+    { name: "English", value: 78 },
+    { name: "Science", value: 92 },
+    { name: "History", value: 72 },
   ];
 
-  // Parent notes
-  const parentNotes = [
-    { id: 1, message: "Mom: Great job on your math test!", time: "Today" },
-    { id: 2, message: "Dad: Remember to submit your assignment", time: "Yesterday" },
-    { id: 3, message: "Parent meeting scheduled for Dec 15", time: "3 days ago" },
+  const recentGrades = metrics.activities.length > 0 ? metrics.activities : [
+    { id: 1, message: "No recent grades", time: "—", type: "info" },
   ];
 
-  // Extracurricular activities
-  const extracurricular = [
-    { id: 1, message: "Sports Day: Registered for 100m race", type: "success" as const },
-    { id: 2, message: "Library Books Due: 2 books", type: "warning" as const, action: "Return Now" },
-    { id: 3, message: "Chess Club meeting tomorrow", type: "info" as const },
-    { id: 4, message: "Art competition: Entry submitted", type: "success" as const },
+  const upcomingTasks = metrics.tasks.map(t => ({
+    ...t,
+    status: t.status as "pending" | "in_progress" | "completed" | "overdue",
+    priority: t.priority as "low" | "medium" | "high" | undefined,
+  }));
+
+  const extracurricular = metrics.alerts.length > 0 ? metrics.alerts : [
+    { id: 1, message: "No upcoming activities", type: "info" as const },
   ];
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      {/* Recent Grades */}
       <ActivityList
         title="My Recent Grades"
         activities={recentGrades}
         viewAllHref="/dashboard/grades"
       />
 
-      {/* Attendance Trends */}
       <MetricChart
         title="My Attendance"
         subtitle="Current: 96% | Goal: 95%"
@@ -68,7 +61,6 @@ export const StudentWidgets = () => {
         onViewMore={() => navigate("/dashboard/attendance")}
       />
 
-      {/* Profile Completeness */}
       <ProfileInsights
         title="My Profile"
         completionPercent={85}
@@ -76,12 +68,10 @@ export const StudentWidgets = () => {
           { id: 1, label: "Add profile photo", type: "action", actionLabel: "Upload" },
           { id: 2, label: "Emergency contact added", type: "info" },
           { id: 3, label: "Medical info updated", type: "info" },
-          { id: 4, label: "Update interests/hobbies", type: "action", actionLabel: "Edit" },
         ]}
         onViewProfile={() => navigate("/dashboard/student-profile")}
       />
 
-      {/* Upcoming Assignments */}
       <div className="lg:col-span-2">
         <TaskList
           title="Upcoming Tests & Assignments"
@@ -90,33 +80,24 @@ export const StudentWidgets = () => {
         />
       </div>
 
-      {/* Extracurricular Activities */}
       <AlertWidget
         title="Activities & Reminders"
         alerts={extracurricular}
         onViewAll={() => navigate("/dashboard/events")}
       />
 
-      {/* Parent Notes */}
       <div className="lg:col-span-2">
         <ActivityList
           title="Messages from Parents"
-          activities={parentNotes}
+          activities={metrics.activities.slice(0, 3)}
           viewAllHref="/dashboard/notification-logs"
         />
       </div>
 
-      {/* Grade Distribution */}
       <MetricChart
         title="My Subject Performance"
         subtitle="Current term average: 78%"
-        data={[
-          { name: "Math", value: 85 },
-          { name: "English", value: 78 },
-          { name: "Science", value: 92 },
-          { name: "History", value: 72 },
-          { name: "Geo", value: 88 },
-        ]}
+        data={gradeData}
         type="bar"
         onViewMore={() => navigate("/dashboard/grades")}
       />
