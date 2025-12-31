@@ -3,115 +3,53 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   GraduationCap,
-  LayoutDashboard,
-  Users,
-  BookOpen,
-  Calendar,
-  FileText,
-  CreditCard,
-  MessageSquare,
-  BarChart3,
-  Settings,
-  LogOut,
   ChevronDown,
   Menu,
   X,
   Bell,
   Search,
   User,
-  Bus,
-  Heart,
-  Library,
-  Shield,
-  CalendarDays,
-  UserCheck,
-  Wallet,
-  Mail,
-  Send,
-  FileBarChart,
-  TrendingUp,
-  Award,
-  Briefcase,
-  UserPlus,
-  DollarSign,
+  LogOut,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { RoleSwitcher, UserRole, roleConfigs } from "./RoleSwitcher";
+import { RoleSwitcher, roleConfigs } from "./RoleSwitcher";
+import { useAuth, UserRole } from "@/contexts/AuthContext";
+import { getMenuItemsForRole } from "@/config/roleMenuConfig";
 
 interface DashboardLayoutProps {
   children: ReactNode;
 }
 
-const menuItems = [
-  { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard" },
-  {
-    icon: Users,
-    label: "People",
-    children: [
-      { label: "Students", href: "/dashboard/students" },
-      { label: "Teachers", href: "/dashboard/teachers" },
-      { label: "Parents", href: "/dashboard/parents" },
-      { label: "Staff", href: "/dashboard/staff" },
-    ],
-  },
-  { icon: UserPlus, label: "Admissions", href: "/dashboard/admissions" },
-  {
-    icon: BookOpen,
-    label: "Academics",
-    children: [
-      { label: "Classes", href: "/dashboard/classes" },
-      { label: "Subjects", href: "/dashboard/subjects" },
-      { label: "Timetable", href: "/dashboard/timetable" },
-      { label: "Exams", href: "/dashboard/exams" },
-      { label: "Grades", href: "/dashboard/grades" },
-      { label: "Assignments", href: "/dashboard/assignments" },
-    ],
-  },
-  { icon: FileText, label: "Attendance", href: "/dashboard/attendance" },
-  {
-    icon: CreditCard,
-    label: "Finance",
-    children: [
-      { label: "Fee Structures", href: "/dashboard/fees" },
-      { label: "Invoices", href: "/dashboard/invoices" },
-      { label: "Payments", href: "/dashboard/payments" },
-      { label: "Payroll", href: "/dashboard/payroll" },
-      { label: "Accounting Ledger", href: "/dashboard/accounting" },
-    ],
-  },
-  {
-    icon: MessageSquare,
-    label: "Communication",
-    children: [
-      { label: "Templates", href: "/dashboard/templates" },
-      { label: "Bulk Messaging", href: "/dashboard/bulk-messaging" },
-      { label: "Notification Logs", href: "/dashboard/notification-logs" },
-    ],
-  },
-  {
-    icon: Award,
-    label: "Campus Life",
-    children: [
-      { label: "Library", href: "/dashboard/library" },
-      { label: "Transport", href: "/dashboard/transport" },
-      { label: "Events", href: "/dashboard/events" },
-      { label: "Health Records", href: "/dashboard/health" },
-      { label: "Discipline", href: "/dashboard/discipline" },
-    ],
-  },
-  {
-    icon: TrendingUp,
-    label: "Advanced",
-    children: [
-      { label: "Alumni", href: "/dashboard/alumni" },
-      { label: "Reports", href: "/dashboard/reports" },
-      { label: "Analytics", href: "/dashboard/analytics" },
-    ],
-  },
-  { icon: Settings, label: "Settings", href: "/dashboard/settings" },
-];
+export function DashboardLayout({ children }: DashboardLayoutProps) {
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
+  const location = useLocation();
+  const navigate = useNavigate();
+  
+  const { user, currentViewRole, isDeveloper, logout, switchRole } = useAuth();
+
+  // Get menu items based on current view role
+  const menuItems = getMenuItemsForRole(currentViewRole);
+
+  const toggleMenu = (label: string) => {
+    setExpandedMenus((prev) =>
+      prev.includes(label) ? prev.filter((l) => l !== label) : [...prev, label]
+    );
+  };
+
+  const isActive = (href: string) => location.pathname === href;
+  const isParentActive = (children: { href: string }[]) =>
+    children?.some((child) => location.pathname === child.href);
+
+  const handleLogout = () => {
+    logout();
+    navigate("/login");
+  };
+
+  const CurrentRoleIcon = roleConfigs[currentViewRole]?.icon || User;
 
 export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
