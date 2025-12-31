@@ -91,16 +91,7 @@ export const getSidebarItemsForRole = (role: UserRole): string[] => {
   return visibility.sidebar;
 };
 
-// Demo users for local testing
-const demoUsers: Record<string, User> = {
-  "developer@academixy.com": { id: 1, email: "developer@academixy.com", first_name: "Developer", last_name: "Admin", role: "developer", school_id: 1 },
-  "master@academixy.com": { id: 2, email: "master@academixy.com", first_name: "Master", last_name: "Admin", role: "master" },
-  "admin@academixy.com": { id: 3, email: "admin@academixy.com", first_name: "School", last_name: "Admin", role: "admin", school_id: 1 },
-  "teacher@academixy.com": { id: 4, email: "teacher@academixy.com", first_name: "John", last_name: "Teacher", role: "teacher", school_id: 1 },
-  "student@academixy.com": { id: 5, email: "student@academixy.com", first_name: "Sarah", last_name: "Student", role: "student", school_id: 1 },
-  "parent@academixy.com": { id: 6, email: "parent@academixy.com", first_name: "Mary", last_name: "Parent", role: "parent", school_id: 1 },
-  "staff@academixy.com": { id: 7, email: "staff@academixy.com", first_name: "Office", last_name: "Staff", role: "staff", school_id: 1 },
-};
+// No demo users - use real API authentication only
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(() => {
@@ -150,54 +141,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = async (email: string, password: string): Promise<boolean> => {
     setIsLoading(true);
     try {
-      // Try API first
-      try {
-        const response = await api.login(email, password);
-        if (response.success && response.data.user) {
-          const apiUser: User = {
-            id: response.data.user.id,
-            email: response.data.user.email,
-            first_name: response.data.user.first_name,
-            last_name: response.data.user.last_name,
-            role: response.data.user.role,
-            school_id: response.data.user.school_id,
-          };
-          setUser(apiUser);
-          setCurrentViewRole(apiUser.role);
-          if (apiUser.school_id) {
-            setCurrentSchoolId(apiUser.school_id);
-          }
-          return true;
+      // Use real API authentication
+      const response = await api.login(email, password);
+      if (response.success && response.data?.user) {
+        const apiUser: User = {
+          id: response.data.user.id,
+          email: response.data.user.email,
+          first_name: response.data.user.first_name,
+          last_name: response.data.user.last_name,
+          role: response.data.user.role as UserRole,
+          school_id: response.data.user.school_id,
+        };
+        
+        // Set auth token if provided
+        if (response.data.token) {
+          api.setToken(response.data.token);
         }
-      } catch {
-        // Fall back to demo users
-        console.log("API unavailable, using demo login");
-      }
-
-      // Demo login fallback
-      const demoUser = demoUsers[email.toLowerCase()];
-      const validPasswords: Record<string, string> = {
-        "developer@academixy.com": "dev123",
-        "master@academixy.com": "master123",
-        "admin@academixy.com": "admin123",
-        "teacher@academixy.com": "teacher123",
-        "student@academixy.com": "student123",
-        "parent@academixy.com": "parent123",
-        "staff@academixy.com": "staff123",
-      };
-
-      if (demoUser && validPasswords[email.toLowerCase()] === password) {
-        setUser(demoUser);
-        setCurrentViewRole(demoUser.role);
-        if (demoUser.school_id) {
-          setCurrentSchoolId(demoUser.school_id);
+        
+        setUser(apiUser);
+        setCurrentViewRole(apiUser.role);
+        if (apiUser.school_id) {
+          setCurrentSchoolId(apiUser.school_id);
         }
-        if (demoUser.role === "developer") {
+        if (apiUser.role === "developer") {
           localStorage.setItem("isDeveloper", "true");
         }
         return true;
       }
       
+      return false;
+    } catch (error) {
+      console.error("Login failed:", error);
       return false;
     } finally {
       setIsLoading(false);
