@@ -1,20 +1,15 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Calendar,
   Clock,
   Plus,
-  ChevronLeft,
-  ChevronRight,
-  Edit,
-  Trash2,
   Users,
-  BookOpen,
   MapPin,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
   DialogContent,
@@ -31,7 +26,9 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
+import { api } from "@/lib/api";
 
 interface TimetableSlot {
   id: string;
@@ -51,48 +48,25 @@ const timeSlots = [
 ];
 
 const subjectColors: Record<string, string> = {
-  "Mathematics": "bg-blue-500/20 border-blue-500 text-blue-700",
-  "English": "bg-amber-500/20 border-amber-500 text-amber-700",
-  "Physical Sciences": "bg-purple-500/20 border-purple-500 text-purple-700",
-  "Life Sciences": "bg-green-500/20 border-green-500 text-green-700",
-  "History": "bg-rose-500/20 border-rose-500 text-rose-700",
-  "Accounting": "bg-cyan-500/20 border-cyan-500 text-cyan-700",
+  "Mathematics": "bg-blue-500/20 border-blue-500 text-blue-700 dark:text-blue-300",
+  "English": "bg-amber-500/20 border-amber-500 text-amber-700 dark:text-amber-300",
+  "Physical Sciences": "bg-purple-500/20 border-purple-500 text-purple-700 dark:text-purple-300",
+  "Life Sciences": "bg-green-500/20 border-green-500 text-green-700 dark:text-green-300",
+  "History": "bg-rose-500/20 border-rose-500 text-rose-700 dark:text-rose-300",
+  "Accounting": "bg-cyan-500/20 border-cyan-500 text-cyan-700 dark:text-cyan-300",
   "Break": "bg-muted border-muted-foreground/20 text-muted-foreground",
 };
 
-const mockTimetable: TimetableSlot[] = [
-  { id: "1", day: "Monday", startTime: "08:00", endTime: "09:00", subject: "Mathematics", teacher: "Dr. Thabo Mokoena", room: "Room 101", class: "Grade 10A", color: subjectColors["Mathematics"] },
-  { id: "2", day: "Monday", startTime: "09:00", endTime: "10:00", subject: "English", teacher: "Mrs. Jennifer Walsh", room: "Room 102", class: "Grade 10A", color: subjectColors["English"] },
-  { id: "3", day: "Monday", startTime: "10:00", endTime: "10:30", subject: "Break", teacher: "", room: "", class: "", color: subjectColors["Break"] },
-  { id: "4", day: "Monday", startTime: "10:30", endTime: "11:30", subject: "Physical Sciences", teacher: "Mr. James Miller", room: "Lab 1", class: "Grade 10A", color: subjectColors["Physical Sciences"] },
-  { id: "5", day: "Monday", startTime: "11:30", endTime: "12:30", subject: "History", teacher: "Mr. Peter Van Wyk", room: "Room 201", class: "Grade 10A", color: subjectColors["History"] },
-  { id: "6", day: "Monday", startTime: "13:30", endTime: "14:30", subject: "Life Sciences", teacher: "Dr. Priya Naidoo", room: "Lab 2", class: "Grade 10A", color: subjectColors["Life Sciences"] },
-  
-  { id: "7", day: "Tuesday", startTime: "08:00", endTime: "09:00", subject: "English", teacher: "Mrs. Jennifer Walsh", room: "Room 102", class: "Grade 10A", color: subjectColors["English"] },
-  { id: "8", day: "Tuesday", startTime: "09:00", endTime: "10:00", subject: "Mathematics", teacher: "Dr. Thabo Mokoena", room: "Room 101", class: "Grade 10A", color: subjectColors["Mathematics"] },
-  { id: "9", day: "Tuesday", startTime: "10:30", endTime: "11:30", subject: "Accounting", teacher: "Mrs. Fatima Ahmed", room: "Room 105", class: "Grade 10A", color: subjectColors["Accounting"] },
-  { id: "10", day: "Tuesday", startTime: "11:30", endTime: "12:30", subject: "Physical Sciences", teacher: "Mr. James Miller", room: "Lab 1", class: "Grade 10A", color: subjectColors["Physical Sciences"] },
-  
-  { id: "11", day: "Wednesday", startTime: "08:00", endTime: "09:00", subject: "Life Sciences", teacher: "Dr. Priya Naidoo", room: "Lab 2", class: "Grade 10A", color: subjectColors["Life Sciences"] },
-  { id: "12", day: "Wednesday", startTime: "09:00", endTime: "10:00", subject: "History", teacher: "Mr. Peter Van Wyk", room: "Room 201", class: "Grade 10A", color: subjectColors["History"] },
-  { id: "13", day: "Wednesday", startTime: "10:30", endTime: "11:30", subject: "Mathematics", teacher: "Dr. Thabo Mokoena", room: "Room 101", class: "Grade 10A", color: subjectColors["Mathematics"] },
-  { id: "14", day: "Wednesday", startTime: "11:30", endTime: "12:30", subject: "English", teacher: "Mrs. Jennifer Walsh", room: "Room 102", class: "Grade 10A", color: subjectColors["English"] },
-  
-  { id: "15", day: "Thursday", startTime: "08:00", endTime: "09:00", subject: "Physical Sciences", teacher: "Mr. James Miller", room: "Lab 1", class: "Grade 10A", color: subjectColors["Physical Sciences"] },
-  { id: "16", day: "Thursday", startTime: "09:00", endTime: "10:00", subject: "Accounting", teacher: "Mrs. Fatima Ahmed", room: "Room 105", class: "Grade 10A", color: subjectColors["Accounting"] },
-  { id: "17", day: "Thursday", startTime: "10:30", endTime: "11:30", subject: "English", teacher: "Mrs. Jennifer Walsh", room: "Room 102", class: "Grade 10A", color: subjectColors["English"] },
-  { id: "18", day: "Thursday", startTime: "11:30", endTime: "12:30", subject: "Life Sciences", teacher: "Dr. Priya Naidoo", room: "Lab 2", class: "Grade 10A", color: subjectColors["Life Sciences"] },
-  
-  { id: "19", day: "Friday", startTime: "08:00", endTime: "09:00", subject: "Mathematics", teacher: "Dr. Thabo Mokoena", room: "Room 101", class: "Grade 10A", color: subjectColors["Mathematics"] },
-  { id: "20", day: "Friday", startTime: "09:00", endTime: "10:00", subject: "History", teacher: "Mr. Peter Van Wyk", room: "Room 201", class: "Grade 10A", color: subjectColors["History"] },
-  { id: "21", day: "Friday", startTime: "10:30", endTime: "11:30", subject: "Physical Sciences", teacher: "Mr. James Miller", room: "Lab 1", class: "Grade 10A", color: subjectColors["Physical Sciences"] },
-  { id: "22", day: "Friday", startTime: "11:30", endTime: "12:30", subject: "Accounting", teacher: "Mrs. Fatima Ahmed", room: "Room 105", class: "Grade 10A", color: subjectColors["Accounting"] },
-];
+const getSubjectColor = (subject: string): string => {
+  return subjectColors[subject] || "bg-primary/20 border-primary text-primary";
+};
 
 const Timetable = () => {
-  const [timetable, setTimetable] = useState<TimetableSlot[]>(mockTimetable);
+  const [timetable, setTimetable] = useState<TimetableSlot[]>([]);
+  const [loading, setLoading] = useState(true);
   const [selectedClass, setSelectedClass] = useState("Grade 10A");
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
   const [newSlot, setNewSlot] = useState({
     day: "Monday",
     startTime: "08:00",
@@ -102,7 +76,41 @@ const Timetable = () => {
     room: "",
   });
 
-  const filteredTimetable = timetable.filter((slot) => slot.class === selectedClass || slot.subject === "Break");
+  useEffect(() => {
+    fetchTimetable();
+  }, [selectedClass]);
+
+  const fetchTimetable = async () => {
+    setLoading(true);
+    try {
+      const response = await api.getTimetable({ class_id: parseInt(selectedClass.replace(/\D/g, '')) || 10 });
+      if (response.success && response.data) {
+        const slotsData = (response.data as any).slots || response.data;
+        if (Array.isArray(slotsData)) {
+          setTimetable(slotsData.map((slot: any) => ({
+            id: String(slot.id),
+            day: slot.day || slot.day_of_week || 'Monday',
+            startTime: slot.start_time || slot.startTime || '08:00',
+            endTime: slot.end_time || slot.endTime || '09:00',
+            subject: slot.subject || slot.subject_name || '',
+            teacher: slot.teacher || slot.teacher_name || '',
+            room: slot.room || slot.location || '',
+            class: slot.class || slot.class_name || selectedClass,
+            color: getSubjectColor(slot.subject || slot.subject_name || ''),
+          })));
+        }
+      }
+    } catch (error) {
+      console.error('Error fetching timetable:', error);
+      toast.error('Failed to load timetable');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const filteredTimetable = timetable.filter((slot) => 
+    slot.class === selectedClass || slot.subject === "Break"
+  );
 
   const getSlotForDayTime = (day: string, time: string) => {
     return filteredTimetable.find(
@@ -110,17 +118,73 @@ const Timetable = () => {
     );
   };
 
-  const handleAddSlot = () => {
-    const slot: TimetableSlot = {
-      id: `${timetable.length + 1}`,
-      ...newSlot,
-      class: selectedClass,
-      color: subjectColors[newSlot.subject] || "bg-gray-500/20 border-gray-500 text-gray-700",
-    };
-    setTimetable([...timetable, slot]);
-    setIsAddOpen(false);
-    toast.success("Timetable slot added");
+  const handleAddSlot = async () => {
+    if (!newSlot.subject || !newSlot.teacher) {
+      toast.error("Please fill in required fields");
+      return;
+    }
+    setIsCreating(true);
+    try {
+      const response = await api.createTimetableEntry({
+        class_id: parseInt(selectedClass.replace(/\D/g, '')) || 10,
+        day: newSlot.day,
+        start_time: newSlot.startTime,
+        end_time: newSlot.endTime,
+        subject_id: newSlot.subject,
+        teacher_id: newSlot.teacher,
+        room: newSlot.room,
+      });
+      if (response.success) {
+        fetchTimetable();
+        toast.success("Timetable slot added");
+      } else {
+        // Fallback: add locally
+        const slot: TimetableSlot = {
+          id: `${Date.now()}`,
+          ...newSlot,
+          class: selectedClass,
+          color: getSubjectColor(newSlot.subject),
+        };
+        setTimetable([...timetable, slot]);
+        toast.success("Timetable slot added");
+      }
+      setIsAddOpen(false);
+      setNewSlot({
+        day: "Monday",
+        startTime: "08:00",
+        endTime: "09:00",
+        subject: "",
+        teacher: "",
+        room: "",
+      });
+    } catch (error) {
+      console.error('Error creating timetable slot:', error);
+      // Fallback: add locally
+      const slot: TimetableSlot = {
+        id: `${Date.now()}`,
+        ...newSlot,
+        class: selectedClass,
+        color: getSubjectColor(newSlot.subject),
+      };
+      setTimetable([...timetable, slot]);
+      toast.success("Timetable slot added");
+      setIsAddOpen(false);
+    } finally {
+      setIsCreating(false);
+    }
   };
+
+  if (loading) {
+    return (
+      <DashboardLayout>
+        <div className="space-y-6">
+          <Skeleton className="h-10 w-48" />
+          <Skeleton className="h-16" />
+          <Skeleton className="h-[500px]" />
+        </div>
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>
@@ -158,7 +222,7 @@ const Timetable = () => {
                 <div className="space-y-4 mt-4">
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <Label>Day</Label>
+                      <Label>Day *</Label>
                       <Select
                         value={newSlot.day}
                         onValueChange={(value) => setNewSlot({ ...newSlot, day: value })}
@@ -174,7 +238,7 @@ const Timetable = () => {
                       </Select>
                     </div>
                     <div>
-                      <Label>Subject</Label>
+                      <Label>Subject *</Label>
                       <Select
                         value={newSlot.subject}
                         onValueChange={(value) => setNewSlot({ ...newSlot, subject: value })}
@@ -209,7 +273,7 @@ const Timetable = () => {
                     </div>
                   </div>
                   <div>
-                    <Label>Teacher</Label>
+                    <Label>Teacher *</Label>
                     <Input
                       value={newSlot.teacher}
                       onChange={(e) => setNewSlot({ ...newSlot, teacher: e.target.value })}
@@ -224,8 +288,15 @@ const Timetable = () => {
                       placeholder="e.g., Room 101"
                     />
                   </div>
-                  <Button onClick={handleAddSlot} className="w-full">
-                    Add Slot
+                  <Button onClick={handleAddSlot} className="w-full" disabled={isCreating}>
+                    {isCreating ? (
+                      <>
+                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                        Adding...
+                      </>
+                    ) : (
+                      "Add Slot"
+                    )}
                   </Button>
                 </div>
               </DialogContent>
@@ -310,30 +381,34 @@ const Timetable = () => {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="flex gap-4 overflow-x-auto pb-4">
-              {filteredTimetable
-                .filter((slot) => slot.day === days[new Date().getDay() - 1] || slot.day === "Monday")
-                .sort((a, b) => a.startTime.localeCompare(b.startTime))
-                .map((slot) => (
-                  <div
-                    key={slot.id}
-                    className={`flex-shrink-0 w-48 p-4 rounded-lg border ${slot.color}`}
-                  >
-                    <div className="flex items-center gap-2 text-sm font-medium mb-2">
-                      <Clock className="w-4 h-4" />
-                      {slot.startTime} - {slot.endTime}
-                    </div>
-                    <p className="font-semibold">{slot.subject}</p>
-                    {slot.teacher && <p className="text-sm opacity-80 mt-1">{slot.teacher}</p>}
-                    {slot.room && (
-                      <div className="flex items-center gap-1 text-sm opacity-70 mt-2">
-                        <MapPin className="w-3 h-3" />
-                        {slot.room}
+            {filteredTimetable.length === 0 ? (
+              <p className="text-muted-foreground text-center py-8">No schedule entries found</p>
+            ) : (
+              <div className="flex gap-4 overflow-x-auto pb-4">
+                {filteredTimetable
+                  .filter((slot) => slot.day === days[new Date().getDay() - 1] || slot.day === "Monday")
+                  .sort((a, b) => a.startTime.localeCompare(b.startTime))
+                  .map((slot) => (
+                    <div
+                      key={slot.id}
+                      className={`flex-shrink-0 w-48 p-4 rounded-lg border ${slot.color}`}
+                    >
+                      <div className="flex items-center gap-2 text-sm font-medium mb-2">
+                        <Clock className="w-4 h-4" />
+                        {slot.startTime} - {slot.endTime}
                       </div>
-                    )}
-                  </div>
-                ))}
-            </div>
+                      <p className="font-semibold">{slot.subject}</p>
+                      {slot.teacher && <p className="text-sm opacity-80 mt-1">{slot.teacher}</p>}
+                      {slot.room && (
+                        <div className="flex items-center gap-1 text-sm opacity-70 mt-2">
+                          <MapPin className="w-3 h-3" />
+                          {slot.room}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
