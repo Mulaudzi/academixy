@@ -15,10 +15,11 @@ class Database {
     private $charset = 'utf8mb4';
 
     private function __construct() {
+        // Use environment variables with fallbacks
         $this->host = getenv('DB_HOST') ?: 'localhost';
-        $this->db_name = getenv('DB_NAME') ?: 'academixy';
-        $this->username = getenv('DB_USER') ?: 'root';
-        $this->password = getenv('DB_PASS') ?: '';
+        $this->db_name = getenv('DB_NAME') ?: 'sxndfomx_academixy';
+        $this->username = getenv('DB_USERNAME') ?: 'sxndfomx_academixy';
+        $this->password = getenv('DB_PASSWORD') ?: '';
         
         $this->connect();
     }

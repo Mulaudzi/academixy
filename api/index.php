@@ -3,11 +3,26 @@
  * Academixy API Entry Point
  */
 
-header('Content-Type: application/json');
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
+// CORS Headers - Allow all origins for API access
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '*';
 
+// Allow Lovable preview domains
+if (preg_match('/^https:\/\/.*\.lovable\.app$/', $origin) || 
+    preg_match('/^https:\/\/.*lovable\.dev$/', $origin) ||
+    strpos($origin, 'academixy.com') !== false ||
+    strpos($origin, 'localhost') !== false) {
+    header("Access-Control-Allow-Origin: {$origin}");
+} else {
+    header('Access-Control-Allow-Origin: *');
+}
+
+header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-School-ID');
+header('Access-Control-Allow-Credentials: true');
+header('Access-Control-Max-Age: 86400');
+header('Content-Type: application/json; charset=UTF-8');
+
+// Handle preflight OPTIONS request
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
     exit;
@@ -24,14 +39,21 @@ $method = $_SERVER['REQUEST_METHOD'];
 $input = json_decode(file_get_contents('php://input'), true) ?? [];
 $params = array_merge($_GET, $input);
 
+// Get Authorization header
+$headers = getallheaders();
+$authHeader = $headers['Authorization'] ?? $headers['authorization'] ?? '';
+$schoolId = $headers['X-School-ID'] ?? $headers['x-school-id'] ?? null;
+
 try {
-    $response = handleRoute($method, $uri, $params);
-    echo json_encode($response);
+    $response = handleRoute($method, $uri, $params, $authHeader, $schoolId);
+    echo json_encode($response, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 } catch (Exception $e) {
+    error_log("API Error: " . $e->getMessage());
     http_response_code(500);
     echo json_encode([
         'success' => false,
         'message' => 'Internal server error',
+        'error' => $e->getMessage(),
         'data' => null
-    ]);
+    ], JSON_UNESCAPED_UNICODE);
 }
