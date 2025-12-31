@@ -1,5 +1,7 @@
--- Academixy Database Migration - Additional Columns
--- Run this migration to add missing form fields
+-- =====================================================
+-- ACADEMIXY DATABASE MIGRATION - ENHANCED FIELDS & STRUCTURE
+-- Safe, idempotent script – can be run multiple times
+-- =====================================================
 
 -- =====================================================
 -- STUDENTS TABLE - Extended Fields
@@ -40,7 +42,10 @@ ADD COLUMN IF NOT EXISTS sports_activities JSON NULL AFTER extracurricular_activ
 ADD COLUMN IF NOT EXISTS academic_support_needed BOOLEAN DEFAULT FALSE AFTER sports_activities,
 ADD COLUMN IF NOT EXISTS learner_support_plan_path VARCHAR(255) NULL AFTER academic_support_needed;
 
--- Add foreign key for transport route
+-- Safe foreign key for transport route
+ALTER TABLE students DROP FOREIGN KEY IF EXISTS fk_student_transport_route;
+ALTER TABLE students DROP INDEX IF EXISTS fk_student_transport_route;
+
 ALTER TABLE students 
 ADD CONSTRAINT fk_student_transport_route 
 FOREIGN KEY (transport_route_id) REFERENCES transport_routes(id) ON DELETE SET NULL;
@@ -132,7 +137,10 @@ ADD COLUMN IF NOT EXISTS sick_leave_balance INT DEFAULT 10 AFTER leave_balance_d
 ADD COLUMN IF NOT EXISTS performance_rating DECIMAL(3,2) NULL AFTER sick_leave_balance,
 ADD COLUMN IF NOT EXISTS notes TEXT NULL AFTER performance_rating;
 
--- Foreign key for supervisor
+-- Safe foreign key for supervisor
+ALTER TABLE staff DROP FOREIGN KEY IF EXISTS fk_staff_supervisor;
+ALTER TABLE staff DROP INDEX IF EXISTS fk_staff_supervisor;
+
 ALTER TABLE staff
 ADD CONSTRAINT fk_staff_supervisor
 FOREIGN KEY (supervisor_id) REFERENCES staff(id) ON DELETE SET NULL;
@@ -149,7 +157,7 @@ ADD COLUMN IF NOT EXISTS legal_guardian BOOLEAN DEFAULT FALSE AFTER receives_rep
 ADD COLUMN IF NOT EXISTS custody_notes TEXT NULL AFTER legal_guardian;
 
 -- =====================================================
--- AUDIT LOGS TABLE - If not exists
+-- NEW SUPPORTING TABLES (Safe Creation)
 -- =====================================================
 
 CREATE TABLE IF NOT EXISTS audit_logs (
@@ -172,10 +180,6 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     INDEX idx_action (action),
     INDEX idx_created (created_at)
 );
-
--- =====================================================
--- DOCUMENTS TABLE - File uploads tracking
--- =====================================================
 
 CREATE TABLE IF NOT EXISTS documents (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -203,10 +207,6 @@ CREATE TABLE IF NOT EXISTS documents (
     INDEX idx_type (document_type)
 );
 
--- =====================================================
--- PASSWORD RESETS TABLE
--- =====================================================
-
 CREATE TABLE IF NOT EXISTS password_resets (
     id INT AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL,
@@ -218,10 +218,6 @@ CREATE TABLE IF NOT EXISTS password_resets (
     INDEX idx_token (token),
     INDEX idx_user (user_id)
 );
-
--- =====================================================
--- NOTIFICATIONS TABLE
--- =====================================================
 
 CREATE TABLE IF NOT EXISTS notifications (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -238,10 +234,6 @@ CREATE TABLE IF NOT EXISTS notifications (
     INDEX idx_user_read (user_id, read_at)
 );
 
--- =====================================================
--- TERMS / ACADEMIC PERIODS TABLE
--- =====================================================
-
 CREATE TABLE IF NOT EXISTS terms (
     id INT AUTO_INCREMENT PRIMARY KEY,
     school_id INT NOT NULL,
@@ -255,12 +247,8 @@ CREATE TABLE IF NOT EXISTS terms (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NULL ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (school_id) REFERENCES schools(id),
-    UNIQUE KEY (school_id, term_number, academic_year)
+    UNIQUE KEY unique_term (school_id, term_number, academic_year)
 );
-
--- =====================================================
--- ROOMS / VENUES TABLE
--- =====================================================
 
 CREATE TABLE IF NOT EXISTS rooms (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -277,10 +265,6 @@ CREATE TABLE IF NOT EXISTS rooms (
     FOREIGN KEY (school_id) REFERENCES schools(id)
 );
 
--- =====================================================
--- SYSTEM SETTINGS TABLE
--- =====================================================
-
 CREATE TABLE IF NOT EXISTS system_settings (
     id INT AUTO_INCREMENT PRIMARY KEY,
     school_id INT,
@@ -295,12 +279,8 @@ CREATE TABLE IF NOT EXISTS system_settings (
     updated_at TIMESTAMP NULL ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (school_id) REFERENCES schools(id),
     FOREIGN KEY (updated_by) REFERENCES users(id),
-    UNIQUE KEY (school_id, setting_key)
+    UNIQUE KEY unique_setting (school_id, setting_key)
 );
-
--- =====================================================
--- CUSTOM FIELDS DEFINITION TABLE
--- =====================================================
 
 CREATE TABLE IF NOT EXISTS custom_field_definitions (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -315,25 +295,22 @@ CREATE TABLE IF NOT EXISTS custom_field_definitions (
     is_active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (school_id) REFERENCES schools(id),
-    UNIQUE KEY (school_id, entity_type, field_name)
+    UNIQUE KEY unique_field (school_id, entity_type, field_name)
 );
 
 -- =====================================================
--- INDEXES FOR PERFORMANCE
+-- PERFORMANCE INDEXES
 -- =====================================================
 
--- Students indexes
 CREATE INDEX IF NOT EXISTS idx_students_medical ON students(medical_aid_number);
 CREATE INDEX IF NOT EXISTS idx_students_transport ON students(transport_route_id);
 CREATE INDEX IF NOT EXISTS idx_students_risk ON students(risk_flag);
-
--- Teachers indexes  
 CREATE INDEX IF NOT EXISTS idx_teachers_sace ON teachers(sace_number);
 CREATE INDEX IF NOT EXISTS idx_teachers_clearance ON teachers(police_clearance_expiry);
-
--- Parents indexes
 CREATE INDEX IF NOT EXISTS idx_parents_fee_payer ON parents(is_fee_payer);
-
--- Staff indexes
 CREATE INDEX IF NOT EXISTS idx_staff_admin_level ON staff(admin_level);
 CREATE INDEX IF NOT EXISTS idx_staff_supervisor ON staff(supervisor_id);
+
+-- =====================================================
+-- END OF MIGRATION
+-- =====================================================
