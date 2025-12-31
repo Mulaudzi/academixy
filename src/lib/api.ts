@@ -18,6 +18,11 @@ interface RequestOptions {
 
 class ApiService {
   private token: string | null = null;
+  private baseUrl: string = API_BASE_URL;
+
+  getBaseUrl(): string {
+    return this.baseUrl;
+  }
 
   setToken(token: string) {
     this.token = token;
