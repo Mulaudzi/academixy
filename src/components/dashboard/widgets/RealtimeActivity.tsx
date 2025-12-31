@@ -1,9 +1,10 @@
-import { Activity, RefreshCw, Clock } from "lucide-react";
+import { Activity, RefreshCw, Clock, ArrowUpRight } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useActivityFeed } from "@/hooks/useRealtimeUpdates";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
+import { useNavigate } from "react-router-dom";
 
 interface RealtimeActivityProps {
   limit?: number;
@@ -11,7 +12,16 @@ interface RealtimeActivityProps {
 }
 
 export const RealtimeActivity = ({ limit = 10, onViewAll }: RealtimeActivityProps) => {
+  const navigate = useNavigate();
   const { activities, loading, refetch } = useActivityFeed(limit);
+
+  const handleViewAll = () => {
+    if (onViewAll) {
+      onViewAll();
+    } else {
+      navigate("/dashboard/activity/full");
+    }
+  };
 
   const formatTime = (dateStr: string) => {
     const date = new Date(dateStr);
@@ -50,9 +60,15 @@ export const RealtimeActivity = ({ limit = 10, onViewAll }: RealtimeActivityProp
             LIVE
           </Badge>
         </CardTitle>
-        <Button variant="ghost" size="icon" onClick={refetch} className="h-8 w-8">
-          <RefreshCw className="w-4 h-4" />
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" size="icon" onClick={refetch} className="h-8 w-8">
+            <RefreshCw className="w-4 h-4" />
+          </Button>
+          <Button variant="ghost" size="sm" className="text-primary" onClick={handleViewAll}>
+            View All
+            <ArrowUpRight className="w-4 h-4 ml-1" />
+          </Button>
+        </div>
       </CardHeader>
       <CardContent>
         {activities.length === 0 ? (

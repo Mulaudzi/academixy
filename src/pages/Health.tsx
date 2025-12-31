@@ -50,6 +50,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
+import { EditHealthRecordModal } from "@/components/modals/EditHealthRecordModal";
 
 interface HealthRecord {
   id: string;
@@ -101,6 +102,17 @@ const Health = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [isAddRecordOpen, setIsAddRecordOpen] = useState(false);
   const [isAddIncidentOpen, setIsAddIncidentOpen] = useState(false);
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [selectedRecord, setSelectedRecord] = useState<HealthRecord | null>(null);
+
+  const handleEdit = (record: HealthRecord) => {
+    setSelectedRecord(record);
+    setIsEditOpen(true);
+  };
+
+  const handleSaveEdit = (updatedRecord: HealthRecord) => {
+    setRecords(records.map((r) => r.id === updatedRecord.id ? updatedRecord : r));
+  };
 
   const filteredRecords = records.filter((r) =>
     r.studentName.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -339,7 +351,7 @@ const Health = () => {
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><MoreVertical className="w-4 h-4" /></Button></DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                              <DropdownMenuItem><Edit className="w-4 h-4 mr-2" /> Edit</DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => handleEdit(record)}><Edit className="w-4 h-4 mr-2" /> Edit</DropdownMenuItem>
                               <DropdownMenuItem className="text-destructive"><Trash2 className="w-4 h-4 mr-2" /> Delete</DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
@@ -394,6 +406,13 @@ const Health = () => {
           </TabsContent>
         </Tabs>
       </div>
+
+      <EditHealthRecordModal
+        open={isEditOpen}
+        onOpenChange={setIsEditOpen}
+        record={selectedRecord}
+        onSave={handleSaveEdit}
+      />
     </DashboardLayout>
   );
 };

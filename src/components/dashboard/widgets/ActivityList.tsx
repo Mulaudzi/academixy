@@ -1,6 +1,7 @@
 import { Clock, ArrowUpRight } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { useNavigate } from "react-router-dom";
 
 interface Activity {
   id: number | string;
@@ -16,12 +17,19 @@ interface ActivityListProps {
 }
 
 export const ActivityList = ({ title, activities, viewAllHref }: ActivityListProps) => {
+  const navigate = useNavigate();
+  
+  const handleViewAll = () => {
+    // Always navigate to the full activity log page
+    navigate("/dashboard/activity/full");
+  };
+
   return (
     <Card className="border-border h-full">
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle className="font-display text-lg">{title}</CardTitle>
         {viewAllHref && (
-          <Button variant="ghost" size="sm" className="text-primary">
+          <Button variant="ghost" size="sm" className="text-primary" onClick={handleViewAll}>
             View All
             <ArrowUpRight className="w-4 h-4 ml-1" />
           </Button>
