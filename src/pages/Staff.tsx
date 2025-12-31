@@ -291,6 +291,20 @@ const StaffPage = () => {
                   <SelectItem value="on-leave">On Leave</SelectItem>
                 </SelectContent>
               </Select>
+              <ExportDropdown 
+                module="staff" 
+                data={filteredStaff.map(s => ({
+                  name: `${s.first_name} ${s.last_name}`,
+                  email: s.email,
+                  phone: s.phone,
+                  role: s.role,
+                  department: s.department,
+                  hire_date: s.hire_date,
+                  salary: s.salary,
+                  status: s.status,
+                }))}
+                filename="staff_export"
+              />
             </div>
           </CardContent>
         </Card>
@@ -372,7 +386,7 @@ const StaffPage = () => {
                           <DropdownMenuItem>
                             <Edit className="w-4 h-4 mr-2" /> Edit
                           </DropdownMenuItem>
-                          <DropdownMenuItem className="text-destructive">
+                          <DropdownMenuItem className="text-destructive" onClick={() => handleDeleteClick(member)}>
                             <Trash2 className="w-4 h-4 mr-2" /> Delete
                           </DropdownMenuItem>
                         </DropdownMenuContent>
@@ -384,6 +398,15 @@ const StaffPage = () => {
             </Table>
           </CardContent>
         </Card>
+
+        <DeleteConfirmationModal
+          open={deleteModalOpen}
+          onOpenChange={setDeleteModalOpen}
+          title="Delete Staff Member"
+          description={`Are you sure you want to delete ${staffToDelete?.first_name} ${staffToDelete?.last_name}? This action cannot be undone.`}
+          onConfirm={handleDeleteConfirm}
+          isLoading={isDeleting}
+        />
       </div>
     </DashboardLayout>
   );

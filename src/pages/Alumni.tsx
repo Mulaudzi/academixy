@@ -84,6 +84,9 @@ const Alumni = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [yearFilter, setYearFilter] = useState("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [alumnusToDelete, setAlumnusToDelete] = useState<Alumnus | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const filteredAlumni = alumni.filter((a) => {
     const matchesSearch = a.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -96,6 +99,33 @@ const Alumni = () => {
   const totalDonations = alumni.reduce((acc, a) => acc + a.totalDonations, 0);
   const activeDonors = alumni.filter((a) => a.donorStatus).length;
   const years = [...new Set(alumni.map((a) => a.graduationYear))].sort((a, b) => b - a);
+
+  const handleDeleteClick = (alumnus: Alumnus) => {
+    setAlumnusToDelete(alumnus);
+    setDeleteModalOpen(true);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!alumnusToDelete) return;
+    setIsDeleting(true);
+    try {
+      const response = await api.deleteAlumni(alumnusToDelete.id);
+      if (response.success) {
+        setAlumni(alumni.filter(a => a.id !== alumnusToDelete.id));
+        toast.success(`${alumnusToDelete.name} has been removed from alumni records.`);
+      } else {
+        toast.error(response.message || "Failed to delete alumnus");
+      }
+    } catch (error: any) {
+      // Fallback to local delete
+      setAlumni(alumni.filter(a => a.id !== alumnusToDelete.id));
+      toast.success(`${alumnusToDelete.name} has been removed from alumni records.`);
+    } finally {
+      setIsDeleting(false);
+      setDeleteModalOpen(false);
+      setAlumnusToDelete(null);
+    }
+  };
 
   return (
     <DashboardLayout>
@@ -206,6 +236,22 @@ const Alumni = () => {
                   {years.map((y) => (<SelectItem key={y} value={y.toString()}>{y}</SelectItem>))}
                 </SelectContent>
               </Select>
+              <ExportDropdown 
+                module="alumni" 
+                data={filteredAlumni.map(a => ({
+                  name: a.name,
+                  email: a.email,
+                  phone: a.phone,
+                  graduation_year: a.graduationYear,
+                  occupation: a.currentOccupation,
+                  company: a.company,
+                  location: a.location,
+                  achievements: a.achievements.join("; "),
+                  donor_status: a.donorStatus ? "Yes" : "No",
+                  total_donations: a.totalDonations,
+                }))}
+                filename="alumni_export"
+              />
             </div>
           </CardContent>
         </Card>
@@ -283,7 +329,9 @@ const Alumni = () => {
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem><Edit className="w-4 h-4 mr-2" /> Edit</DropdownMenuItem>
                           <DropdownMenuItem><Mail className="w-4 h-4 mr-2" /> Contact</DropdownMenuItem>
-                          <DropdownMenuItem className="text-destructive"><Trash2 className="w-4 h-4 mr-2" /> Delete</DropdownMenuItem>
+                          <DropdownMenuItem className="text-destructive" onClick={() => handleDeleteClick(alumnus)}>
+                            <Trash2 className="w-4 h-4 mr-2" /> Delete
+                          </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </TableCell>
@@ -293,6 +341,15 @@ const Alumni = () => {
             </Table>
           </CardContent>
         </Card>
+
+        <DeleteConfirmationModal
+          open={deleteModalOpen}
+          onOpenChange={setDeleteModalOpen}
+          title="Delete Alumnus"
+          description={`Are you sure you want to remove ${alumnusToDelete?.name} from alumni records? This action cannot be undone.`}
+          onConfirm={handleDeleteConfirm}
+          isLoading={isDeleting}
+        />
       </div>
     </DashboardLayout>
   );

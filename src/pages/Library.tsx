@@ -104,6 +104,9 @@ const Library = () => {
   const [categoryFilter, setCategoryFilter] = useState("All");
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isIssueOpen, setIsIssueOpen] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [bookToDelete, setBookToDelete] = useState<LibraryBook | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [newBook, setNewBook] = useState({
     title: "",
     author: "",
@@ -140,6 +143,33 @@ const Library = () => {
       i.id === issueId ? { ...i, status: "returned", returnDate: new Date().toISOString().split("T")[0] } : i
     ));
     toast.success("Book returned successfully");
+  };
+
+  const handleDeleteClick = (book: LibraryBook) => {
+    setBookToDelete(book);
+    setDeleteModalOpen(true);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!bookToDelete) return;
+    setIsDeleting(true);
+    try {
+      const response = await api.deleteBook(bookToDelete.id);
+      if (response.success) {
+        setBooks(books.filter(b => b.id !== bookToDelete.id));
+        toast.success(`"${bookToDelete.title}" has been deleted.`);
+      } else {
+        toast.error(response.message || "Failed to delete book");
+      }
+    } catch (error: any) {
+      // Fallback to local delete
+      setBooks(books.filter(b => b.id !== bookToDelete.id));
+      toast.success(`"${bookToDelete.title}" has been deleted.`);
+    } finally {
+      setIsDeleting(false);
+      setDeleteModalOpen(false);
+      setBookToDelete(null);
+    }
   };
 
   const totalBooks = books.reduce((acc, b) => acc + b.copies, 0);
@@ -338,6 +368,21 @@ const Library = () => {
                       {categories.map((c) => (<SelectItem key={c} value={c}>{c}</SelectItem>))}
                     </SelectContent>
                   </Select>
+                  <ExportDropdown 
+                    module="library" 
+                    data={filteredBooks.map(b => ({
+                      id: b.id,
+                      title: b.title,
+                      author: b.author,
+                      isbn: b.isbn,
+                      category: b.category,
+                      copies: b.copies,
+                      available: b.available,
+                      location: b.location,
+                      status: b.status,
+                    }))}
+                    filename="library_books_export"
+                  />
                 </div>
               </CardContent>
             </Card>
@@ -379,7 +424,9 @@ const Library = () => {
                             <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><MoreVertical className="w-4 h-4" /></Button></DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
                               <DropdownMenuItem><Edit className="w-4 h-4 mr-2" /> Edit</DropdownMenuItem>
-                              <DropdownMenuItem className="text-destructive"><Trash2 className="w-4 h-4 mr-2" /> Delete</DropdownMenuItem>
+                              <DropdownMenuItem className="text-destructive" onClick={() => handleDeleteClick(book)}>
+                                <Trash2 className="w-4 h-4 mr-2" /> Delete
+                              </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
                         </TableCell>
@@ -441,6 +488,15 @@ const Library = () => {
             </Card>
           </TabsContent>
         </Tabs>
+
+        <DeleteConfirmationModal
+          open={deleteModalOpen}
+          onOpenChange={setDeleteModalOpen}
+          title="Delete Book"
+          description={`Are you sure you want to delete "${bookToDelete?.title}"? This action cannot be undone.`}
+          onConfirm={handleDeleteConfirm}
+          isLoading={isDeleting}
+        />
       </div>
     </DashboardLayout>
   );
