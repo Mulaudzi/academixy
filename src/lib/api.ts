@@ -242,6 +242,10 @@ class ApiService {
     return this.request('/exams', { method: 'POST', body: data });
   }
 
+  async updateExam(id: number, data: any) {
+    return this.request(`/exams/${id}`, { method: 'PUT', body: data });
+  }
+
   async enterMarks(examId: number, marks: any[]) {
     return this.request(`/exams/${examId}/marks`, { method: 'POST', body: { marks } });
   }
