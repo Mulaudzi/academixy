@@ -1,65 +1,49 @@
 import { useNavigate } from "react-router-dom";
+import { useDashboard } from "@/hooks/useDashboard";
 import { ActivityList } from "../widgets/ActivityList";
 import { MetricChart } from "../widgets/MetricChart";
 import { TaskList } from "../widgets/TaskList";
 import { AlertWidget } from "../widgets/AlertWidget";
 import { ProfileInsights } from "../widgets/ProfileInsights";
+import { DashboardSkeleton } from "./DeveloperWidgets";
 
 export const TeacherWidgets = () => {
   const navigate = useNavigate();
+  const { metrics, loading } = useDashboard("teacher");
 
-  // Assignment submission rate per class
-  const submissionRate = [
+  if (loading || !metrics) {
+    return <DashboardSkeleton />;
+  }
+
+  const submissionRate = metrics.chartData.submissions || [
     { name: "Class 10A", value: 92 },
     { name: "Class 10B", value: 85 },
     { name: "Class 11A", value: 88 },
     { name: "Class 11B", value: 78 },
-    { name: "Class 12A", value: 95 },
   ];
 
-  // Teaching load by subject
-  const teachingLoad = [
+  const teachingLoad = metrics.chartData.load || [
     { name: "Math", value: 8 },
     { name: "Physics", value: 6 },
     { name: "Calculus", value: 4 },
-    { name: "Remedial", value: 2 },
   ];
 
-  // Student alerts
-  const studentAlerts = [
-    { id: 1, message: "5 students with low performance (<50%)", type: "warning" as const, action: "View Students" },
-    { id: 2, message: "3 students absent today", type: "info" as const, action: "Mark Attendance" },
-    { id: 3, message: "2 assignments past due date", type: "warning" as const, action: "Send Reminder" },
-    { id: 4, message: "Class 10A achieved 90% avg on test", type: "success" as const },
+  const studentAlerts = metrics.alerts.length > 0 ? metrics.alerts : [
+    { id: 1, message: "All students performing well", type: "success" as const },
   ];
 
-  // Recent class activity
-  const classActivity = [
-    { id: 1, message: "Graded: Mathematics Quiz - Class 10A", time: "30 min ago" },
-    { id: 2, message: "Posted: Physics Assignment Ch. 5", time: "2 hours ago" },
-    { id: 3, message: "Attendance marked: Class 11B", time: "3 hours ago" },
-    { id: 4, message: "Parent meeting scheduled: John's mother", time: "Yesterday" },
-    { id: 5, message: "Exam paper submitted for review", time: "Yesterday" },
-  ];
-
-  // Parent communications
-  const parentComms = [
-    { id: 1, message: "Mrs. Smith: Requested progress report", time: "1 hour ago" },
-    { id: 2, message: "Mr. Johnson: Excused absence for Emma", time: "3 hours ago" },
-    { id: 3, message: "Parent-teacher meeting confirmed", time: "Yesterday" },
-    { id: 4, message: "Fee query redirected to admin", time: "2 days ago" },
+  const classActivity = metrics.activities.length > 0 ? metrics.activities : [
+    { id: 1, message: "No recent activity", time: "—", type: "info" },
   ];
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      {/* Student Alerts */}
       <AlertWidget
         title="Student Alerts"
         alerts={studentAlerts}
         onViewAll={() => navigate("/dashboard/students")}
       />
 
-      {/* Assignment Submission Rate */}
       <MetricChart
         title="Assignment Submission Rate"
         subtitle="Average: 85% across all classes"
@@ -68,19 +52,16 @@ export const TeacherWidgets = () => {
         onViewMore={() => navigate("/dashboard/assignments")}
       />
 
-      {/* My Profile Insights */}
       <ProfileInsights
         title="My Profile Insights"
         insights={[
           { id: 1, label: "Performance Review Due", value: "In 2 weeks", type: "warning", actionLabel: "Prepare" },
           { id: 2, label: "Leave Balance", value: "10 days remaining", type: "info" },
           { id: 3, label: "SACE Registration", value: "Valid until Dec 2025", type: "info" },
-          { id: 4, label: "Complete CPD hours", type: "action", actionLabel: "Log Hours" },
         ]}
         onViewProfile={() => navigate("/dashboard/teacher-profile")}
       />
 
-      {/* Recent Class Activity */}
       <div className="lg:col-span-2">
         <ActivityList
           title="Recent Class Activity"
@@ -89,14 +70,12 @@ export const TeacherWidgets = () => {
         />
       </div>
 
-      {/* Parent Communication Log */}
       <ActivityList
         title="Parent Communications"
-        activities={parentComms}
+        activities={metrics.activities.slice(0, 4)}
         viewAllHref="/dashboard/bulk-messaging"
       />
 
-      {/* Teaching Load */}
       <MetricChart
         title="Teaching Load"
         subtitle="Hours per week by subject"
@@ -105,17 +84,14 @@ export const TeacherWidgets = () => {
         onViewMore={() => navigate("/dashboard/timetable")}
       />
 
-      {/* Pending Tasks */}
       <div className="lg:col-span-2">
         <TaskList
           title="My Tasks"
-          tasks={[
-            { id: 1, title: "Grade Class 10A midterm papers", due: "Today", status: "in_progress" as const, priority: "high" },
-            { id: 2, title: "Prepare lesson plan - Chapter 6", due: "Tomorrow", status: "pending" as const },
-            { id: 3, title: "Submit exam questions for review", due: "Dec 5", status: "pending" as const },
-            { id: 4, title: "Complete student progress reports", due: "Dec 10", status: "pending" as const },
-            { id: 5, title: "Attend staff meeting", due: "Today, 14:00", status: "pending" as const },
-          ]}
+          tasks={metrics.tasks.map(t => ({
+            ...t,
+            status: t.status as "pending" | "in_progress" | "completed" | "overdue",
+            priority: t.priority as "low" | "medium" | "high" | undefined,
+          }))}
           onViewAll={() => navigate("/dashboard/tasks")}
         />
       </div>

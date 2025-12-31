@@ -70,12 +70,16 @@ const App = () => (
             {/* People */}
             <Route path="/dashboard/students" element={<Students />} />
             <Route path="/dashboard/students/:id" element={<StudentProfile />} />
+            <Route path="/dashboard/student-profile" element={<StudentProfile />} />
             <Route path="/dashboard/teachers" element={<Teachers />} />
             <Route path="/dashboard/teachers/:id" element={<TeacherProfile />} />
+            <Route path="/dashboard/teacher-profile" element={<TeacherProfile />} />
             <Route path="/dashboard/parents" element={<Parents />} />
             <Route path="/dashboard/parents/:id" element={<ParentProfile />} />
+            <Route path="/dashboard/parent-profile" element={<ParentProfile />} />
             <Route path="/dashboard/staff" element={<Staff />} />
             <Route path="/dashboard/staff/:id" element={<StaffProfile />} />
+            <Route path="/dashboard/staff-profile" element={<StaffProfile />} />
             {/* Academics */}
             <Route path="/dashboard/classes" element={<Classes />} />
             <Route path="/dashboard/subjects" element={<Subjects />} />
