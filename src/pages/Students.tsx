@@ -4,7 +4,6 @@ import { motion } from "framer-motion";
 import {
   Search,
   Plus,
-  Filter,
   Download,
   MoreVertical,
   Eye,
@@ -17,7 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -38,14 +37,13 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
+import { StudentFormWizard } from "@/components/forms";
 
 interface Student {
   id: string;
@@ -135,16 +133,6 @@ const Students = () => {
   const [gradeFilter, setGradeFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
-  const [newStudent, setNewStudent] = useState({
-    firstName: "",
-    lastName: "",
-    email: "",
-    phone: "",
-    grade: "",
-    class: "",
-    parentName: "",
-    address: "",
-  });
   const { toast } = useToast();
 
   const filteredStudents = students.filter((student) => {
@@ -158,24 +146,21 @@ const Students = () => {
     return matchesSearch && matchesGrade && matchesStatus;
   });
 
-  const handleAddStudent = () => {
+  const handleAddStudent = (data: Record<string, string | boolean>) => {
     const student: Student = {
       id: `STU${String(students.length + 1).padStart(3, "0")}`,
-      ...newStudent,
+      firstName: data.firstName as string || "",
+      lastName: data.lastName as string || "",
+      email: data.email as string || "",
+      phone: data.phone as string || "",
+      grade: data.gradeLevel as string || "",
+      class: data.classId as string || "",
+      parentName: "",
+      address: data.physicalAddress as string || "",
       status: "active",
       admissionDate: new Date().toISOString().split("T")[0],
     };
     setStudents([...students, student]);
-    setNewStudent({
-      firstName: "",
-      lastName: "",
-      email: "",
-      phone: "",
-      grade: "",
-      class: "",
-      parentName: "",
-      address: "",
-    });
     setIsAddDialogOpen(false);
     toast({
       title: "Student Added",
@@ -221,104 +206,14 @@ const Students = () => {
                 Add Student
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-2xl">
+            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle className="font-display text-xl">Enroll New Student</DialogTitle>
-                <DialogDescription className="font-body">
-                  Fill in the student details to create a new enrollment.
-                </DialogDescription>
               </DialogHeader>
-              <div className="grid gap-4 py-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label>First Name</Label>
-                    <Input
-                      value={newStudent.firstName}
-                      onChange={(e) => setNewStudent({ ...newStudent, firstName: e.target.value })}
-                      placeholder="Sarah"
-                    />
-                  </div>
-                  <div>
-                    <Label>Last Name</Label>
-                    <Input
-                      value={newStudent.lastName}
-                      onChange={(e) => setNewStudent({ ...newStudent, lastName: e.target.value })}
-                      placeholder="Johnson"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label>Email</Label>
-                    <Input
-                      type="email"
-                      value={newStudent.email}
-                      onChange={(e) => setNewStudent({ ...newStudent, email: e.target.value })}
-                      placeholder="student@school.co.za"
-                    />
-                  </div>
-                  <div>
-                    <Label>Phone</Label>
-                    <Input
-                      value={newStudent.phone}
-                      onChange={(e) => setNewStudent({ ...newStudent, phone: e.target.value })}
-                      placeholder="+27 82 123 4567"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label>Grade</Label>
-                    <Select
-                      value={newStudent.grade}
-                      onValueChange={(value) => setNewStudent({ ...newStudent, grade: value })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select grade" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {["Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"].map((grade) => (
-                          <SelectItem key={grade} value={grade}>
-                            {grade}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div>
-                    <Label>Class</Label>
-                    <Input
-                      value={newStudent.class}
-                      onChange={(e) => setNewStudent({ ...newStudent, class: e.target.value })}
-                      placeholder="10A"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <Label>Parent/Guardian Name</Label>
-                  <Input
-                    value={newStudent.parentName}
-                    onChange={(e) => setNewStudent({ ...newStudent, parentName: e.target.value })}
-                    placeholder="Michael Johnson"
-                  />
-                </div>
-                <div>
-                  <Label>Address</Label>
-                  <Input
-                    value={newStudent.address}
-                    onChange={(e) => setNewStudent({ ...newStudent, address: e.target.value })}
-                    placeholder="123 Oak Street, Cape Town"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-3">
-                <Button variant="outline" onClick={() => setIsAddDialogOpen(false)}>
-                  Cancel
-                </Button>
-                <Button variant="gold" onClick={handleAddStudent}>
-                  Enroll Student
-                </Button>
-              </div>
+              <StudentFormWizard
+                onSubmit={(data) => handleAddStudent(data as unknown as Record<string, string | boolean>)}
+                onCancel={() => setIsAddDialogOpen(false)}
+              />
             </DialogContent>
           </Dialog>
         </div>

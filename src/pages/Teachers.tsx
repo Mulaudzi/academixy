@@ -38,7 +38,6 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -50,8 +49,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
+import { TeacherFormWizard } from "@/components/forms";
 
 interface Teacher {
   id: string;
@@ -143,18 +142,6 @@ const Teachers = () => {
   const [subjectFilter, setSubjectFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
-  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
-  const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
-  const [newTeacher, setNewTeacher] = useState({
-    firstName: "",
-    lastName: "",
-    email: "",
-    phone: "",
-    qualification: "",
-    specialization: "",
-    experienceYears: 0,
-    salary: 0,
-  });
   const { toast } = useToast();
 
   const allSubjects = [...new Set(teachers.flatMap((t) => t.subjects))];
@@ -172,44 +159,28 @@ const Teachers = () => {
     return matchesSearch && matchesSubject && matchesStatus;
   });
 
-  const handleAddTeacher = () => {
+  const handleAddTeacher = (data: Record<string, string | boolean | number>) => {
     const teacher: Teacher = {
       id: String(teachers.length + 1),
       employeeId: `TCH${new Date().getFullYear()}${String(teachers.length + 1).padStart(3, "0")}`,
-      ...newTeacher,
+      firstName: data.firstName as string || "",
+      lastName: data.lastName as string || "",
+      email: data.email as string || "",
+      phone: data.primaryPhone as string || "",
+      qualification: data.qualificationLevel as string || "",
+      specialization: "",
       subjects: [],
       classes: [],
+      experienceYears: 0,
+      salary: Number(data.baseSalary) || 0,
       status: "active",
       hireDate: new Date().toISOString().split("T")[0],
     };
     setTeachers([...teachers, teacher]);
-    setNewTeacher({
-      firstName: "",
-      lastName: "",
-      email: "",
-      phone: "",
-      qualification: "",
-      specialization: "",
-      experienceYears: 0,
-      salary: 0,
-    });
     setIsAddDialogOpen(false);
     toast({
       title: "Teacher Added",
       description: `${teacher.firstName} ${teacher.lastName} has been added successfully.`,
-    });
-  };
-
-  const handleEditTeacher = () => {
-    if (!editingTeacher) return;
-    setTeachers(
-      teachers.map((t) => (t.id === editingTeacher.id ? editingTeacher : t))
-    );
-    setIsEditDialogOpen(false);
-    setEditingTeacher(null);
-    toast({
-      title: "Teacher Updated",
-      description: "Teacher information has been updated successfully.",
     });
   };
 
@@ -263,135 +234,16 @@ const Teachers = () => {
                 Add Teacher
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-2xl">
+            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle className="font-display text-xl">
                   Add New Teacher
                 </DialogTitle>
-                <DialogDescription className="font-body">
-                  Fill in the teacher details to add them to the system.
-                </DialogDescription>
               </DialogHeader>
-              <div className="grid gap-4 py-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label>First Name</Label>
-                    <Input
-                      value={newTeacher.firstName}
-                      onChange={(e) =>
-                        setNewTeacher({
-                          ...newTeacher,
-                          firstName: e.target.value,
-                        })
-                      }
-                      placeholder="Sarah"
-                    />
-                  </div>
-                  <div>
-                    <Label>Last Name</Label>
-                    <Input
-                      value={newTeacher.lastName}
-                      onChange={(e) =>
-                        setNewTeacher({
-                          ...newTeacher,
-                          lastName: e.target.value,
-                        })
-                      }
-                      placeholder="van der Berg"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label>Email</Label>
-                    <Input
-                      type="email"
-                      value={newTeacher.email}
-                      onChange={(e) =>
-                        setNewTeacher({ ...newTeacher, email: e.target.value })
-                      }
-                      placeholder="teacher@academixy.com"
-                    />
-                  </div>
-                  <div>
-                    <Label>Phone</Label>
-                    <Input
-                      value={newTeacher.phone}
-                      onChange={(e) =>
-                        setNewTeacher({ ...newTeacher, phone: e.target.value })
-                      }
-                      placeholder="+27 82 123 4567"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label>Qualification</Label>
-                    <Input
-                      value={newTeacher.qualification}
-                      onChange={(e) =>
-                        setNewTeacher({
-                          ...newTeacher,
-                          qualification: e.target.value,
-                        })
-                      }
-                      placeholder="PhD Mathematics"
-                    />
-                  </div>
-                  <div>
-                    <Label>Specialization</Label>
-                    <Input
-                      value={newTeacher.specialization}
-                      onChange={(e) =>
-                        setNewTeacher({
-                          ...newTeacher,
-                          specialization: e.target.value,
-                        })
-                      }
-                      placeholder="Advanced Calculus"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label>Experience (Years)</Label>
-                    <Input
-                      type="number"
-                      value={newTeacher.experienceYears}
-                      onChange={(e) =>
-                        setNewTeacher({
-                          ...newTeacher,
-                          experienceYears: parseInt(e.target.value) || 0,
-                        })
-                      }
-                    />
-                  </div>
-                  <div>
-                    <Label>Monthly Salary (R)</Label>
-                    <Input
-                      type="number"
-                      value={newTeacher.salary}
-                      onChange={(e) =>
-                        setNewTeacher({
-                          ...newTeacher,
-                          salary: parseInt(e.target.value) || 0,
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-              </div>
-              <div className="flex justify-end gap-3">
-                <Button
-                  variant="outline"
-                  onClick={() => setIsAddDialogOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button variant="gold" onClick={handleAddTeacher}>
-                  Add Teacher
-                </Button>
-              </div>
+              <TeacherFormWizard
+                onSubmit={(data) => handleAddTeacher(data as unknown as Record<string, string | boolean | number>)}
+                onCancel={() => setIsAddDialogOpen(false)}
+              />
             </DialogContent>
           </Dialog>
         </div>
@@ -607,15 +459,6 @@ const Teachers = () => {
                             </Link>
                           </DropdownMenuItem>
                           <DropdownMenuItem
-                            onClick={() => {
-                              setEditingTeacher(teacher);
-                              setIsEditDialogOpen(true);
-                            }}
-                          >
-                            <Edit className="w-4 h-4 mr-2" />
-                            Edit
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
                             className="text-destructive"
                             onClick={() => handleDeleteTeacher(teacher.id)}
                           >
@@ -631,117 +474,6 @@ const Teachers = () => {
             </Table>
           </CardContent>
         </Card>
-
-        {/* Edit Dialog */}
-        <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle className="font-display text-xl">
-                Edit Teacher
-              </DialogTitle>
-            </DialogHeader>
-            {editingTeacher && (
-              <div className="grid gap-4 py-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label>First Name</Label>
-                    <Input
-                      value={editingTeacher.firstName}
-                      onChange={(e) =>
-                        setEditingTeacher({
-                          ...editingTeacher,
-                          firstName: e.target.value,
-                        })
-                      }
-                    />
-                  </div>
-                  <div>
-                    <Label>Last Name</Label>
-                    <Input
-                      value={editingTeacher.lastName}
-                      onChange={(e) =>
-                        setEditingTeacher({
-                          ...editingTeacher,
-                          lastName: e.target.value,
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label>Email</Label>
-                    <Input
-                      value={editingTeacher.email}
-                      onChange={(e) =>
-                        setEditingTeacher({
-                          ...editingTeacher,
-                          email: e.target.value,
-                        })
-                      }
-                    />
-                  </div>
-                  <div>
-                    <Label>Phone</Label>
-                    <Input
-                      value={editingTeacher.phone}
-                      onChange={(e) =>
-                        setEditingTeacher({
-                          ...editingTeacher,
-                          phone: e.target.value,
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label>Status</Label>
-                    <Select
-                      value={editingTeacher.status}
-                      onValueChange={(value: Teacher["status"]) =>
-                        setEditingTeacher({ ...editingTeacher, status: value })
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="active">Active</SelectItem>
-                        <SelectItem value="inactive">Inactive</SelectItem>
-                        <SelectItem value="on_leave">On Leave</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div>
-                    <Label>Monthly Salary (R)</Label>
-                    <Input
-                      type="number"
-                      value={editingTeacher.salary}
-                      onChange={(e) =>
-                        setEditingTeacher({
-                          ...editingTeacher,
-                          salary: parseInt(e.target.value) || 0,
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-            <div className="flex justify-end gap-3">
-              <Button
-                variant="outline"
-                onClick={() => setIsEditDialogOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button variant="gold" onClick={handleEditTeacher}>
-                Save Changes
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
       </div>
     </DashboardLayout>
   );
