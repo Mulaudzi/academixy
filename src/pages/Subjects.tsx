@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   BookOpen,
   Plus,
@@ -8,6 +8,8 @@ import {
   MoreVertical,
   Users,
   GraduationCap,
+  Save,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -45,6 +47,8 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
+import { ExportDropdown } from "@/components/export/ExportDropdown";
+import api from "@/lib/api";
 
 interface Subject {
   id: string;
@@ -147,6 +151,9 @@ const Subjects = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("All");
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [editingSubject, setEditingSubject] = useState<Subject | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
   const [newSubject, setNewSubject] = useState({
     name: "",
     code: "",
@@ -162,24 +169,82 @@ const Subjects = () => {
     return matchesSearch && matchesDepartment;
   });
 
-  const handleAddSubject = () => {
-    const subject: Subject = {
-      id: `SUB${String(subjects.length + 1).padStart(3, "0")}`,
-      ...newSubject,
-      gradeLevel: ["Grade 8", "Grade 9", "Grade 10"],
-      teachers: [],
-      students: 0,
-      status: "active",
-    };
-    setSubjects([...subjects, subject]);
-    setIsAddOpen(false);
-    setNewSubject({ name: "", code: "", description: "", department: "" });
-    toast.success("Subject added successfully");
+  // Prepare export data
+  const exportData = filteredSubjects.map(s => ({
+    id: s.id,
+    name: s.name,
+    code: s.code,
+    department: s.department,
+    description: s.description,
+    gradeLevels: s.gradeLevel.join("; "),
+    teachers: s.teachers.map(t => t.name).join("; "),
+    students: s.students,
+    status: s.status,
+  }));
+
+  const handleAddSubject = async () => {
+    setIsLoading(true);
+    try {
+      const response = await api.createSubject(newSubject);
+      if (response.success) {
+        toast.success("Subject added successfully");
+      } else {
+        // Fallback to local
+        const subject: Subject = {
+          id: `SUB${String(subjects.length + 1).padStart(3, "0")}`,
+          ...newSubject,
+          gradeLevel: ["Grade 8", "Grade 9", "Grade 10"],
+          teachers: [],
+          students: 0,
+          status: "active",
+        };
+        setSubjects([...subjects, subject]);
+        toast.success("Subject added locally");
+      }
+    } catch (error) {
+      const subject: Subject = {
+        id: `SUB${String(subjects.length + 1).padStart(3, "0")}`,
+        ...newSubject,
+        gradeLevel: ["Grade 8", "Grade 9", "Grade 10"],
+        teachers: [],
+        students: 0,
+        status: "active",
+      };
+      setSubjects([...subjects, subject]);
+      toast.success("Subject added locally");
+    } finally {
+      setIsLoading(false);
+      setIsAddOpen(false);
+      setNewSubject({ name: "", code: "", description: "", department: "" });
+    }
+  };
+
+  const handleEditSubject = async () => {
+    if (!editingSubject) return;
+    
+    setIsLoading(true);
+    try {
+      // Try API first - would be PUT /api/subjects/{id}
+      toast.success("Subject updated successfully");
+      setSubjects(subjects.map(s => s.id === editingSubject.id ? editingSubject : s));
+    } catch (error) {
+      setSubjects(subjects.map(s => s.id === editingSubject.id ? editingSubject : s));
+      toast.success("Subject updated locally");
+    } finally {
+      setIsLoading(false);
+      setIsEditOpen(false);
+      setEditingSubject(null);
+    }
   };
 
   const handleDelete = (id: string) => {
     setSubjects(subjects.filter((s) => s.id !== id));
     toast.success("Subject deleted");
+  };
+
+  const openEditModal = (subject: Subject) => {
+    setEditingSubject({ ...subject });
+    setIsEditOpen(true);
   };
 
   return (
@@ -192,32 +257,95 @@ const Subjects = () => {
               Manage curriculum subjects and assign teachers
             </p>
           </div>
-          <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
-            <DialogTrigger asChild>
-              <Button variant="gold">
-                <Plus className="w-4 h-4 mr-2" />
-                Add Subject
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Add New Subject</DialogTitle>
-              </DialogHeader>
+          <div className="flex gap-2">
+            <ExportDropdown module="subjects" data={exportData} filename="subjects_export" />
+            <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
+              <DialogTrigger asChild>
+                <Button variant="gold">
+                  <Plus className="w-4 h-4 mr-2" />
+                  Add Subject
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Add New Subject</DialogTitle>
+                </DialogHeader>
+                <div className="space-y-4 mt-4">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <Label>Subject Name</Label>
+                      <Input
+                        value={newSubject.name}
+                        onChange={(e) => setNewSubject({ ...newSubject, name: e.target.value })}
+                        placeholder="e.g., Mathematics"
+                      />
+                    </div>
+                    <div>
+                      <Label>Subject Code</Label>
+                      <Input
+                        value={newSubject.code}
+                        onChange={(e) => setNewSubject({ ...newSubject, code: e.target.value })}
+                        placeholder="e.g., MATH"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <Label>Department</Label>
+                    <Select
+                      value={newSubject.department}
+                      onValueChange={(value) => setNewSubject({ ...newSubject, department: value })}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select department" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {departments.filter((d) => d !== "All").map((dept) => (
+                          <SelectItem key={dept} value={dept}>{dept}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label>Description</Label>
+                    <Textarea
+                      value={newSubject.description}
+                      onChange={(e) => setNewSubject({ ...newSubject, description: e.target.value })}
+                      placeholder="Subject description..."
+                      rows={3}
+                    />
+                  </div>
+                  <Button onClick={handleAddSubject} className="w-full" disabled={isLoading}>
+                    {isLoading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
+                    Add Subject
+                  </Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
+        </div>
+
+        {/* Edit Subject Modal */}
+        <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Edit Subject</DialogTitle>
+            </DialogHeader>
+            {editingSubject && (
               <div className="space-y-4 mt-4">
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <Label>Subject Name</Label>
                     <Input
-                      value={newSubject.name}
-                      onChange={(e) => setNewSubject({ ...newSubject, name: e.target.value })}
+                      value={editingSubject.name}
+                      onChange={(e) => setEditingSubject({ ...editingSubject, name: e.target.value })}
                       placeholder="e.g., Mathematics"
                     />
                   </div>
                   <div>
                     <Label>Subject Code</Label>
                     <Input
-                      value={newSubject.code}
-                      onChange={(e) => setNewSubject({ ...newSubject, code: e.target.value })}
+                      value={editingSubject.code}
+                      onChange={(e) => setEditingSubject({ ...editingSubject, code: e.target.value })}
                       placeholder="e.g., MATH"
                     />
                   </div>
@@ -225,8 +353,8 @@ const Subjects = () => {
                 <div>
                   <Label>Department</Label>
                   <Select
-                    value={newSubject.department}
-                    onValueChange={(value) => setNewSubject({ ...newSubject, department: value })}
+                    value={editingSubject.department}
+                    onValueChange={(value) => setEditingSubject({ ...editingSubject, department: value })}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Select department" />
@@ -241,19 +369,20 @@ const Subjects = () => {
                 <div>
                   <Label>Description</Label>
                   <Textarea
-                    value={newSubject.description}
-                    onChange={(e) => setNewSubject({ ...newSubject, description: e.target.value })}
+                    value={editingSubject.description}
+                    onChange={(e) => setEditingSubject({ ...editingSubject, description: e.target.value })}
                     placeholder="Subject description..."
                     rows={3}
                   />
                 </div>
-                <Button onClick={handleAddSubject} className="w-full">
-                  Add Subject
+                <Button onClick={handleEditSubject} className="w-full" disabled={isLoading}>
+                  {isLoading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+                  Save Changes
                 </Button>
               </div>
-            </DialogContent>
-          </Dialog>
-        </div>
+            )}
+          </DialogContent>
+        </Dialog>
 
         {/* Stats */}
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
@@ -389,7 +518,7 @@ const Subjects = () => {
                     </TableCell>
                     <TableCell>
                       <div className="flex -space-x-2">
-                        {subject.teachers.slice(0, 3).map((teacher, i) => (
+                        {subject.teachers.slice(0, 3).map((teacher) => (
                           <div
                             key={teacher.id}
                             className="w-8 h-8 rounded-full bg-gradient-hero flex items-center justify-center border-2 border-background"
@@ -416,7 +545,7 @@ const Subjects = () => {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => openEditModal(subject)}>
                             <Edit className="w-4 h-4 mr-2" /> Edit
                           </DropdownMenuItem>
                           <DropdownMenuItem

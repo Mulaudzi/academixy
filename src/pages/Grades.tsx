@@ -3,12 +3,12 @@ import {
   Award,
   Search,
   Filter,
-  Download,
   TrendingUp,
   TrendingDown,
   BarChart3,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
+import { ExportDropdown } from "@/components/export/ExportDropdown";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -191,10 +191,20 @@ const Grades = () => {
               View and manage student grades and academic results
             </p>
           </div>
-          <Button variant="outline" onClick={handleExport}>
-            <Download className="w-4 h-4 mr-2" />
-            Export Results
-          </Button>
+          <ExportDropdown 
+            module="grades" 
+            data={filteredGrades.map(g => ({
+              studentId: g.studentId,
+              studentName: g.studentName,
+              class: g.class,
+              subject: g.subject,
+              term: g.term,
+              finalGrade: g.finalGrade,
+              letterGrade: g.letterGrade,
+              status: g.status,
+            }))} 
+            filename="grades_export" 
+          />
         </div>
 
         {/* Stats */}

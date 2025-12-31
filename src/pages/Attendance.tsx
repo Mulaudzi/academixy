@@ -2,7 +2,6 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import {
   Search,
-  Download,
   Calendar,
   CheckCircle2,
   XCircle,
@@ -13,6 +12,7 @@ import {
   Filter,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
+import { ExportDropdown } from "@/components/export/ExportDropdown";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -166,10 +166,17 @@ const Attendance = () => {
             </p>
           </div>
           <div className="flex gap-3">
-            <Button variant="outline">
-              <Download className="w-4 h-4 mr-2" />
-              Export Report
-            </Button>
+            <ExportDropdown 
+              module="attendance" 
+              data={students.map(s => ({
+                studentId: s.studentId,
+                name: s.name,
+                class: s.class,
+                date: selectedDate,
+                status: s.status,
+              }))} 
+              filename="attendance_export" 
+            />
             <Button variant="gold" onClick={saveAttendance}>
               Save Attendance
             </Button>

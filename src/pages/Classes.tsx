@@ -3,7 +3,6 @@ import { motion } from "framer-motion";
 import {
   Search,
   Plus,
-  Download,
   MoreVertical,
   Eye,
   Edit,
@@ -14,6 +13,7 @@ import {
   Building,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
+import { ExportDropdown } from "@/components/export/ExportDropdown";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -420,10 +420,23 @@ const Classes = () => {
                   ))}
                 </SelectContent>
               </Select>
-              <Button variant="outline">
-                <Download className="w-4 h-4 mr-2" />
-                Export
-              </Button>
+              <ExportDropdown 
+                module="classes" 
+                data={filteredClasses.map(c => ({
+                  id: c.id,
+                  name: c.name,
+                  grade: c.grade,
+                  section: c.section,
+                  classTeacher: c.classTeacher,
+                  room: c.room,
+                  capacity: c.capacity,
+                  studentCount: c.studentCount,
+                  subjects: c.subjects.join("; "),
+                  status: c.status,
+                  academicYear: c.academicYear,
+                }))} 
+                filename="classes_export" 
+              />
             </div>
           </CardContent>
         </Card>
