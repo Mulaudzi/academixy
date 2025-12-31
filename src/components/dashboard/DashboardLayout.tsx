@@ -1,4 +1,4 @@
-import { ReactNode, useState } from "react";
+import { ReactNode, useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -23,10 +23,20 @@ import {
   Heart,
   Library,
   Shield,
+  CalendarDays,
+  UserCheck,
+  Wallet,
+  Mail,
+  Send,
+  FileBarChart,
+  TrendingUp,
+  Award,
+  Briefcase,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { RoleSwitcher, UserRole, roleConfigs } from "./RoleSwitcher";
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -50,29 +60,52 @@ const menuItems = [
     children: [
       { label: "Classes", href: "/dashboard/classes" },
       { label: "Subjects", href: "/dashboard/subjects" },
+      { label: "Timetable", href: "/dashboard/timetable" },
+      { label: "Exams", href: "/dashboard/exams" },
       { label: "Grades", href: "/dashboard/grades" },
       { label: "Assignments", href: "/dashboard/assignments" },
-      { label: "Exams", href: "/dashboard/exams" },
     ],
   },
-  { icon: Calendar, label: "Timetable", href: "/dashboard/timetable" },
   { icon: FileText, label: "Attendance", href: "/dashboard/attendance" },
   {
     icon: CreditCard,
     label: "Finance",
     children: [
-      { label: "Fees", href: "/dashboard/fees" },
+      { label: "Fee Structures", href: "/dashboard/fees" },
       { label: "Invoices", href: "/dashboard/invoices" },
       { label: "Payments", href: "/dashboard/payments" },
-      { label: "Accounting", href: "/dashboard/accounting" },
+      { label: "Accounting Ledger", href: "/dashboard/accounting" },
     ],
   },
-  { icon: MessageSquare, label: "Communication", href: "/dashboard/communication" },
-  { icon: Library, label: "Library", href: "/dashboard/library" },
-  { icon: Bus, label: "Transport", href: "/dashboard/transport" },
-  { icon: Heart, label: "Health", href: "/dashboard/health" },
-  { icon: Shield, label: "Discipline", href: "/dashboard/discipline" },
-  { icon: BarChart3, label: "Reports", href: "/dashboard/reports" },
+  {
+    icon: MessageSquare,
+    label: "Communication",
+    children: [
+      { label: "Templates", href: "/dashboard/templates" },
+      { label: "Bulk Messaging", href: "/dashboard/bulk-messaging" },
+      { label: "Notification Logs", href: "/dashboard/notification-logs" },
+    ],
+  },
+  {
+    icon: Award,
+    label: "Campus Life",
+    children: [
+      { label: "Library", href: "/dashboard/library" },
+      { label: "Transport", href: "/dashboard/transport" },
+      { label: "Events", href: "/dashboard/events" },
+      { label: "Health Records", href: "/dashboard/health" },
+      { label: "Discipline", href: "/dashboard/discipline" },
+    ],
+  },
+  {
+    icon: TrendingUp,
+    label: "Advanced",
+    children: [
+      { label: "Alumni", href: "/dashboard/alumni" },
+      { label: "Reports", href: "/dashboard/reports" },
+      { label: "Analytics", href: "/dashboard/analytics" },
+    ],
+  },
   { icon: Settings, label: "Settings", href: "/dashboard/settings" },
 ];
 
@@ -80,8 +113,22 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
+  const [currentRole, setCurrentRole] = useState<UserRole>("admin");
+  const [isDeveloper, setIsDeveloper] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const devMode = localStorage.getItem("isDeveloper") === "true";
+    setIsDeveloper(devMode);
+    if (devMode) {
+      setCurrentRole("developer");
+    }
+  }, []);
+
+  const handleRoleChange = (role: UserRole) => {
+    setCurrentRole(role);
+  };
 
   const toggleMenu = (label: string) => {
     setExpandedMenus((prev) =>
@@ -94,8 +141,11 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     children?.some((child) => location.pathname === child.href);
 
   const handleLogout = () => {
+    localStorage.removeItem("isDeveloper");
     navigate("/login");
   };
+
+  const CurrentRoleIcon = roleConfigs[currentRole].icon;
 
   return (
     <div className="min-h-screen bg-background">
@@ -386,6 +436,13 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
             {/* Right Actions */}
             <div className="flex items-center gap-3">
+              {/* Developer Role Switcher */}
+              <RoleSwitcher
+                currentRole={currentRole}
+                onRoleChange={handleRoleChange}
+                isDeveloper={isDeveloper}
+              />
+
               {/* Notifications */}
               <Button variant="ghost" size="icon" className="relative">
                 <Bell className="w-5 h-5" />
@@ -395,11 +452,19 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
               {/* User Menu */}
               <div className="flex items-center gap-3 pl-3 border-l border-border">
                 <div className="hidden sm:block text-right">
-                  <p className="text-sm font-medium text-foreground">Admin User</p>
-                  <p className="text-xs text-muted-foreground">Principal</p>
+                  <p className="text-sm font-medium text-foreground">
+                    {isDeveloper ? "Developer" : roleConfigs[currentRole].label} User
+                  </p>
+                  <p className="text-xs text-muted-foreground">{roleConfigs[currentRole].description}</p>
                 </div>
-                <div className="w-10 h-10 rounded-full bg-gradient-hero flex items-center justify-center">
-                  <User className="w-5 h-5 text-primary-foreground" />
+                <div className={cn(
+                  "w-10 h-10 rounded-full flex items-center justify-center",
+                  isDeveloper ? "bg-purple-500/20" : "bg-gradient-hero"
+                )}>
+                  <CurrentRoleIcon className={cn(
+                    "w-5 h-5",
+                    isDeveloper ? "text-purple-500" : "text-primary-foreground"
+                  )} />
                 </div>
               </div>
             </div>

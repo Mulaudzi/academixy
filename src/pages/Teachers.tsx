@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   Search,
@@ -599,9 +600,11 @@ const Teachers = () => {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem>
-                            <Eye className="w-4 h-4 mr-2" />
-                            View Details
+                          <DropdownMenuItem asChild>
+                            <Link to={`/dashboard/teachers/${teacher.id}`}>
+                              <Eye className="w-4 h-4 mr-2" />
+                              View Profile
+                            </Link>
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={() => {
