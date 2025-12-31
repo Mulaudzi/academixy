@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import {
   User,
@@ -15,6 +15,7 @@ import {
   Star,
   FileText,
   Shield,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,61 +25,187 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
+import { api } from "@/lib/api";
 
-const mockStaff = {
-  id: "STF001",
-  firstName: "John",
-  lastName: "Dlamini",
-  dateOfBirth: "1980-07-12",
-  gender: "Male",
-  email: "john.dlamini@academixy.com",
-  phone: "+27 83 555 1234",
-  address: "78 Admin Street, Braamfontein, Johannesburg, 2001",
-  hireDate: "2015-03-01",
-  employeeId: "EMP2015003",
-  nationalId: "8007125012089",
-  department: "Administration",
-  role: "Finance Officer",
-  reportingTo: "Principal M. Naidoo",
-  status: "Active",
-  photo: "",
-  qualifications: [
-    { degree: "B.Com Accounting", institution: "University of Johannesburg", year: "2005" },
-    { degree: "Certificate in School Administration", institution: "UNISA", year: "2010" },
-  ],
-  certifications: ["SAP Certified", "Pastel Payroll Certified"],
-  responsibilities: [
-    "Manage school finances",
-    "Process fee payments",
-    "Generate financial reports",
-    "Manage payroll",
-    "Audit compliance",
-  ],
-  salary: {
-    basic: 35000,
-    allowances: 5000,
-    deductions: 9000,
-    net: 31000,
-  },
-  performanceReviews: [
-    { year: "2024", rating: 4.5, reviewer: "Principal M. Naidoo", comments: "Excellent financial management" },
-    { year: "2023", rating: 4.3, reviewer: "Principal M. Naidoo", comments: "Very reliable staff member" },
-  ],
-  attendance: { present: 220, absent: 8, late: 2, percentage: 95.7 },
-  leaveBalance: { annual: 15, sick: 10, used: 8 },
-  notes: "Key member of the finance team. Handles all budgeting and financial planning.",
-};
+interface StaffData {
+  id: string;
+  firstName: string;
+  lastName: string;
+  dateOfBirth: string;
+  gender: string;
+  email: string;
+  phone: string;
+  address: string;
+  hireDate: string;
+  employeeId: string;
+  nationalId: string;
+  department: string;
+  role: string;
+  reportingTo: string;
+  status: string;
+  photo: string;
+  qualifications: { degree: string; institution: string; year: string }[];
+  certifications: string[];
+  responsibilities: string[];
+  salary: { basic: number; allowances: number; deductions: number; net: number };
+  performanceReviews: { year: string; rating: number; reviewer: string; comments: string }[];
+  attendance: { present: number; absent: number; late: number; percentage: number };
+  leaveBalance: { annual: number; sick: number; used: number };
+  notes: string;
+}
 
 const StaffProfile = () => {
   const { id } = useParams();
   const [isEditing, setIsEditing] = useState(false);
-  const [staff, setStaff] = useState(mockStaff);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [staff, setStaff] = useState<StaffData | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleSave = () => {
-    setIsEditing(false);
-    toast.success("Staff profile updated successfully");
+  useEffect(() => {
+    const fetchStaff = async () => {
+      if (!id) return;
+      
+      setLoading(true);
+      setError(null);
+      
+      try {
+        const response = await api.getStaffMember(parseInt(id));
+        if (response.success && response.data) {
+          const data = (response.data as any).staff || response.data;
+          setStaff({
+            id: String(data.id || id),
+            firstName: data.first_name || '',
+            lastName: data.last_name || '',
+            dateOfBirth: data.date_of_birth || '',
+            gender: data.gender || '',
+            email: data.email || '',
+            phone: data.phone || '',
+            address: data.address || '',
+            hireDate: data.hire_date || data.created_at || '',
+            employeeId: data.employee_id || `EMP${id}`,
+            nationalId: data.national_id || '',
+            department: data.department || '',
+            role: data.role || 'Staff',
+            reportingTo: data.reporting_to || '',
+            status: data.status || 'Active',
+            photo: data.photo || '',
+            qualifications: data.qualifications ? (typeof data.qualifications === 'string' ? JSON.parse(data.qualifications) : data.qualifications) : [],
+            certifications: data.certifications ? (typeof data.certifications === 'string' ? data.certifications.split(',') : data.certifications) : [],
+            responsibilities: data.responsibilities ? (typeof data.responsibilities === 'string' ? data.responsibilities.split(',') : data.responsibilities) : [],
+            salary: data.salary || { basic: 0, allowances: 0, deductions: 0, net: 0 },
+            performanceReviews: data.performance_reviews || [],
+            attendance: data.attendance || { present: 0, absent: 0, late: 0, percentage: 0 },
+            leaveBalance: data.leave_balance || { annual: 0, sick: 0, used: 0 },
+            notes: data.notes || '',
+          });
+        } else {
+          setError('Staff member not found');
+        }
+      } catch (err) {
+        console.error('Error fetching staff:', err);
+        setError('Failed to load staff data');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchStaff();
+  }, [id]);
+
+  const handleSave = async () => {
+    if (!staff) return;
+    
+    setSaving(true);
+    try {
+      const response = await api.updateStaff(parseInt(staff.id), {
+        first_name: staff.firstName,
+        last_name: staff.lastName,
+        email: staff.email,
+        phone: staff.phone,
+        address: staff.address,
+        date_of_birth: staff.dateOfBirth,
+        gender: staff.gender,
+        department: staff.department,
+        role: staff.role,
+        status: staff.status,
+      });
+      
+      if (response.success) {
+        setIsEditing(false);
+        toast.success("Staff profile updated successfully");
+      } else {
+        toast.error("Failed to update profile");
+      }
+    } catch (err) {
+      console.error('Error updating staff:', err);
+      toast.error("Failed to update profile");
+    } finally {
+      setSaving(false);
+    }
   };
+
+  if (loading) {
+    return (
+      <DashboardLayout>
+        <div className="space-y-6">
+          <div className="flex items-center gap-4">
+            <Skeleton className="w-10 h-10 rounded-full" />
+            <div className="space-y-2">
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="h-4 w-32" />
+            </div>
+          </div>
+          <Card>
+            <CardContent className="p-6">
+              <div className="flex gap-6">
+                <Skeleton className="w-32 h-32 rounded-full" />
+                <div className="flex-1 space-y-4">
+                  <Skeleton className="h-8 w-64" />
+                  <Skeleton className="h-4 w-48" />
+                  <div className="flex gap-2">
+                    <Skeleton className="h-6 w-20" />
+                    <Skeleton className="h-6 w-24" />
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
+  if (error || !staff) {
+    return (
+      <DashboardLayout>
+        <div className="space-y-6">
+          <div className="flex items-center gap-4">
+            <Link to="/dashboard/staff">
+              <Button variant="ghost" size="icon">
+                <ArrowLeft className="w-5 h-5" />
+              </Button>
+            </Link>
+            <div>
+              <h1 className="font-display text-2xl font-bold text-foreground">Staff Profile</h1>
+            </div>
+          </div>
+          <Card className="border-destructive">
+            <CardContent className="p-6 text-center">
+              <p className="text-destructive">{error || 'Staff member not found'}</p>
+              <Link to="/dashboard/staff">
+                <Button variant="outline" className="mt-4">
+                  Back to Staff
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+        </div>
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>
@@ -98,8 +225,8 @@ const StaffProfile = () => {
           </div>
           <div className="flex gap-2">
             {isEditing ? (
-              <Button onClick={handleSave}>
-                <Save className="w-4 h-4 mr-2" />
+              <Button onClick={handleSave} disabled={saving}>
+                {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
                 Save Changes
               </Button>
             ) : (
@@ -119,7 +246,7 @@ const StaffProfile = () => {
                 <Avatar className="w-32 h-32 border-4 border-primary/20">
                   <AvatarImage src={staff.photo} />
                   <AvatarFallback className="text-3xl bg-primary/10 text-primary">
-                    {staff.firstName[0]}{staff.lastName[0]}
+                    {staff.firstName?.[0] || 'S'}{staff.lastName?.[0] || 'T'}
                   </AvatarFallback>
                 </Avatar>
                 {isEditing && (
@@ -144,27 +271,29 @@ const StaffProfile = () => {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <Mail className="w-4 h-4" />
-                    {staff.email}
+                    {staff.email || 'No email'}
                   </div>
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <Phone className="w-4 h-4" />
-                    {staff.phone}
+                    {staff.phone || 'No phone'}
                   </div>
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <Calendar className="w-4 h-4" />
-                    Joined: {new Date(staff.hireDate).toLocaleDateString()}
+                    Joined: {staff.hireDate ? new Date(staff.hireDate).toLocaleDateString() : 'N/A'}
                   </div>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4 text-center">
                 <div className="p-4 rounded-lg bg-primary/10">
-                  <p className="text-2xl font-bold text-primary">{staff.attendance.percentage}%</p>
+                  <p className="text-2xl font-bold text-primary">{staff.attendance.percentage || 0}%</p>
                   <p className="text-xs text-muted-foreground">Attendance</p>
                 </div>
                 <div className="p-4 rounded-lg bg-accent/10">
                   <div className="flex items-center justify-center gap-1">
                     <Star className="w-5 h-5 text-accent fill-accent" />
-                    <p className="text-2xl font-bold text-accent">4.5</p>
+                    <p className="text-2xl font-bold text-accent">
+                      {staff.performanceReviews.length > 0 ? staff.performanceReviews[0].rating.toFixed(1) : 'N/A'}
+                    </p>
                   </div>
                   <p className="text-xs text-muted-foreground">Rating</p>
                 </div>
@@ -195,21 +324,38 @@ const StaffProfile = () => {
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="text-sm text-muted-foreground">First Name</label>
-                      <Input value={staff.firstName} disabled={!isEditing} />
+                      <Input 
+                        value={staff.firstName} 
+                        disabled={!isEditing}
+                        onChange={(e) => setStaff({ ...staff, firstName: e.target.value })}
+                      />
                     </div>
                     <div>
                       <label className="text-sm text-muted-foreground">Last Name</label>
-                      <Input value={staff.lastName} disabled={!isEditing} />
+                      <Input 
+                        value={staff.lastName} 
+                        disabled={!isEditing}
+                        onChange={(e) => setStaff({ ...staff, lastName: e.target.value })}
+                      />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="text-sm text-muted-foreground">Date of Birth</label>
-                      <Input type="date" value={staff.dateOfBirth} disabled={!isEditing} />
+                      <Input 
+                        type="date" 
+                        value={staff.dateOfBirth} 
+                        disabled={!isEditing}
+                        onChange={(e) => setStaff({ ...staff, dateOfBirth: e.target.value })}
+                      />
                     </div>
                     <div>
                       <label className="text-sm text-muted-foreground">Gender</label>
-                      <Input value={staff.gender} disabled={!isEditing} />
+                      <Input 
+                        value={staff.gender} 
+                        disabled={!isEditing}
+                        onChange={(e) => setStaff({ ...staff, gender: e.target.value })}
+                      />
                     </div>
                   </div>
                   <div>
@@ -229,45 +375,27 @@ const StaffProfile = () => {
                 <CardContent className="space-y-4">
                   <div>
                     <label className="text-sm text-muted-foreground">Email</label>
-                    <Input value={staff.email} disabled={!isEditing} />
+                    <Input 
+                      value={staff.email} 
+                      disabled={!isEditing}
+                      onChange={(e) => setStaff({ ...staff, email: e.target.value })}
+                    />
                   </div>
                   <div>
                     <label className="text-sm text-muted-foreground">Phone</label>
-                    <Input value={staff.phone} disabled={!isEditing} />
+                    <Input 
+                      value={staff.phone} 
+                      disabled={!isEditing}
+                      onChange={(e) => setStaff({ ...staff, phone: e.target.value })}
+                    />
                   </div>
                   <div>
                     <label className="text-sm text-muted-foreground">Address</label>
-                    <Input value={staff.address} disabled={!isEditing} />
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className="md:col-span-2">
-                <CardHeader>
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <FileText className="w-5 h-5" />
-                    Qualifications & Certifications
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid md:grid-cols-2 gap-6">
-                    <div className="space-y-3">
-                      <h4 className="font-medium text-sm text-muted-foreground">Qualifications</h4>
-                      {staff.qualifications.map((qual, index) => (
-                        <div key={index} className="p-3 rounded-lg border bg-muted/50">
-                          <p className="font-medium text-sm">{qual.degree}</p>
-                          <p className="text-xs text-muted-foreground">{qual.institution} • {qual.year}</p>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="space-y-3">
-                      <h4 className="font-medium text-sm text-muted-foreground">Certifications</h4>
-                      <div className="flex flex-wrap gap-2">
-                        {staff.certifications.map((cert) => (
-                          <Badge key={cert} variant="secondary">{cert}</Badge>
-                        ))}
-                      </div>
-                    </div>
+                    <Input 
+                      value={staff.address} 
+                      disabled={!isEditing}
+                      onChange={(e) => setStaff({ ...staff, address: e.target.value })}
+                    />
                   </div>
                 </CardContent>
               </Card>
@@ -284,15 +412,21 @@ const StaffProfile = () => {
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-sm text-muted-foreground">Department</label>
-                      <Input value={staff.department} disabled={!isEditing} />
-                    </div>
-                    <div>
-                      <label className="text-sm text-muted-foreground">Role</label>
-                      <Input value={staff.role} disabled={!isEditing} />
-                    </div>
+                  <div>
+                    <label className="text-sm text-muted-foreground">Department</label>
+                    <Input 
+                      value={staff.department} 
+                      disabled={!isEditing}
+                      onChange={(e) => setStaff({ ...staff, department: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm text-muted-foreground">Role</label>
+                    <Input 
+                      value={staff.role} 
+                      disabled={!isEditing}
+                      onChange={(e) => setStaff({ ...staff, role: e.target.value })}
+                    />
                   </div>
                   <div>
                     <label className="text-sm text-muted-foreground">Reporting To</label>
@@ -300,7 +434,7 @@ const StaffProfile = () => {
                   </div>
                   <div>
                     <label className="text-sm text-muted-foreground">Hire Date</label>
-                    <Input type="date" value={staff.hireDate} disabled={!isEditing} />
+                    <Input type="date" value={staff.hireDate} disabled />
                   </div>
                 </CardContent>
               </Card>
@@ -314,33 +448,49 @@ const StaffProfile = () => {
                 </CardHeader>
                 <CardContent>
                   <ul className="space-y-2">
-                    {staff.responsibilities.map((resp, index) => (
-                      <li key={index} className="flex items-center gap-2 text-sm">
-                        <div className="w-2 h-2 rounded-full bg-primary" />
-                        {resp}
-                      </li>
-                    ))}
+                    {staff.responsibilities.length > 0 ? (
+                      staff.responsibilities.map((resp, index) => (
+                        <li key={index} className="flex items-center gap-2">
+                          <div className="w-2 h-2 rounded-full bg-primary" />
+                          <span className="text-sm">{resp}</span>
+                        </li>
+                      ))
+                    ) : (
+                      <p className="text-muted-foreground text-center py-4">No responsibilities defined</p>
+                    )}
                   </ul>
                 </CardContent>
               </Card>
 
               <Card className="md:col-span-2">
                 <CardHeader>
-                  <CardTitle className="text-lg">Leave Balance</CardTitle>
+                  <CardTitle className="text-lg">Attendance & Leave</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="grid md:grid-cols-3 gap-4">
+                  <div className="grid md:grid-cols-6 gap-4">
+                    <div className="text-center p-4 rounded-lg bg-success/10">
+                      <p className="text-2xl font-bold text-success">{staff.attendance.present}</p>
+                      <p className="text-sm text-muted-foreground">Present</p>
+                    </div>
+                    <div className="text-center p-4 rounded-lg bg-destructive/10">
+                      <p className="text-2xl font-bold text-destructive">{staff.attendance.absent}</p>
+                      <p className="text-sm text-muted-foreground">Absent</p>
+                    </div>
+                    <div className="text-center p-4 rounded-lg bg-warning/10">
+                      <p className="text-2xl font-bold text-warning">{staff.attendance.late}</p>
+                      <p className="text-sm text-muted-foreground">Late</p>
+                    </div>
                     <div className="text-center p-4 rounded-lg bg-primary/10">
                       <p className="text-2xl font-bold text-primary">{staff.leaveBalance.annual}</p>
-                      <p className="text-sm text-muted-foreground">Annual Leave Days</p>
+                      <p className="text-sm text-muted-foreground">Annual Leave</p>
                     </div>
                     <div className="text-center p-4 rounded-lg bg-accent/10">
                       <p className="text-2xl font-bold text-accent">{staff.leaveBalance.sick}</p>
-                      <p className="text-sm text-muted-foreground">Sick Leave Days</p>
+                      <p className="text-sm text-muted-foreground">Sick Leave</p>
                     </div>
-                    <div className="text-center p-4 rounded-lg bg-warning/10">
-                      <p className="text-2xl font-bold text-warning">{staff.leaveBalance.used}</p>
-                      <p className="text-sm text-muted-foreground">Days Used</p>
+                    <div className="text-center p-4 rounded-lg bg-muted">
+                      <p className="text-2xl font-bold">{staff.leaveBalance.used}</p>
+                      <p className="text-sm text-muted-foreground">Used</p>
                     </div>
                   </div>
                 </CardContent>
@@ -389,52 +539,38 @@ const StaffProfile = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-4">
-                  {staff.performanceReviews.map((review) => (
-                    <div key={review.year} className="p-4 rounded-lg border">
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-center gap-2">
-                          <Badge>{review.year}</Badge>
-                          <span className="text-sm text-muted-foreground">Reviewed by {review.reviewer}</span>
+                  {staff.performanceReviews.length > 0 ? (
+                    staff.performanceReviews.map((review, index) => (
+                      <div key={index} className="p-4 rounded-lg border">
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="font-medium">{review.year} Review</span>
+                          <div className="flex items-center gap-1">
+                            <Star className="w-4 h-4 text-accent fill-accent" />
+                            <span className="font-bold">{review.rating}/5</span>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1">
-                          <Star className="w-5 h-5 text-accent fill-accent" />
-                          <span className="font-bold text-lg">{review.rating}</span>
-                          <span className="text-muted-foreground">/ 5</span>
-                        </div>
+                        <Progress value={review.rating * 20} className="mb-2" />
+                        <p className="text-sm text-muted-foreground">{review.comments}</p>
+                        <p className="text-xs text-muted-foreground mt-2">Reviewed by: {review.reviewer}</p>
                       </div>
-                      <Progress value={review.rating * 20} className="h-2 mb-2" />
-                      <p className="text-sm text-muted-foreground italic">"{review.comments}"</p>
-                    </div>
-                  ))}
+                    ))
+                  ) : (
+                    <p className="text-muted-foreground text-center py-4">No performance reviews recorded</p>
+                  )}
                 </div>
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg">Attendance Summary</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="grid md:grid-cols-4 gap-4">
-                  <div className="text-center p-4 rounded-lg bg-success/10">
-                    <p className="text-2xl font-bold text-success">{staff.attendance.present}</p>
-                    <p className="text-sm text-muted-foreground">Days Present</p>
-                  </div>
-                  <div className="text-center p-4 rounded-lg bg-destructive/10">
-                    <p className="text-2xl font-bold text-destructive">{staff.attendance.absent}</p>
-                    <p className="text-sm text-muted-foreground">Days Absent</p>
-                  </div>
-                  <div className="text-center p-4 rounded-lg bg-warning/10">
-                    <p className="text-2xl font-bold text-warning">{staff.attendance.late}</p>
-                    <p className="text-sm text-muted-foreground">Late Arrivals</p>
-                  </div>
-                  <div className="text-center p-4 rounded-lg bg-primary/10">
-                    <p className="text-2xl font-bold text-primary">{staff.attendance.percentage}%</p>
-                    <p className="text-sm text-muted-foreground">Attendance Rate</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+            {staff.notes && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-lg">Additional Notes</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-muted-foreground">{staff.notes}</p>
+                </CardContent>
+              </Card>
+            )}
           </TabsContent>
         </Tabs>
       </div>

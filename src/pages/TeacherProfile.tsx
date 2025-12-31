@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
@@ -18,6 +18,7 @@ import {
   DollarSign,
   Star,
   FileText,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,56 +28,187 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
+import { api } from "@/lib/api";
 
-const mockTeacher = {
-  id: "TCH001",
-  firstName: "Dr. Sarah",
-  lastName: "van der Merwe",
-  dateOfBirth: "1985-03-20",
-  gender: "Female",
-  email: "sarah.vandermerwe@academixy.com",
-  phone: "+27 82 456 7890",
-  address: "123 Education Lane, Rosebank, Johannesburg, 2196",
-  hireDate: "2018-01-15",
-  employeeId: "EMP2018001",
-  nationalId: "8503200567089",
-  department: "Science",
-  designation: "Senior Teacher",
-  status: "Active",
-  photo: "",
-  qualifications: [
-    { degree: "PhD in Chemistry", institution: "University of Cape Town", year: "2012" },
-    { degree: "M.Ed in Science Education", institution: "UNISA", year: "2008" },
-    { degree: "B.Sc Hons Chemistry", institution: "Wits University", year: "2006" },
-  ],
-  certifications: ["SACE Registered", "Cambridge Assessment Certified", "First Aid Level 2"],
-  subjects: ["Chemistry", "Physical Science", "Mathematics"],
-  classes: ["Grade 10A", "Grade 11B", "Grade 12A"],
-  yearsExperience: 12,
-  salary: {
-    basic: 45000,
-    allowances: 8000,
-    deductions: 12000,
-    net: 41000,
-  },
-  performanceReviews: [
-    { year: "2024", rating: 4.8, reviewer: "Principal M. Naidoo", comments: "Exceptional educator" },
-    { year: "2023", rating: 4.6, reviewer: "Principal M. Naidoo", comments: "Outstanding performance" },
-  ],
-  attendance: { present: 180, absent: 5, late: 3, percentage: 95.7 },
-  notes: "Department head for Science. Leads the Science Olympiad team. Published research on innovative teaching methods.",
-};
+interface TeacherData {
+  id: string;
+  firstName: string;
+  lastName: string;
+  dateOfBirth: string;
+  gender: string;
+  email: string;
+  phone: string;
+  address: string;
+  hireDate: string;
+  employeeId: string;
+  nationalId: string;
+  department: string;
+  designation: string;
+  status: string;
+  photo: string;
+  qualifications: { degree: string; institution: string; year: string }[];
+  certifications: string[];
+  subjects: string[];
+  classes: string[];
+  yearsExperience: number;
+  salary: { basic: number; allowances: number; deductions: number; net: number };
+  performanceReviews: { year: string; rating: number; reviewer: string; comments: string }[];
+  attendance: { present: number; absent: number; late: number; percentage: number };
+  notes: string;
+}
 
 const TeacherProfile = () => {
   const { id } = useParams();
   const [isEditing, setIsEditing] = useState(false);
-  const [teacher, setTeacher] = useState(mockTeacher);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [teacher, setTeacher] = useState<TeacherData | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleSave = () => {
-    setIsEditing(false);
-    toast.success("Teacher profile updated successfully");
+  useEffect(() => {
+    const fetchTeacher = async () => {
+      if (!id) return;
+      
+      setLoading(true);
+      setError(null);
+      
+      try {
+        const response = await api.getTeacher(parseInt(id));
+        if (response.success && response.data) {
+          const data = (response.data as any).teacher || response.data;
+          setTeacher({
+            id: String(data.id || id),
+            firstName: data.first_name || '',
+            lastName: data.last_name || '',
+            dateOfBirth: data.date_of_birth || '',
+            gender: data.gender || '',
+            email: data.email || '',
+            phone: data.phone || '',
+            address: data.address || '',
+            hireDate: data.hire_date || data.created_at || '',
+            employeeId: data.employee_id || `EMP${id}`,
+            nationalId: data.national_id || '',
+            department: data.department || '',
+            designation: data.designation || 'Teacher',
+            status: data.status || 'Active',
+            photo: data.photo || '',
+            qualifications: data.qualifications ? (typeof data.qualifications === 'string' ? JSON.parse(data.qualifications) : data.qualifications) : [],
+            certifications: data.certifications ? (typeof data.certifications === 'string' ? data.certifications.split(',') : data.certifications) : [],
+            subjects: data.subjects ? (typeof data.subjects === 'string' ? data.subjects.split(',') : data.subjects) : [],
+            classes: data.classes ? (typeof data.classes === 'string' ? data.classes.split(',') : data.classes) : [],
+            yearsExperience: data.years_experience || 0,
+            salary: data.salary || { basic: 0, allowances: 0, deductions: 0, net: 0 },
+            performanceReviews: data.performance_reviews || [],
+            attendance: data.attendance || { present: 0, absent: 0, late: 0, percentage: 0 },
+            notes: data.notes || '',
+          });
+        } else {
+          setError('Teacher not found');
+        }
+      } catch (err) {
+        console.error('Error fetching teacher:', err);
+        setError('Failed to load teacher data');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchTeacher();
+  }, [id]);
+
+  const handleSave = async () => {
+    if (!teacher) return;
+    
+    setSaving(true);
+    try {
+      const response = await api.updateTeacher(parseInt(teacher.id), {
+        first_name: teacher.firstName,
+        last_name: teacher.lastName,
+        email: teacher.email,
+        phone: teacher.phone,
+        address: teacher.address,
+        date_of_birth: teacher.dateOfBirth,
+        gender: teacher.gender,
+        department: teacher.department,
+        designation: teacher.designation,
+        status: teacher.status,
+      });
+      
+      if (response.success) {
+        setIsEditing(false);
+        toast.success("Teacher profile updated successfully");
+      } else {
+        toast.error("Failed to update profile");
+      }
+    } catch (err) {
+      console.error('Error updating teacher:', err);
+      toast.error("Failed to update profile");
+    } finally {
+      setSaving(false);
+    }
   };
+
+  if (loading) {
+    return (
+      <DashboardLayout>
+        <div className="space-y-6">
+          <div className="flex items-center gap-4">
+            <Skeleton className="w-10 h-10 rounded-full" />
+            <div className="space-y-2">
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="h-4 w-32" />
+            </div>
+          </div>
+          <Card>
+            <CardContent className="p-6">
+              <div className="flex gap-6">
+                <Skeleton className="w-32 h-32 rounded-full" />
+                <div className="flex-1 space-y-4">
+                  <Skeleton className="h-8 w-64" />
+                  <Skeleton className="h-4 w-48" />
+                  <div className="flex gap-2">
+                    <Skeleton className="h-6 w-20" />
+                    <Skeleton className="h-6 w-24" />
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
+  if (error || !teacher) {
+    return (
+      <DashboardLayout>
+        <div className="space-y-6">
+          <div className="flex items-center gap-4">
+            <Link to="/dashboard/teachers">
+              <Button variant="ghost" size="icon">
+                <ArrowLeft className="w-5 h-5" />
+              </Button>
+            </Link>
+            <div>
+              <h1 className="font-display text-2xl font-bold text-foreground">Teacher Profile</h1>
+            </div>
+          </div>
+          <Card className="border-destructive">
+            <CardContent className="p-6 text-center">
+              <p className="text-destructive">{error || 'Teacher not found'}</p>
+              <Link to="/dashboard/teachers">
+                <Button variant="outline" className="mt-4">
+                  Back to Teachers
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+        </div>
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>
@@ -96,8 +228,8 @@ const TeacherProfile = () => {
           </div>
           <div className="flex gap-2">
             {isEditing ? (
-              <Button onClick={handleSave}>
-                <Save className="w-4 h-4 mr-2" />
+              <Button onClick={handleSave} disabled={saving}>
+                {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
                 Save Changes
               </Button>
             ) : (
@@ -117,7 +249,7 @@ const TeacherProfile = () => {
                 <Avatar className="w-32 h-32 border-4 border-primary/20">
                   <AvatarImage src={teacher.photo} />
                   <AvatarFallback className="text-3xl bg-primary/10 text-primary">
-                    {teacher.firstName[0]}{teacher.lastName[0]}
+                    {teacher.firstName?.[0] || 'T'}{teacher.lastName?.[0] || 'E'}
                   </AvatarFallback>
                 </Avatar>
                 {isEditing && (
@@ -138,34 +270,38 @@ const TeacherProfile = () => {
                     {teacher.status}
                   </Badge>
                   <Badge variant="outline">{teacher.employeeId}</Badge>
-                  <Badge variant="outline" className="bg-accent/10 text-accent border-accent/20">
-                    {teacher.yearsExperience} Years Experience
-                  </Badge>
+                  {teacher.yearsExperience > 0 && (
+                    <Badge variant="outline" className="bg-accent/10 text-accent border-accent/20">
+                      {teacher.yearsExperience} Years Experience
+                    </Badge>
+                  )}
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <Mail className="w-4 h-4" />
-                    {teacher.email}
+                    {teacher.email || 'No email'}
                   </div>
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <Phone className="w-4 h-4" />
-                    {teacher.phone}
+                    {teacher.phone || 'No phone'}
                   </div>
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <Calendar className="w-4 h-4" />
-                    Joined: {new Date(teacher.hireDate).toLocaleDateString()}
+                    Joined: {teacher.hireDate ? new Date(teacher.hireDate).toLocaleDateString() : 'N/A'}
                   </div>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4 text-center">
                 <div className="p-4 rounded-lg bg-primary/10">
-                  <p className="text-2xl font-bold text-primary">{teacher.attendance.percentage}%</p>
+                  <p className="text-2xl font-bold text-primary">{teacher.attendance.percentage || 0}%</p>
                   <p className="text-xs text-muted-foreground">Attendance</p>
                 </div>
                 <div className="p-4 rounded-lg bg-accent/10">
                   <div className="flex items-center justify-center gap-1">
                     <Star className="w-5 h-5 text-accent fill-accent" />
-                    <p className="text-2xl font-bold text-accent">4.8</p>
+                    <p className="text-2xl font-bold text-accent">
+                      {teacher.performanceReviews.length > 0 ? teacher.performanceReviews[0].rating.toFixed(1) : 'N/A'}
+                    </p>
                   </div>
                   <p className="text-xs text-muted-foreground">Rating</p>
                 </div>
@@ -197,21 +333,38 @@ const TeacherProfile = () => {
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="text-sm text-muted-foreground">First Name</label>
-                      <Input value={teacher.firstName} disabled={!isEditing} />
+                      <Input 
+                        value={teacher.firstName} 
+                        disabled={!isEditing}
+                        onChange={(e) => setTeacher({ ...teacher, firstName: e.target.value })}
+                      />
                     </div>
                     <div>
                       <label className="text-sm text-muted-foreground">Last Name</label>
-                      <Input value={teacher.lastName} disabled={!isEditing} />
+                      <Input 
+                        value={teacher.lastName} 
+                        disabled={!isEditing}
+                        onChange={(e) => setTeacher({ ...teacher, lastName: e.target.value })}
+                      />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="text-sm text-muted-foreground">Date of Birth</label>
-                      <Input type="date" value={teacher.dateOfBirth} disabled={!isEditing} />
+                      <Input 
+                        type="date" 
+                        value={teacher.dateOfBirth} 
+                        disabled={!isEditing}
+                        onChange={(e) => setTeacher({ ...teacher, dateOfBirth: e.target.value })}
+                      />
                     </div>
                     <div>
                       <label className="text-sm text-muted-foreground">Gender</label>
-                      <Input value={teacher.gender} disabled={!isEditing} />
+                      <Input 
+                        value={teacher.gender} 
+                        disabled={!isEditing}
+                        onChange={(e) => setTeacher({ ...teacher, gender: e.target.value })}
+                      />
                     </div>
                   </div>
                   <div>
@@ -231,15 +384,27 @@ const TeacherProfile = () => {
                 <CardContent className="space-y-4">
                   <div>
                     <label className="text-sm text-muted-foreground">Email</label>
-                    <Input value={teacher.email} disabled={!isEditing} />
+                    <Input 
+                      value={teacher.email} 
+                      disabled={!isEditing}
+                      onChange={(e) => setTeacher({ ...teacher, email: e.target.value })}
+                    />
                   </div>
                   <div>
                     <label className="text-sm text-muted-foreground">Phone</label>
-                    <Input value={teacher.phone} disabled={!isEditing} />
+                    <Input 
+                      value={teacher.phone} 
+                      disabled={!isEditing}
+                      onChange={(e) => setTeacher({ ...teacher, phone: e.target.value })}
+                    />
                   </div>
                   <div>
                     <label className="text-sm text-muted-foreground">Address</label>
-                    <Input value={teacher.address} disabled={!isEditing} />
+                    <Input 
+                      value={teacher.address} 
+                      disabled={!isEditing}
+                      onChange={(e) => setTeacher({ ...teacher, address: e.target.value })}
+                    />
                   </div>
                 </CardContent>
               </Card>
@@ -255,11 +420,19 @@ const TeacherProfile = () => {
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     <div>
                       <label className="text-sm text-muted-foreground">Department</label>
-                      <Input value={teacher.department} disabled={!isEditing} />
+                      <Input 
+                        value={teacher.department} 
+                        disabled={!isEditing}
+                        onChange={(e) => setTeacher({ ...teacher, department: e.target.value })}
+                      />
                     </div>
                     <div>
                       <label className="text-sm text-muted-foreground">Designation</label>
-                      <Input value={teacher.designation} disabled={!isEditing} />
+                      <Input 
+                        value={teacher.designation} 
+                        disabled={!isEditing}
+                        onChange={(e) => setTeacher({ ...teacher, designation: e.target.value })}
+                      />
                     </div>
                     <div>
                       <label className="text-sm text-muted-foreground">Hire Date</label>
@@ -292,13 +465,17 @@ const TeacherProfile = () => {
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-4">
-                    {teacher.qualifications.map((qual, index) => (
-                      <div key={index} className="p-4 rounded-lg border bg-muted/50">
-                        <p className="font-medium">{qual.degree}</p>
-                        <p className="text-sm text-muted-foreground">{qual.institution}</p>
-                        <Badge variant="outline" className="mt-2">{qual.year}</Badge>
-                      </div>
-                    ))}
+                    {teacher.qualifications.length > 0 ? (
+                      teacher.qualifications.map((qual, index) => (
+                        <div key={index} className="p-4 rounded-lg border bg-muted/50">
+                          <p className="font-medium">{qual.degree}</p>
+                          <p className="text-sm text-muted-foreground">{qual.institution}</p>
+                          <Badge variant="outline" className="mt-2">{qual.year}</Badge>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-muted-foreground text-center py-4">No qualifications recorded</p>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -318,11 +495,15 @@ const TeacherProfile = () => {
                 </CardHeader>
                 <CardContent>
                   <div className="flex flex-wrap gap-2">
-                    {teacher.certifications.map((cert) => (
-                      <Badge key={cert} variant="secondary" className="py-2 px-3">
-                        {cert}
-                      </Badge>
-                    ))}
+                    {teacher.certifications.length > 0 ? (
+                      teacher.certifications.map((cert) => (
+                        <Badge key={cert} variant="secondary" className="py-2 px-3">
+                          {cert}
+                        </Badge>
+                      ))
+                    ) : (
+                      <p className="text-muted-foreground text-center py-4 w-full">No certifications recorded</p>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -336,11 +517,15 @@ const TeacherProfile = () => {
                 </CardHeader>
                 <CardContent>
                   <div className="flex flex-wrap gap-2">
-                    {teacher.subjects.map((subject) => (
-                      <Badge key={subject} className="py-2 px-4 text-sm">
-                        {subject}
-                      </Badge>
-                    ))}
+                    {teacher.subjects.length > 0 ? (
+                      teacher.subjects.map((subject) => (
+                        <Badge key={subject} className="py-2 px-4 text-sm">
+                          {subject}
+                        </Badge>
+                      ))
+                    ) : (
+                      <p className="text-muted-foreground text-center py-4 w-full">No subjects assigned</p>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -354,13 +539,17 @@ const TeacherProfile = () => {
               </CardHeader>
               <CardContent>
                 <div className="grid md:grid-cols-3 gap-4">
-                  {teacher.classes.map((cls) => (
-                    <div key={cls} className="p-4 rounded-lg border bg-muted/50 text-center">
-                      <BookOpen className="w-8 h-8 mx-auto mb-2 text-primary" />
-                      <p className="font-medium">{cls}</p>
-                      <p className="text-sm text-muted-foreground">35 Students</p>
-                    </div>
-                  ))}
+                  {teacher.classes.length > 0 ? (
+                    teacher.classes.map((cls) => (
+                      <div key={cls} className="p-4 rounded-lg border bg-muted/50 text-center">
+                        <BookOpen className="w-8 h-8 mx-auto mb-2 text-primary" />
+                        <p className="font-medium">{cls}</p>
+                        <p className="text-sm text-muted-foreground">Students</p>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-muted-foreground text-center py-4 col-span-3">No classes assigned</p>
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -433,26 +622,38 @@ const TeacherProfile = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-4">
-                  {teacher.performanceReviews.map((review) => (
-                    <div key={review.year} className="p-4 rounded-lg border">
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-center gap-2">
-                          <Badge>{review.year}</Badge>
-                          <span className="text-sm text-muted-foreground">Reviewed by {review.reviewer}</span>
+                  {teacher.performanceReviews.length > 0 ? (
+                    teacher.performanceReviews.map((review, index) => (
+                      <div key={index} className="p-4 rounded-lg border">
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="font-medium">{review.year} Review</span>
+                          <div className="flex items-center gap-1">
+                            <Star className="w-4 h-4 text-accent fill-accent" />
+                            <span className="font-bold">{review.rating}/5</span>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1">
-                          <Star className="w-5 h-5 text-accent fill-accent" />
-                          <span className="font-bold text-lg">{review.rating}</span>
-                          <span className="text-muted-foreground">/ 5</span>
-                        </div>
+                        <Progress value={review.rating * 20} className="mb-2" />
+                        <p className="text-sm text-muted-foreground">{review.comments}</p>
+                        <p className="text-xs text-muted-foreground mt-2">Reviewed by: {review.reviewer}</p>
                       </div>
-                      <Progress value={review.rating * 20} className="h-2 mb-2" />
-                      <p className="text-sm text-muted-foreground italic">"{review.comments}"</p>
-                    </div>
-                  ))}
+                    ))
+                  ) : (
+                    <p className="text-muted-foreground text-center py-4">No performance reviews recorded</p>
+                  )}
                 </div>
               </CardContent>
             </Card>
+
+            {teacher.notes && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-lg">Additional Notes</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-muted-foreground">{teacher.notes}</p>
+                </CardContent>
+              </Card>
+            )}
           </TabsContent>
         </Tabs>
       </div>
