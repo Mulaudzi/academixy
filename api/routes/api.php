@@ -27,6 +27,7 @@ require_once __DIR__ . '/../controllers/ChatController.php';
 require_once __DIR__ . '/../controllers/CommunicationController.php';
 require_once __DIR__ . '/../controllers/ReportController.php';
 require_once __DIR__ . '/../controllers/AdmissionController.php';
+require_once __DIR__ . '/../controllers/UploadController.php';
 
 function handleRoute($method, $uri, $params) {
     $uri = trim($uri, '/');
@@ -192,6 +193,18 @@ function handleRoute($method, $uri, $params) {
         'POST:admissions' => fn($p) => (new AdmissionController())->store($p),
         'PUT:admissions/{id}/status' => fn($p, $id) => (new AdmissionController())->updateStatus($id, $p),
         'POST:admissions/{id}/enroll' => fn($p, $id) => (new AdmissionController())->enroll($id),
+        
+        // Uploads
+        'POST:uploads/photo/{type}/{id}' => fn($p, $type, $id) => (new UploadController())->uploadProfilePhoto($type, $id),
+        'POST:uploads/document/{type}/{id}' => fn($p, $type, $id) => (new UploadController())->uploadDocument($type, $id, $p['document_type'] ?? 'general'),
+        'POST:uploads/multiple/{type}/{id}' => fn($p, $type, $id) => (new UploadController())->uploadMultiple($type, $id),
+        'GET:uploads/documents/{type}/{id}' => fn($p, $type, $id) => (new UploadController())->getDocuments($type, $id),
+        'DELETE:uploads/{id}' => fn($p, $id) => (new UploadController())->deleteDocument($id),
+        'GET:uploads/file/{path}' => fn($p, $path) => (new UploadController())->serveFile($path),
+        
+        // PDF Generation
+        'GET:pdf/invoice/{id}' => fn($p, $id) => (new InvoiceController())->generatePDF($id),
+        'GET:pdf/report-card/{studentId}/{termId}' => fn($p, $sid, $tid) => (new ReportController())->generateReportCard($sid, $tid),
     ];
     
     $routeKey = "{$method}:{$uri}";

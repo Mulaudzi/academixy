@@ -227,7 +227,41 @@ export function StudentFormWizard({
     setFormData((prev) => ({ ...prev, [field]: value }));
   };
 
+  const validateCurrentStep = (): boolean => {
+    switch (steps[currentStep].id) {
+      case "identity":
+        if (!formData.firstName || !formData.lastName || !formData.dateOfBirth) {
+          toast.error("Please fill in First Name, Last Name, and Date of Birth");
+          return false;
+        }
+        return true;
+      case "identification":
+        // ID is optional - can be skipped or use "None" option
+        if (formData.identificationType === "SA_ID" && !formData.saIdNumber) {
+          toast.error("Please enter SA ID Number or select a different ID type");
+          return false;
+        }
+        if (formData.identificationType === "Passport" && (!formData.passportNumber || !formData.passportCountry)) {
+          toast.error("Please enter Passport Number and Country");
+          return false;
+        }
+        return true;
+      case "academic":
+        if (!formData.gradeLevel) {
+          toast.error("Please select a Grade Level");
+          return false;
+        }
+        return true;
+      default:
+        return true; // Other steps are optional
+    }
+  };
+
   const handleNext = () => {
+    if (!validateCurrentStep()) {
+      return;
+    }
+    
     setCompletedSteps((prev) => new Set(prev).add(currentStep));
     if (isLastStep) {
       // Check for missing required fields and flag if needed
