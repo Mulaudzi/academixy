@@ -28,6 +28,7 @@ require_once __DIR__ . '/../controllers/CommunicationController.php';
 require_once __DIR__ . '/../controllers/ReportController.php';
 require_once __DIR__ . '/../controllers/AdmissionController.php';
 require_once __DIR__ . '/../controllers/UploadController.php';
+require_once __DIR__ . '/../controllers/TestController.php';
 
 function handleRoute($method, $uri, $params) {
     $uri = trim($uri, '/');
@@ -208,6 +209,12 @@ function handleRoute($method, $uri, $params) {
         // PDF Generation
         'GET:pdf/invoice/{id}' => fn($p, $id) => (new InvoiceController())->generatePDF($id),
         'GET:pdf/report-card/{studentId}/{termId}' => fn($p, $sid, $tid) => (new ReportController())->generateReportCard($sid, $tid),
+        
+        // Test & Validation (Developer Only)
+        'GET:test/validate-endpoints' => fn($p) => (new TestController())->validateEndpoints(),
+        'GET:test/validate-database' => fn($p) => (new TestController())->validateDatabase(),
+        'GET:test/button-audit' => fn($p) => (new TestController())->getButtonAudit(),
+        'GET:test/role-dashboards' => fn($p) => (new TestController())->getRoleDashboardReport(),
     ];
     
     $routeKey = "{$method}:{$uri}";
