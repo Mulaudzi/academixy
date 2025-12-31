@@ -362,12 +362,92 @@ class ApiService {
     return this.request('/discipline', { params });
   }
 
+  async getDisciplineRecord(id: number) {
+    return this.request(`/discipline/${id}`);
+  }
+
   async createDisciplineRecord(data: any) {
     return this.request('/discipline', { method: 'POST', body: data });
   }
 
+  async updateDisciplineRecord(id: number, data: any) {
+    return this.request(`/discipline/${id}`, { method: 'PUT', body: data });
+  }
+
   async resolveDisciplineRecord(id: number, notes: string) {
     return this.request(`/discipline/${id}/resolve`, { method: 'POST', body: { resolution_notes: notes } });
+  }
+
+  // Timetable additional methods
+  async getTimetableSlot(id: number) {
+    return this.request(`/timetable/${id}`);
+  }
+
+  async updateTimetableEntry(id: number, data: any) {
+    return this.request(`/timetable/${id}`, { method: 'PUT', body: data });
+  }
+
+  async deleteTimetableEntry(id: number) {
+    return this.request(`/timetable/${id}`, { method: 'DELETE' });
+  }
+
+  // Reports
+  async getReportTemplates(params?: { school_id?: number; category?: string }) {
+    return this.request('/reports/templates', { params });
+  }
+
+  async generateReport(templateId: number, params: any) {
+    return this.request(`/reports/generate/${templateId}`, { method: 'POST', body: params });
+  }
+
+  async getReportStats(schoolId: number) {
+    return this.request(`/reports/stats/${schoolId}`);
+  }
+
+  // Analytics
+  async getAnalyticsData(params: { school_id: number; type: string; time_range?: string }) {
+    return this.request('/analytics/data', { params });
+  }
+
+  async getAnalyticsPredictions(schoolId: number) {
+    return this.request(`/analytics/predictions/${schoolId}`);
+  }
+
+  // Settings
+  async getSchoolSettings(schoolId: number) {
+    return this.request(`/settings/school/${schoolId}`);
+  }
+
+  async updateSchoolSettings(schoolId: number, data: any) {
+    return this.request(`/settings/school/${schoolId}`, { method: 'PUT', body: data });
+  }
+
+  async getNotificationSettings() {
+    return this.request('/settings/notifications');
+  }
+
+  async updateNotificationSettings(data: any) {
+    return this.request('/settings/notifications', { method: 'PUT', body: data });
+  }
+
+  async getSecuritySettings(schoolId: number) {
+    return this.request(`/settings/security/${schoolId}`);
+  }
+
+  async updateSecuritySettings(schoolId: number, data: any) {
+    return this.request(`/settings/security/${schoolId}`, { method: 'PUT', body: data });
+  }
+
+  async getCustomFields(schoolId: number) {
+    return this.request(`/settings/custom-fields/${schoolId}`);
+  }
+
+  async createCustomField(data: any) {
+    return this.request('/settings/custom-fields', { method: 'POST', body: data });
+  }
+
+  async deleteCustomField(id: number) {
+    return this.request(`/settings/custom-fields/${id}`, { method: 'DELETE' });
   }
 
   // Events

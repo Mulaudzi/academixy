@@ -51,6 +51,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { DeleteConfirmationModal } from "@/components/modals/DeleteConfirmationModal";
+import { EditDisciplineModal } from "@/components/modals/EditDisciplineModal";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
 import { api } from "@/lib/api";
 
@@ -83,6 +84,7 @@ const Discipline = () => {
   const [typeFilter, setTypeFilter] = useState("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
+  const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<DisciplineRecord | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -143,6 +145,15 @@ const Discipline = () => {
   const totalDetentions = records.filter((r) => r.type === "detention").length;
   const totalMerits = records.filter((r) => r.type === "merit").length;
   const pendingCases = records.filter((r) => r.status === "pending").length;
+
+  const handleEditClick = (record: DisciplineRecord) => {
+    setSelectedRecord(record);
+    setIsEditOpen(true);
+  };
+
+  const handleSaveEdit = (updatedRecord: DisciplineRecord) => {
+    setRecords(records.map(r => r.id === updatedRecord.id ? updatedRecord : r));
+  };
 
   const handleDeleteClick = (record: DisciplineRecord) => {
     setSelectedRecord(record);
@@ -501,7 +512,9 @@ const Discipline = () => {
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             <DropdownMenuItem><FileText className="w-4 h-4 mr-2" /> View Details</DropdownMenuItem>
-                            <DropdownMenuItem><Edit className="w-4 h-4 mr-2" /> Edit</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => handleEditClick(record)}>
+                              <Edit className="w-4 h-4 mr-2" /> Edit
+                            </DropdownMenuItem>
                             <DropdownMenuItem 
                               className="text-destructive"
                               onClick={() => handleDeleteClick(record)}
@@ -519,6 +532,13 @@ const Discipline = () => {
           </CardContent>
         </Card>
       </div>
+
+      <EditDisciplineModal
+        open={isEditOpen}
+        onOpenChange={setIsEditOpen}
+        record={selectedRecord}
+        onSave={handleSaveEdit}
+      />
 
       <DeleteConfirmationModal
         open={isDeleteOpen}

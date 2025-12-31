@@ -28,6 +28,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
+import { EditTimetableModal } from "@/components/modals/EditTimetableModal";
 import { api } from "@/lib/api";
 
 interface TimetableSlot {
@@ -66,6 +67,8 @@ const Timetable = () => {
   const [loading, setLoading] = useState(true);
   const [selectedClass, setSelectedClass] = useState("Grade 10A");
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [selectedSlot, setSelectedSlot] = useState<TimetableSlot | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [newSlot, setNewSlot] = useState({
     day: "Monday",
@@ -118,6 +121,19 @@ const Timetable = () => {
     );
   };
 
+  const handleSlotClick = (slot: TimetableSlot) => {
+    setSelectedSlot(slot);
+    setIsEditOpen(true);
+  };
+
+  const handleSaveEdit = (updatedSlot: TimetableSlot) => {
+    setTimetable(timetable.map(s => s.id === updatedSlot.id ? updatedSlot : s));
+  };
+
+  const handleDeleteSlot = (slotId: string) => {
+    setTimetable(timetable.filter(s => s.id !== slotId));
+  };
+
   const handleAddSlot = async () => {
     if (!newSlot.subject || !newSlot.teacher) {
       toast.error("Please fill in required fields");
@@ -138,7 +154,6 @@ const Timetable = () => {
         fetchTimetable();
         toast.success("Timetable slot added");
       } else {
-        // Fallback: add locally
         const slot: TimetableSlot = {
           id: `${Date.now()}`,
           ...newSlot,
@@ -159,7 +174,6 @@ const Timetable = () => {
       });
     } catch (error) {
       console.error('Error creating timetable slot:', error);
-      // Fallback: add locally
       const slot: TimetableSlot = {
         id: `${Date.now()}`,
         ...newSlot,
@@ -343,7 +357,10 @@ const Timetable = () => {
                       return (
                         <td key={`${day}-${time}`} className="p-2">
                           {slot ? (
-                            <div className={`p-3 rounded-lg border ${slot.color} min-h-[80px]`}>
+                            <div 
+                              className={`p-3 rounded-lg border ${slot.color} min-h-[80px] cursor-pointer hover:opacity-80 transition-opacity`}
+                              onClick={() => handleSlotClick(slot)}
+                            >
                               <p className="font-medium text-sm">{slot.subject}</p>
                               {slot.teacher && (
                                 <p className="text-xs mt-1 opacity-80">{slot.teacher}</p>
@@ -391,7 +408,8 @@ const Timetable = () => {
                   .map((slot) => (
                     <div
                       key={slot.id}
-                      className={`flex-shrink-0 w-48 p-4 rounded-lg border ${slot.color}`}
+                      className={`flex-shrink-0 w-48 p-4 rounded-lg border ${slot.color} cursor-pointer hover:opacity-80`}
+                      onClick={() => handleSlotClick(slot)}
                     >
                       <div className="flex items-center gap-2 text-sm font-medium mb-2">
                         <Clock className="w-4 h-4" />
@@ -412,6 +430,14 @@ const Timetable = () => {
           </CardContent>
         </Card>
       </div>
+
+      <EditTimetableModal
+        open={isEditOpen}
+        onOpenChange={setIsEditOpen}
+        slot={selectedSlot}
+        onSave={handleSaveEdit}
+        onDelete={handleDeleteSlot}
+      />
     </DashboardLayout>
   );
 };
