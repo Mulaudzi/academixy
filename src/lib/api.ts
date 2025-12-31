@@ -480,6 +480,68 @@ class ApiService {
   async getRecentActivity(limit?: number) {
     return this.request('/dashboard/activity', { params: { limit } });
   }
+
+  // Generic delete method
+  async deleteResource(endpoint: string) {
+    return this.request(endpoint, { method: 'DELETE' });
+  }
+
+  // Delete methods for specific resources
+  async deleteTeacher(id: number) {
+    return this.request(`/teachers/${id}`, { method: 'DELETE' });
+  }
+
+  async deleteParent(id: number) {
+    return this.request(`/parents/${id}`, { method: 'DELETE' });
+  }
+
+  async deleteStaff(id: number) {
+    return this.request(`/staff/${id}`, { method: 'DELETE' });
+  }
+
+  async deleteClass(id: number) {
+    return this.request(`/classes/${id}`, { method: 'DELETE' });
+  }
+
+  async deleteSubject(id: number) {
+    return this.request(`/subjects/${id}`, { method: 'DELETE' });
+  }
+
+  async deleteExam(id: number) {
+    return this.request(`/exams/${id}`, { method: 'DELETE' });
+  }
+
+  async deleteBook(id: string) {
+    return this.request(`/library/books/${id}`, { method: 'DELETE' });
+  }
+
+  async deleteVehicle(id: string) {
+    return this.request(`/transport/vehicles/${id}`, { method: 'DELETE' });
+  }
+
+  async deleteRoute(id: string) {
+    return this.request(`/transport/routes/${id}`, { method: 'DELETE' });
+  }
+
+  async deleteAlumni(id: string) {
+    return this.request(`/alumni/${id}`, { method: 'DELETE' });
+  }
+
+  async deleteTask(id: number) {
+    return this.request(`/tasks/${id}`, { method: 'DELETE' });
+  }
+
+  async deleteHealthRecord(studentId: number) {
+    return this.request(`/health/${studentId}`, { method: 'DELETE' });
+  }
+
+  async deleteDisciplineRecord(id: number) {
+    return this.request(`/discipline/${id}`, { method: 'DELETE' });
+  }
+
+  async deleteEvent(id: number) {
+    return this.request(`/events/${id}`, { method: 'DELETE' });
+  }
 }
 
 export const api = new ApiService();

@@ -4,7 +4,6 @@ import { motion } from "framer-motion";
 import {
   Search,
   Plus,
-  Download,
   MoreVertical,
   Eye,
   Trash2,
@@ -53,6 +52,9 @@ import { TeacherFormWizard } from "@/components/forms";
 import { useTeachers } from "@/hooks/useApi";
 import { PageSkeleton } from "@/components/ui/loading-skeleton";
 import { ErrorDisplay } from "@/components/ui/error-boundary";
+import { ExportDropdown } from "@/components/export/ExportDropdown";
+import { DeleteConfirmationModal } from "@/components/modals";
+import api from "@/lib/api";
 
 interface Teacher {
   id: string;
@@ -77,6 +79,9 @@ const Teachers = () => {
   const [subjectFilter, setSubjectFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [teacherToDelete, setTeacherToDelete] = useState<Teacher | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -138,6 +143,42 @@ const Teachers = () => {
         description: result.error || "Failed to add teacher",
         variant: "destructive",
       });
+    }
+  };
+
+  const handleDeleteClick = (teacher: Teacher) => {
+    setTeacherToDelete(teacher);
+    setDeleteModalOpen(true);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!teacherToDelete) return;
+    setIsDeleting(true);
+    try {
+      const response = await api.deleteTeacher(Number(teacherToDelete.id));
+      if (response.success) {
+        toast({
+          title: "Teacher Deleted",
+          description: `${teacherToDelete.first_name} ${teacherToDelete.last_name} has been deleted successfully.`,
+        });
+        fetchTeachers();
+      } else {
+        toast({
+          title: "Error",
+          description: response.message || "Failed to delete teacher",
+          variant: "destructive",
+        });
+      }
+    } catch (error: any) {
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to delete teacher",
+        variant: "destructive",
+      });
+    } finally {
+      setIsDeleting(false);
+      setDeleteModalOpen(false);
+      setTeacherToDelete(null);
     }
   };
 
@@ -307,10 +348,20 @@ const Teachers = () => {
                   <SelectItem value="on_leave">On Leave</SelectItem>
                 </SelectContent>
               </Select>
-              <Button variant="outline">
-                <Download className="w-4 h-4 mr-2" />
-                Export
-              </Button>
+              <ExportDropdown 
+                module="teachers" 
+                data={filteredTeachers.map(t => ({
+                  employee_id: t.employee_id,
+                  name: `${t.first_name} ${t.last_name}`,
+                  email: t.email,
+                  phone: t.phone,
+                  qualification: t.qualification,
+                  subjects: t.subjects.join("; "),
+                  experience_years: t.experience_years,
+                  status: t.status,
+                }))}
+                filename="teachers_export"
+              />
             </div>
           </CardContent>
         </Card>
@@ -416,7 +467,10 @@ const Teachers = () => {
                               View Profile
                             </Link>
                           </DropdownMenuItem>
-                          <DropdownMenuItem className="text-destructive">
+                          <DropdownMenuItem 
+                            className="text-destructive"
+                            onClick={() => handleDeleteClick(teacher)}
+                          >
                             <Trash2 className="w-4 h-4 mr-2" />
                             Delete
                           </DropdownMenuItem>
@@ -429,6 +483,15 @@ const Teachers = () => {
             </Table>
           </CardContent>
         </Card>
+
+        <DeleteConfirmationModal
+          open={deleteModalOpen}
+          onOpenChange={setDeleteModalOpen}
+          title="Delete Teacher"
+          description={`Are you sure you want to delete ${teacherToDelete?.first_name} ${teacherToDelete?.last_name}? This action cannot be undone.`}
+          onConfirm={handleDeleteConfirm}
+          isLoading={isDeleting}
+        />
       </div>
     </DashboardLayout>
   );

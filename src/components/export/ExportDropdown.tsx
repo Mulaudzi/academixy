@@ -14,10 +14,64 @@ interface ExportDropdownProps {
   module: string;
   data?: any[];
   filename?: string;
+  filters?: Record<string, string>;
 }
 
-export function ExportDropdown({ module, data, filename }: ExportDropdownProps) {
-  const [isExporting, setIsExporting] = useState(false);
+export function ExportDropdown({ module, data, filename, filters }: ExportDropdownProps) {
+  const [isExporting, setIsExporting] = useState<"pdf" | "csv" | null>(null);
+
+  const buildQueryString = (format: string) => {
+    const params = new URLSearchParams();
+    if (filters) {
+      Object.entries(filters).forEach(([key, value]) => {
+        if (value) params.append(key, value);
+      });
+    }
+    return params.toString() ? `?${params.toString()}` : "";
+  };
+
+  const downloadFromApi = async (format: "pdf" | "csv") => {
+    setIsExporting(format);
+    try {
+      const queryString = buildQueryString(format);
+      const response = await fetch(`${api.getBaseUrl()}/export/${module}/${format}${queryString}`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${api.getToken()}`,
+        },
+      });
+
+      if (response.ok) {
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        const extension = format === "pdf" ? "pdf" : "csv";
+        link.download = `${filename || module}_${new Date().toISOString().split("T")[0]}.${extension}`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        toast.success(`${format.toUpperCase()} exported successfully`);
+      } else {
+        // Fallback to client-side generation
+        if (format === "csv") {
+          downloadCSV();
+        } else {
+          generateClientSidePDF();
+        }
+      }
+    } catch (error) {
+      // Fallback to client-side generation
+      if (format === "csv") {
+        downloadCSV();
+      } else {
+        generateClientSidePDF();
+      }
+    } finally {
+      setIsExporting(null);
+    }
+  };
 
   const downloadCSV = () => {
     if (!data || data.length === 0) {
@@ -32,7 +86,6 @@ export function ExportDropdown({ module, data, filename }: ExportDropdownProps) 
         ...data.map((row) =>
           headers.map((header) => {
             const value = row[header];
-            // Handle arrays, objects, and strings with commas
             if (Array.isArray(value)) {
               return `"${value.join("; ")}"`;
             }
@@ -63,49 +116,12 @@ export function ExportDropdown({ module, data, filename }: ExportDropdownProps) 
     }
   };
 
-  const downloadPDF = async () => {
-    setIsExporting(true);
-    try {
-      // Try API endpoint first
-      const response = await fetch(`${api.getBaseUrl()}/export/${module}/pdf`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${api.getToken()}`,
-        },
-        body: JSON.stringify({ data }),
-      });
-
-      if (response.ok) {
-        const blob = await response.blob();
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `${filename || module}_${new Date().toISOString().split("T")[0]}.pdf`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(url);
-        toast.success("PDF exported successfully");
-      } else {
-        // Fallback: Generate simple PDF client-side
-        generateClientSidePDF();
-      }
-    } catch (error) {
-      // Fallback: Generate simple PDF client-side
-      generateClientSidePDF();
-    } finally {
-      setIsExporting(false);
-    }
-  };
-
   const generateClientSidePDF = () => {
     if (!data || data.length === 0) {
       toast.error("No data to export");
       return;
     }
 
-    // Create a printable HTML document
     const headers = Object.keys(data[0]);
     const htmlContent = `
       <!DOCTYPE html>
@@ -166,7 +182,7 @@ export function ExportDropdown({ module, data, filename }: ExportDropdownProps) 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" disabled={isExporting}>
+        <Button variant="outline" disabled={!!isExporting}>
           {isExporting ? (
             <Loader2 className="w-4 h-4 mr-2 animate-spin" />
           ) : (
@@ -175,14 +191,14 @@ export function ExportDropdown({ module, data, filename }: ExportDropdownProps) 
           Export
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={downloadCSV}>
+      <DropdownMenuContent align="end" className="bg-popover">
+        <DropdownMenuItem onClick={() => downloadFromApi("csv")} disabled={isExporting === "csv"}>
           <FileSpreadsheet className="w-4 h-4 mr-2" />
-          Export as CSV
+          {isExporting === "csv" ? "Exporting..." : "Export as CSV"}
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={downloadPDF}>
+        <DropdownMenuItem onClick={() => downloadFromApi("pdf")} disabled={isExporting === "pdf"}>
           <FileText className="w-4 h-4 mr-2" />
-          Export as PDF
+          {isExporting === "pdf" ? "Exporting..." : "Export as PDF"}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
