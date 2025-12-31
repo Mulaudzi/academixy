@@ -5,3 +5,5 @@ export { MetricChart } from "./MetricChart";
 export { TaskList } from "./TaskList";
 export { ProfileInsights } from "./ProfileInsights";
 export { QuickActions } from "./QuickActions";
+export { MessagesWidget } from "./MessagesWidget";
+export { RealtimeActivity } from "./RealtimeActivity";

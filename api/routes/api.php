@@ -29,6 +29,7 @@ require_once __DIR__ . '/../controllers/ReportController.php';
 require_once __DIR__ . '/../controllers/AdmissionController.php';
 require_once __DIR__ . '/../controllers/UploadController.php';
 require_once __DIR__ . '/../controllers/TestController.php';
+require_once __DIR__ . '/../controllers/DashboardController.php';
 
 function handleRoute($method, $uri, $params) {
     $uri = trim($uri, '/');
@@ -215,6 +216,11 @@ function handleRoute($method, $uri, $params) {
         'GET:test/validate-database' => fn($p) => (new TestController())->validateDatabase(),
         'GET:test/button-audit' => fn($p) => (new TestController())->getButtonAudit(),
         'GET:test/role-dashboards' => fn($p) => (new TestController())->getRoleDashboardReport(),
+        
+        // Dashboard Metrics (Role-specific)
+        'GET:dashboard/{role}/metrics' => fn($p, $role) => (new DashboardController())->getMetrics($role),
+        'GET:messages/unread' => fn($p) => (new DashboardController())->getUnreadMessages(),
+        'GET:dashboard/activity' => fn($p) => (new DashboardController())->getRecentActivity(),
     ];
     
     $routeKey = "{$method}:{$uri}";

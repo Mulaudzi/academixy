@@ -467,6 +467,19 @@ class ApiService {
   async enrollAdmission(id: number) {
     return this.request(`/admissions/${id}/enroll`, { method: 'POST' });
   }
+
+  // Dashboard Metrics (Role-specific)
+  async getDashboardMetrics(role: string, schoolId?: number) {
+    return this.request(`/dashboard/${role}/metrics`, { params: { school_id: schoolId } });
+  }
+
+  async getUnreadMessages() {
+    return this.request('/messages/unread');
+  }
+
+  async getRecentActivity(limit?: number) {
+    return this.request('/dashboard/activity', { params: { limit } });
+  }
 }
 
 export const api = new ApiService();

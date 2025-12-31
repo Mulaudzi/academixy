@@ -1,0 +1,151 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { api } from '@/lib/api';
+
+interface UnreadMessages {
+  unread_count: number;
+  recent_messages: Array<{
+    id: number;
+    message: string;
+    created_at: string;
+    first_name: string;
+    last_name: string;
+  }>;
+}
+
+interface RealtimeData {
+  unreadMessages: UnreadMessages | null;
+  recentActivity: any[];
+  lastUpdated: Date | null;
+  isPolling: boolean;
+  error: string | null;
+}
+
+export function useRealtimeUpdates(intervalMs: number = 10000) {
+  const [data, setData] = useState<RealtimeData>({
+    unreadMessages: null,
+    recentActivity: [],
+    lastUpdated: null,
+    isPolling: false,
+    error: null,
+  });
+
+  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+
+  const fetchUpdates = useCallback(async () => {
+    try {
+      const [messagesRes, activityRes] = await Promise.allSettled([
+        api.getUnreadMessages(),
+        api.getRecentActivity(5),
+      ]);
+
+      setData(prev => {
+        const messagesData = messagesRes.status === 'fulfilled' && messagesRes.value.success 
+          ? messagesRes.value.data as UnreadMessages
+          : prev.unreadMessages;
+        const activityData = activityRes.status === 'fulfilled' && activityRes.value.success
+          ? activityRes.value.data as any[]
+          : prev.recentActivity;
+
+        return {
+          ...prev,
+          unreadMessages: messagesData,
+          recentActivity: activityData,
+          lastUpdated: new Date(),
+          error: null,
+        };
+      });
+    } catch (err) {
+      console.error('Realtime update error:', err);
+      setData(prev => ({
+        ...prev,
+        error: err instanceof Error ? err.message : 'Update failed',
+      }));
+    }
+  }, []);
+
+  const startPolling = useCallback(() => {
+    if (intervalRef.current) return;
+    
+    setData(prev => ({ ...prev, isPolling: true }));
+    fetchUpdates(); // Initial fetch
+    
+    intervalRef.current = setInterval(fetchUpdates, intervalMs);
+  }, [fetchUpdates, intervalMs]);
+
+  const stopPolling = useCallback(() => {
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+    setData(prev => ({ ...prev, isPolling: false }));
+  }, []);
+
+  useEffect(() => {
+    startPolling();
+    return () => stopPolling();
+  }, [startPolling, stopPolling]);
+
+  return {
+    ...data,
+    refetch: fetchUpdates,
+    startPolling,
+    stopPolling,
+  };
+}
+
+// Hook for message-specific polling
+export function useUnreadMessages(intervalMs: number = 10000) {
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [recentMessages, setRecentMessages] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const fetchMessages = useCallback(async () => {
+    try {
+      const response = await api.getUnreadMessages();
+      if (response.success && response.data) {
+        const data = response.data as UnreadMessages;
+        setUnreadCount(data.unread_count || 0);
+        setRecentMessages(data.recent_messages || []);
+      }
+    } catch (err) {
+      console.error('Failed to fetch unread messages:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchMessages();
+    const interval = setInterval(fetchMessages, intervalMs);
+    return () => clearInterval(interval);
+  }, [fetchMessages, intervalMs]);
+
+  return { unreadCount, recentMessages, loading, refetch: fetchMessages };
+}
+
+// Hook for activity feed polling
+export function useActivityFeed(limit: number = 10, intervalMs: number = 15000) {
+  const [activities, setActivities] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const fetchActivities = useCallback(async () => {
+    try {
+      const response = await api.getRecentActivity(limit);
+      if (response.success && response.data) {
+        setActivities(Array.isArray(response.data) ? response.data : []);
+      }
+    } catch (err) {
+      console.error('Failed to fetch activities:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [limit]);
+
+  useEffect(() => {
+    fetchActivities();
+    const interval = setInterval(fetchActivities, intervalMs);
+    return () => clearInterval(interval);
+  }, [fetchActivities, intervalMs]);
+
+  return { activities, loading, refetch: fetchActivities };
+}
