@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   Users,
@@ -49,107 +49,57 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { StaffFormWizard } from "@/components/forms";
+import { useStaff } from "@/hooks/useApi";
+import { PageSkeleton } from "@/components/ui/loading-skeleton";
+import { ErrorDisplay } from "@/components/ui/error-boundary";
 
 interface Staff {
   id: string;
-  firstName: string;
-  lastName: string;
+  first_name: string;
+  last_name: string;
   email: string;
   phone: string;
   role: string;
   department: string;
-  dateOfBirth: string;
-  hireDate: string;
+  date_of_birth: string;
+  hire_date: string;
   salary: number;
   status: "active" | "inactive" | "on-leave";
   address: string;
 }
 
-const mockStaff: Staff[] = [
-  {
-    id: "ST001",
-    firstName: "John",
-    lastName: "Smith",
-    email: "john.smith@academixy.com",
-    phone: "+27 82 111 2222",
-    role: "Administrator",
-    department: "Administration",
-    dateOfBirth: "1985-03-15",
-    hireDate: "2020-01-10",
-    salary: 45000,
-    status: "active",
-    address: "100 Admin Street, Cape Town",
-  },
-  {
-    id: "ST002",
-    firstName: "Emily",
-    lastName: "Brown",
-    email: "emily.brown@academixy.com",
-    phone: "+27 83 222 3333",
-    role: "Receptionist",
-    department: "Front Office",
-    dateOfBirth: "1990-07-22",
-    hireDate: "2021-03-15",
-    salary: 25000,
-    status: "active",
-    address: "200 Reception Lane, Cape Town",
-  },
-  {
-    id: "ST003",
-    firstName: "Michael",
-    lastName: "Davis",
-    email: "michael.davis@academixy.com",
-    phone: "+27 84 333 4444",
-    role: "IT Support",
-    department: "Technology",
-    dateOfBirth: "1988-11-08",
-    hireDate: "2019-08-20",
-    salary: 38000,
-    status: "active",
-    address: "300 Tech Avenue, Cape Town",
-  },
-  {
-    id: "ST004",
-    firstName: "Sarah",
-    lastName: "Wilson",
-    email: "sarah.wilson@academixy.com",
-    phone: "+27 85 444 5555",
-    role: "Accountant",
-    department: "Finance",
-    dateOfBirth: "1982-04-30",
-    hireDate: "2018-06-01",
-    salary: 52000,
-    status: "active",
-    address: "400 Finance Road, Cape Town",
-  },
-  {
-    id: "ST005",
-    firstName: "James",
-    lastName: "Taylor",
-    email: "james.taylor@academixy.com",
-    phone: "+27 86 555 6666",
-    role: "Security Guard",
-    department: "Security",
-    dateOfBirth: "1975-09-12",
-    hireDate: "2017-02-28",
-    salary: 18000,
-    status: "active",
-    address: "500 Security Street, Cape Town",
-  },
-];
-
 const departments = ["All", "Administration", "Front Office", "Technology", "Finance", "Security", "Maintenance"];
 
 const StaffPage = () => {
-  const [staff, setStaff] = useState<Staff[]>(mockStaff);
+  const { staff: apiStaff, loading, error, fetchStaff, createStaff } = useStaff();
   const [searchTerm, setSearchTerm] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
 
+  useEffect(() => {
+    fetchStaff();
+  }, [fetchStaff]);
+
+  // Transform API data to component format
+  const staff: Staff[] = apiStaff.map((s: any) => ({
+    id: String(s.id),
+    first_name: s.first_name || "",
+    last_name: s.last_name || "",
+    email: s.email || "",
+    phone: s.phone || "",
+    role: s.role || "",
+    department: s.department || "",
+    date_of_birth: s.date_of_birth || "",
+    hire_date: s.hire_date || new Date().toISOString().split("T")[0],
+    salary: s.salary || 0,
+    status: s.status || "active",
+    address: s.address || "",
+  }));
+
   const filteredStaff = staff.filter((member) => {
     const matchesSearch =
-      `${member.firstName} ${member.lastName}`.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      `${member.first_name} ${member.last_name}`.toLowerCase().includes(searchTerm.toLowerCase()) ||
       member.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
       member.role.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesDepartment = departmentFilter === "All" || member.department === departmentFilter;
@@ -159,34 +109,39 @@ const StaffPage = () => {
 
   const totalSalary = staff.reduce((acc, s) => acc + s.salary, 0);
 
-  const handleAddStaff = (data: Record<string, string | boolean | number>) => {
-    const member: Staff = {
-      id: `ST${String(staff.length + 1).padStart(3, "0")}`,
-      firstName: data.firstName as string || "",
-      lastName: data.lastName as string || "",
-      email: data.email as string || "",
-      phone: data.primaryPhone as string || "",
-      role: "",
-      department: data.department as string || "",
-      dateOfBirth: data.dateOfBirth as string || "",
-      hireDate: new Date().toISOString().split("T")[0],
+  const handleAddStaff = async (data: Record<string, string | boolean | number>) => {
+    const result = await createStaff({
+      first_name: data.firstName,
+      last_name: data.lastName,
+      email: data.email,
+      phone: data.primaryPhone,
+      department: data.department,
+      date_of_birth: data.dateOfBirth,
       salary: Number(data.baseSalary) || 0,
-      status: "active",
-      address: data.physicalAddress as string || "",
-    };
-    setStaff([...staff, member]);
-    setIsAddOpen(false);
-    toast.success("Staff member added successfully");
+      address: data.physicalAddress,
+    });
+
+    if (result.success) {
+      setIsAddOpen(false);
+      toast.success("Staff member added successfully");
+    } else {
+      toast.error(result.error || "Failed to add staff member");
+    }
   };
 
-  const handleDelete = (id: string) => {
-    setStaff(staff.filter((s) => s.id !== id));
-    toast.success("Staff member removed");
-  };
+  if (loading && staff.length === 0) {
+    return (
+      <DashboardLayout>
+        <PageSkeleton />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>
       <div className="space-y-6">
+        {error && <ErrorDisplay error={error} onRetry={fetchStaff} />}
+
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h1 className="font-display text-3xl font-bold text-foreground">Staff Management</h1>
@@ -332,11 +287,11 @@ const StaffPage = () => {
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-full bg-gradient-hero flex items-center justify-center">
                           <span className="text-sm font-medium text-primary-foreground">
-                            {member.firstName[0]}{member.lastName[0]}
+                            {member.first_name[0]}{member.last_name[0]}
                           </span>
                         </div>
                         <div>
-                          <p className="font-medium">{member.firstName} {member.lastName}</p>
+                          <p className="font-medium">{member.first_name} {member.last_name}</p>
                           <p className="text-sm text-muted-foreground">{member.id}</p>
                         </div>
                       </div>
@@ -355,7 +310,7 @@ const StaffPage = () => {
                     <TableCell>
                       <Badge variant="outline">{member.department}</Badge>
                     </TableCell>
-                    <TableCell>{new Date(member.hireDate).toLocaleDateString()}</TableCell>
+                    <TableCell>{new Date(member.hire_date).toLocaleDateString()}</TableCell>
                     <TableCell>R{member.salary.toLocaleString()}</TableCell>
                     <TableCell>
                       <Badge
@@ -386,10 +341,7 @@ const StaffPage = () => {
                           <DropdownMenuItem>
                             <Edit className="w-4 h-4 mr-2" /> Edit
                           </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() => handleDelete(member.id)}
-                            className="text-destructive"
-                          >
+                          <DropdownMenuItem className="text-destructive">
                             <Trash2 className="w-4 h-4 mr-2" /> Delete
                           </DropdownMenuItem>
                         </DropdownMenuContent>

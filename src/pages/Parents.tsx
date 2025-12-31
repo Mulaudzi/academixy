@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   Users,
@@ -47,152 +47,116 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { ParentFormWizard } from "@/components/forms";
+import { useParents, useStudents } from "@/hooks/useApi";
+import { PageSkeleton } from "@/components/ui/loading-skeleton";
+import { ErrorDisplay } from "@/components/ui/error-boundary";
 
 interface Parent {
   id: string;
-  firstName: string;
-  lastName: string;
+  first_name: string;
+  last_name: string;
   email: string;
   phone: string;
   occupation: string;
   address: string;
-  linkedStudents: { id: string; name: string; grade: string; relation: string }[];
-  emergencyContact: boolean;
+  linked_students: { id: string; name: string; grade: string; relation: string }[];
+  emergency_contact: boolean;
   status: "active" | "inactive";
 }
 
-const mockParents: Parent[] = [
-  {
-    id: "P001",
-    firstName: "Mary",
-    lastName: "Johnson",
-    email: "mary.johnson@email.com",
-    phone: "+27 82 123 4567",
-    occupation: "Doctor",
-    address: "123 Main Street, Cape Town",
-    linkedStudents: [
-      { id: "S001", name: "Sarah Johnson", grade: "Grade 10", relation: "Mother" },
-      { id: "S002", name: "James Johnson", grade: "Grade 8", relation: "Mother" },
-    ],
-    emergencyContact: true,
-    status: "active",
-  },
-  {
-    id: "P002",
-    firstName: "Robert",
-    lastName: "Johnson",
-    email: "robert.johnson@email.com",
-    phone: "+27 82 234 5678",
-    occupation: "Engineer",
-    address: "123 Main Street, Cape Town",
-    linkedStudents: [
-      { id: "S001", name: "Sarah Johnson", grade: "Grade 10", relation: "Father" },
-      { id: "S002", name: "James Johnson", grade: "Grade 8", relation: "Father" },
-    ],
-    emergencyContact: false,
-    status: "active",
-  },
-  {
-    id: "P003",
-    firstName: "Lisa",
-    lastName: "Van Der Merwe",
-    email: "lisa.vdm@email.com",
-    phone: "+27 83 345 6789",
-    occupation: "Lawyer",
-    address: "456 Oak Avenue, Johannesburg",
-    linkedStudents: [
-      { id: "S003", name: "Peter Van Der Merwe", grade: "Grade 11", relation: "Mother" },
-    ],
-    emergencyContact: true,
-    status: "active",
-  },
-  {
-    id: "P004",
-    firstName: "David",
-    lastName: "Nkosi",
-    email: "david.nkosi@email.com",
-    phone: "+27 84 456 7890",
-    occupation: "Business Owner",
-    address: "789 Pine Road, Durban",
-    linkedStudents: [
-      { id: "S004", name: "Thabo Nkosi", grade: "Grade 9", relation: "Father" },
-    ],
-    emergencyContact: true,
-    status: "active",
-  },
-];
-
-const mockStudents = [
-  { id: "S001", name: "Sarah Johnson", grade: "Grade 10" },
-  { id: "S002", name: "James Johnson", grade: "Grade 8" },
-  { id: "S003", name: "Peter Van Der Merwe", grade: "Grade 11" },
-  { id: "S004", name: "Thabo Nkosi", grade: "Grade 9" },
-  { id: "S005", name: "Emma Williams", grade: "Grade 10" },
-];
-
 const Parents = () => {
-  const [parents, setParents] = useState<Parent[]>(mockParents);
+  const { parents: apiParents, loading, error, fetchParents, createParent, linkParentToStudent } = useParents();
+  const { students: apiStudents, fetchStudents } = useStudents();
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isLinkOpen, setIsLinkOpen] = useState(false);
   const [selectedParent, setSelectedParent] = useState<Parent | null>(null);
 
+  useEffect(() => {
+    fetchParents();
+    fetchStudents();
+  }, [fetchParents, fetchStudents]);
+
+  // Transform API data to component format
+  const parents: Parent[] = apiParents.map((p: any) => ({
+    id: String(p.id),
+    first_name: p.first_name || "",
+    last_name: p.last_name || "",
+    email: p.email || "",
+    phone: p.phone || "",
+    occupation: p.occupation || "",
+    address: p.address || "",
+    linked_students: p.linked_students || [],
+    emergency_contact: p.emergency_contact || false,
+    status: p.status || "active",
+  }));
+
+  const students = apiStudents.map((s: any) => ({
+    id: String(s.id),
+    name: `${s.first_name || ""} ${s.last_name || ""}`.trim(),
+    grade: s.class_name || s.grade || "",
+  }));
+
   const filteredParents = parents.filter((parent) => {
     const matchesSearch =
-      `${parent.firstName} ${parent.lastName}`.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      `${parent.first_name} ${parent.last_name}`.toLowerCase().includes(searchTerm.toLowerCase()) ||
       parent.email.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesStatus = statusFilter === "all" || parent.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
 
-  const handleAddParent = (data: Record<string, string | boolean>) => {
-    const parent: Parent = {
-      id: `P${String(parents.length + 1).padStart(3, "0")}`,
-      firstName: data.firstName as string || "",
-      lastName: data.lastName as string || "",
-      email: data.email as string || "",
-      phone: data.primaryPhone as string || "",
-      occupation: data.occupation as string || "",
-      address: data.physicalAddress as string || "",
-      linkedStudents: [],
-      emergencyContact: false,
-      status: "active",
-    };
-    setParents([...parents, parent]);
-    setIsAddOpen(false);
-    toast.success("Parent added successfully");
+  const handleAddParent = async (data: Record<string, string | boolean>) => {
+    const result = await createParent({
+      first_name: data.firstName,
+      last_name: data.lastName,
+      email: data.email,
+      phone: data.primaryPhone,
+      occupation: data.occupation,
+      address: data.physicalAddress,
+    });
+
+    if (result.success) {
+      setIsAddOpen(false);
+      toast.success("Parent added successfully");
+    } else {
+      toast.error(result.error || "Failed to add parent");
+    }
   };
 
-  const handleLinkStudent = (studentId: string, relation: string) => {
+  const handleLinkStudent = async (studentId: string, relation: string) => {
     if (!selectedParent) return;
-    const student = mockStudents.find((s) => s.id === studentId);
+    const student = students.find((s) => s.id === studentId);
     if (!student) return;
 
-    setParents(parents.map((p) => {
-      if (p.id === selectedParent.id) {
-        return {
-          ...p,
-          linkedStudents: [...p.linkedStudents, { ...student, relation }],
-        };
-      }
-      return p;
-    }));
-    setIsLinkOpen(false);
-    toast.success(`Linked ${student.name} as ${relation}`);
+    const result = await linkParentToStudent(Number(selectedParent.id), {
+      student_id: Number(studentId),
+      relation,
+    });
+
+    if (result.success) {
+      setIsLinkOpen(false);
+      toast.success(`Linked ${student.name} as ${relation}`);
+    } else {
+      toast.error(result.error || "Failed to link student");
+    }
   };
 
-  const handleDelete = (id: string) => {
-    setParents(parents.filter((p) => p.id !== id));
-    toast.success("Parent removed successfully");
-  };
+  if (loading && parents.length === 0) {
+    return (
+      <DashboardLayout>
+        <PageSkeleton />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>
       <div className="space-y-6">
+        {error && <ErrorDisplay error={error} onRetry={fetchParents} />}
+
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h1 className="font-display text-3xl font-bold text-foreground">Parents & Guardians</h1>
@@ -242,7 +206,7 @@ const Parents = () => {
                 </div>
                 <div>
                   <p className="text-2xl font-bold">
-                    {parents.reduce((acc, p) => acc + p.linkedStudents.length, 0)}
+                    {parents.reduce((acc, p) => acc + p.linked_students.length, 0)}
                   </p>
                   <p className="text-sm text-muted-foreground">Total Links</p>
                 </div>
@@ -257,7 +221,7 @@ const Parents = () => {
                 </div>
                 <div>
                   <p className="text-2xl font-bold">
-                    {parents.filter((p) => p.emergencyContact).length}
+                    {parents.filter((p) => p.emergency_contact).length}
                   </p>
                   <p className="text-sm text-muted-foreground">Emergency Contacts</p>
                 </div>
@@ -330,11 +294,11 @@ const Parents = () => {
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-full bg-gradient-hero flex items-center justify-center">
                           <span className="text-sm font-medium text-primary-foreground">
-                            {parent.firstName[0]}{parent.lastName[0]}
+                            {parent.first_name[0]}{parent.last_name[0]}
                           </span>
                         </div>
                         <div>
-                          <p className="font-medium">{parent.firstName} {parent.lastName}</p>
+                          <p className="font-medium">{parent.first_name} {parent.last_name}</p>
                           <p className="text-sm text-muted-foreground">{parent.id}</p>
                         </div>
                       </div>
@@ -352,7 +316,7 @@ const Parents = () => {
                     <TableCell>{parent.occupation}</TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
-                        {parent.linkedStudents.map((student) => (
+                        {parent.linked_students.map((student) => (
                           <Badge key={student.id} variant="outline" className="text-xs">
                             {student.name} ({student.relation})
                           </Badge>
@@ -391,10 +355,7 @@ const Parents = () => {
                           <DropdownMenuItem>
                             <Edit className="w-4 h-4 mr-2" /> Edit
                           </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() => handleDelete(parent.id)}
-                            className="text-destructive"
-                          >
+                          <DropdownMenuItem className="text-destructive">
                             <Trash2 className="w-4 h-4 mr-2" /> Delete
                           </DropdownMenuItem>
                         </DropdownMenuContent>
@@ -411,11 +372,11 @@ const Parents = () => {
         <Dialog open={isLinkOpen} onOpenChange={setIsLinkOpen}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Link Student to {selectedParent?.firstName} {selectedParent?.lastName}</DialogTitle>
+              <DialogTitle>Link Student to {selectedParent?.first_name} {selectedParent?.last_name}</DialogTitle>
             </DialogHeader>
             <div className="space-y-4 mt-4">
-              {mockStudents
-                .filter((s) => !selectedParent?.linkedStudents.find((ls) => ls.id === s.id))
+              {students
+                .filter((s) => !selectedParent?.linked_students.find((ls) => ls.id === s.id))
                 .map((student) => (
                   <div key={student.id} className="flex items-center justify-between p-3 border rounded-lg">
                     <div>

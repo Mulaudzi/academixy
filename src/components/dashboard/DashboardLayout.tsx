@@ -10,6 +10,7 @@ import {
   Search,
   User,
   LogOut,
+  MessageSquare,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { RoleSwitcher, roleConfigs } from "./RoleSwitcher";
 import { useAuth } from "@/contexts/AuthContext";
 import { getMenuItemsForRole } from "@/config/roleMenuConfig";
+import ChatPanelWithPolling from "@/components/chat/ChatPanelWithPolling";
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -26,6 +28,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
+  const [chatOpen, setChatOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   
@@ -351,6 +354,16 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                 isDeveloper={isDeveloper}
               />
 
+              {/* Chat */}
+              <Button 
+                variant="ghost" 
+                size="icon" 
+                className="relative"
+                onClick={() => setChatOpen(!chatOpen)}
+              >
+                <MessageSquare className="w-5 h-5" />
+              </Button>
+
               {/* Notifications */}
               <Button variant="ghost" size="icon" className="relative">
                 <Bell className="w-5 h-5" />
@@ -381,6 +394,9 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
         {/* Page Content */}
         <main className="p-4 lg:p-8">{children}</main>
+
+        {/* Chat Panel */}
+        <ChatPanelWithPolling isOpen={chatOpen} onClose={() => setChatOpen(false)} />
       </div>
     </div>
   );

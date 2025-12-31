@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
@@ -7,7 +7,6 @@ import {
   Download,
   MoreVertical,
   Eye,
-  Edit,
   Trash2,
   Mail,
   Phone,
@@ -51,107 +50,65 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { TeacherFormWizard } from "@/components/forms";
+import { useTeachers } from "@/hooks/useApi";
+import { PageSkeleton } from "@/components/ui/loading-skeleton";
+import { ErrorDisplay } from "@/components/ui/error-boundary";
 
 interface Teacher {
   id: string;
-  employeeId: string;
-  firstName: string;
-  lastName: string;
+  employee_id: string;
+  first_name: string;
+  last_name: string;
   email: string;
   phone: string;
   qualification: string;
   specialization: string;
   subjects: string[];
   classes: string[];
-  experienceYears: number;
+  experience_years: number;
   salary: number;
   status: "active" | "inactive" | "on_leave";
-  hireDate: string;
+  hire_date: string;
 }
 
-const initialTeachers: Teacher[] = [
-  {
-    id: "1",
-    employeeId: "TCH2024001",
-    firstName: "Dr. Sarah",
-    lastName: "van der Berg",
-    email: "sarah.vdb@academixy.com",
-    phone: "+27 82 111 2222",
-    qualification: "PhD Mathematics",
-    specialization: "Advanced Calculus",
-    subjects: ["Mathematics", "Statistics"],
-    classes: ["Grade 11A", "Grade 12A"],
-    experienceYears: 12,
-    salary: 45000,
-    status: "active",
-    hireDate: "2018-01-15",
-  },
-  {
-    id: "2",
-    employeeId: "TCH2024002",
-    firstName: "Mr. Thabo",
-    lastName: "Molefe",
-    email: "thabo.m@academixy.com",
-    phone: "+27 83 222 3333",
-    qualification: "MEd Science Education",
-    specialization: "Physics & Chemistry",
-    subjects: ["Physical Sciences", "Natural Sciences"],
-    classes: ["Grade 10A", "Grade 10B", "Grade 11B"],
-    experienceYears: 8,
-    salary: 38000,
-    status: "active",
-    hireDate: "2020-06-01",
-  },
-  {
-    id: "3",
-    employeeId: "TCH2024003",
-    firstName: "Ms. Priya",
-    lastName: "Naidoo",
-    email: "priya.n@academixy.com",
-    phone: "+27 84 333 4444",
-    qualification: "BA Hons English",
-    specialization: "Literature & Creative Writing",
-    subjects: ["English Home Language", "English FAL"],
-    classes: ["Grade 9A", "Grade 9B", "Grade 10A"],
-    experienceYears: 6,
-    salary: 32000,
-    status: "active",
-    hireDate: "2021-01-10",
-  },
-  {
-    id: "4",
-    employeeId: "TCH2024004",
-    firstName: "Mr. John",
-    lastName: "Smith",
-    email: "john.s@academixy.com",
-    phone: "+27 85 444 5555",
-    qualification: "BSc Computer Science",
-    specialization: "Information Technology",
-    subjects: ["CAT", "IT"],
-    classes: ["Grade 10A", "Grade 11A", "Grade 12A"],
-    experienceYears: 4,
-    salary: 35000,
-    status: "on_leave",
-    hireDate: "2022-03-01",
-  },
-];
-
 const Teachers = () => {
-  const [teachers, setTeachers] = useState<Teacher[]>(initialTeachers);
+  const { teachers: apiTeachers, loading, error, fetchTeachers, createTeacher } = useTeachers();
   const [searchQuery, setSearchQuery] = useState("");
   const [subjectFilter, setSubjectFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const { toast } = useToast();
 
+  useEffect(() => {
+    fetchTeachers();
+  }, [fetchTeachers]);
+
+  // Transform API data to component format
+  const teachers: Teacher[] = apiTeachers.map((t: any) => ({
+    id: String(t.id),
+    employee_id: t.employee_id || `TCH${String(t.id).padStart(3, "0")}`,
+    first_name: t.first_name || "",
+    last_name: t.last_name || "",
+    email: t.email || "",
+    phone: t.phone || "",
+    qualification: t.qualification || "",
+    specialization: t.specialization || "",
+    subjects: t.subjects ? (Array.isArray(t.subjects) ? t.subjects : JSON.parse(t.subjects || "[]")) : [],
+    classes: t.classes ? (Array.isArray(t.classes) ? t.classes : JSON.parse(t.classes || "[]")) : [],
+    experience_years: t.experience_years || 0,
+    salary: t.salary || 0,
+    status: t.status || "active",
+    hire_date: t.hire_date || new Date().toISOString().split("T")[0],
+  }));
+
   const allSubjects = [...new Set(teachers.flatMap((t) => t.subjects))];
 
   const filteredTeachers = teachers.filter((teacher) => {
     const matchesSearch =
-      teacher.firstName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      teacher.lastName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      teacher.first_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      teacher.last_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       teacher.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      teacher.employeeId.toLowerCase().includes(searchQuery.toLowerCase());
+      teacher.employee_id.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesSubject =
       subjectFilter === "all" || teacher.subjects.includes(subjectFilter);
     const matchesStatus =
@@ -159,38 +116,29 @@ const Teachers = () => {
     return matchesSearch && matchesSubject && matchesStatus;
   });
 
-  const handleAddTeacher = (data: Record<string, string | boolean | number>) => {
-    const teacher: Teacher = {
-      id: String(teachers.length + 1),
-      employeeId: `TCH${new Date().getFullYear()}${String(teachers.length + 1).padStart(3, "0")}`,
-      firstName: data.firstName as string || "",
-      lastName: data.lastName as string || "",
-      email: data.email as string || "",
-      phone: data.primaryPhone as string || "",
-      qualification: data.qualificationLevel as string || "",
-      specialization: "",
-      subjects: [],
-      classes: [],
-      experienceYears: 0,
+  const handleAddTeacher = async (data: Record<string, string | boolean | number>) => {
+    const result = await createTeacher({
+      first_name: data.firstName,
+      last_name: data.lastName,
+      email: data.email,
+      phone: data.primaryPhone,
+      qualification: data.qualificationLevel,
       salary: Number(data.baseSalary) || 0,
-      status: "active",
-      hireDate: new Date().toISOString().split("T")[0],
-    };
-    setTeachers([...teachers, teacher]);
-    setIsAddDialogOpen(false);
-    toast({
-      title: "Teacher Added",
-      description: `${teacher.firstName} ${teacher.lastName} has been added successfully.`,
     });
-  };
 
-  const handleDeleteTeacher = (id: string) => {
-    setTeachers(teachers.filter((t) => t.id !== id));
-    toast({
-      title: "Teacher Removed",
-      description: "The teacher record has been deleted.",
-      variant: "destructive",
-    });
+    if (result.success) {
+      setIsAddDialogOpen(false);
+      toast({
+        title: "Teacher Added",
+        description: `${data.firstName} ${data.lastName} has been added successfully.`,
+      });
+    } else {
+      toast({
+        title: "Error",
+        description: result.error || "Failed to add teacher",
+        variant: "destructive",
+      });
+    }
   };
 
   const getStatusBadge = (status: Teacher["status"]) => {
@@ -214,9 +162,19 @@ const Teachers = () => {
     }
   };
 
+  if (loading && teachers.length === 0) {
+    return (
+      <DashboardLayout>
+        <PageSkeleton />
+      </DashboardLayout>
+    );
+  }
+
   return (
     <DashboardLayout>
       <div className="space-y-6">
+        {error && <ErrorDisplay error={error} onRetry={fetchTeachers} />}
+
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
@@ -388,17 +346,17 @@ const Teachers = () => {
                     className="group"
                   >
                     <TableCell className="font-mono text-sm">
-                      {teacher.employeeId}
+                      {teacher.employee_id}
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-full bg-gradient-hero flex items-center justify-center text-primary-foreground text-sm font-medium">
-                          {teacher.firstName[0]}
-                          {teacher.lastName[0]}
+                          {teacher.first_name[0]}
+                          {teacher.last_name[0]}
                         </div>
                         <div>
                           <p className="font-medium text-foreground">
-                            {teacher.firstName} {teacher.lastName}
+                            {teacher.first_name} {teacher.last_name}
                           </p>
                           <p className="text-xs text-muted-foreground hidden sm:block">
                             {teacher.qualification}
@@ -437,7 +395,7 @@ const Teachers = () => {
                       </div>
                     </TableCell>
                     <TableCell className="hidden sm:table-cell">
-                      {teacher.experienceYears} years
+                      {teacher.experience_years} years
                     </TableCell>
                     <TableCell>{getStatusBadge(teacher.status)}</TableCell>
                     <TableCell className="text-right">
@@ -458,10 +416,7 @@ const Teachers = () => {
                               View Profile
                             </Link>
                           </DropdownMenuItem>
-                          <DropdownMenuItem
-                            className="text-destructive"
-                            onClick={() => handleDeleteTeacher(teacher.id)}
-                          >
+                          <DropdownMenuItem className="text-destructive">
                             <Trash2 className="w-4 h-4 mr-2" />
                             Delete
                           </DropdownMenuItem>
