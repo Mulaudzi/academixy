@@ -1,4 +1,4 @@
-import { ReactNode, useState, useEffect } from "react";
+import { ReactNode, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { RoleSwitcher, roleConfigs } from "./RoleSwitcher";
-import { useAuth, UserRole } from "@/contexts/AuthContext";
+import { useAuth } from "@/contexts/AuthContext";
 import { getMenuItemsForRole } from "@/config/roleMenuConfig";
 
 interface DashboardLayoutProps {
@@ -49,45 +49,11 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     navigate("/login");
   };
 
+  const handleRoleChange = (role: typeof currentViewRole) => {
+    switchRole(role);
+  };
+
   const CurrentRoleIcon = roleConfigs[currentViewRole]?.icon || User;
-
-export function DashboardLayout({ children }: DashboardLayoutProps) {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
-  const [currentRole, setCurrentRole] = useState<UserRole>("admin");
-  const [isDeveloper, setIsDeveloper] = useState(false);
-  const location = useLocation();
-  const navigate = useNavigate();
-
-  useEffect(() => {
-    const devMode = localStorage.getItem("isDeveloper") === "true";
-    setIsDeveloper(devMode);
-    if (devMode) {
-      setCurrentRole("developer");
-    }
-  }, []);
-
-  const handleRoleChange = (role: UserRole) => {
-    setCurrentRole(role);
-  };
-
-  const toggleMenu = (label: string) => {
-    setExpandedMenus((prev) =>
-      prev.includes(label) ? prev.filter((l) => l !== label) : [...prev, label]
-    );
-  };
-
-  const isActive = (href: string) => location.pathname === href;
-  const isParentActive = (children: { href: string }[]) =>
-    children?.some((child) => location.pathname === child.href);
-
-  const handleLogout = () => {
-    localStorage.removeItem("isDeveloper");
-    navigate("/login");
-  };
-
-  const CurrentRoleIcon = roleConfigs[currentRole].icon;
 
   return (
     <div className="min-h-screen bg-background">
@@ -380,7 +346,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
             <div className="flex items-center gap-3">
               {/* Developer Role Switcher */}
               <RoleSwitcher
-                currentRole={currentRole}
+                currentRole={currentViewRole}
                 onRoleChange={handleRoleChange}
                 isDeveloper={isDeveloper}
               />
@@ -395,9 +361,9 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
               <div className="flex items-center gap-3 pl-3 border-l border-border">
                 <div className="hidden sm:block text-right">
                   <p className="text-sm font-medium text-foreground">
-                    {isDeveloper ? "Developer" : roleConfigs[currentRole].label} User
+                    {user?.first_name || roleConfigs[currentViewRole]?.label || "User"}
                   </p>
-                  <p className="text-xs text-muted-foreground">{roleConfigs[currentRole].description}</p>
+                  <p className="text-xs text-muted-foreground">{roleConfigs[currentViewRole]?.description}</p>
                 </div>
                 <div className={cn(
                   "w-10 h-10 rounded-full flex items-center justify-center",

@@ -5,6 +5,7 @@ import { GraduationCap, Mail, Lock, Eye, EyeOff, ArrowRight } from "lucide-react
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/contexts/AuthContext";
 
 const Login = () => {
   const [email, setEmail] = useState("");
@@ -13,40 +14,34 @@ const Login = () => {
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { login } = useAuth();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
 
-    // Simulate login - replace with actual auth
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-
-    // Demo credentials for different roles
-    if (email === "admin@academixy.com" && password === "admin123") {
-      toast({ title: "Welcome back!", description: "Redirecting to admin dashboard..." });
-      navigate("/dashboard");
-    } else if (email === "teacher@academixy.com" && password === "teacher123") {
-      toast({ title: "Welcome back!", description: "Redirecting to teacher dashboard..." });
-      navigate("/dashboard");
-    } else if (email === "parent@academixy.com" && password === "parent123") {
-      toast({ title: "Welcome back!", description: "Redirecting to parent portal..." });
-      navigate("/dashboard");
-    } else if (email === "student@academixy.com" && password === "student123") {
-      toast({ title: "Welcome back!", description: "Redirecting to student portal..." });
-      navigate("/dashboard");
-    } else if (email === "developer@academixy.com" && password === "dev123") {
-      localStorage.setItem("isDeveloper", "true");
-      toast({ title: "Developer Mode Activated!", description: "Full system access enabled..." });
-      navigate("/dashboard");
-    } else {
+    try {
+      const success = await login(email, password);
+      
+      if (success) {
+        toast({ title: "Welcome back!", description: "Redirecting to dashboard..." });
+        navigate("/dashboard");
+      } else {
+        toast({
+          title: "Invalid credentials",
+          description: "Please check your email and password",
+          variant: "destructive",
+        });
+      }
+    } catch (error) {
       toast({
-        title: "Invalid credentials",
-        description: "Please check your email and password",
+        title: "Login failed",
+        description: "An error occurred. Please try again.",
         variant: "destructive",
       });
+    } finally {
+      setIsLoading(false);
     }
-
-    setIsLoading(false);
   };
 
   return (
@@ -144,6 +139,7 @@ const Login = () => {
               <p>Teacher: teacher@academixy.com / teacher123</p>
               <p>Student: student@academixy.com / student123</p>
               <p>Parent: parent@academixy.com / parent123</p>
+              <p>Staff: staff@academixy.com / staff123</p>
             </div>
           </div>
 
