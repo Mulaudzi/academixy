@@ -5,6 +5,7 @@ import { MetricChart } from "../widgets/MetricChart";
 import { TaskList } from "../widgets/TaskList";
 import { AlertWidget } from "../widgets/AlertWidget";
 import { ProfileInsights } from "../widgets/ProfileInsights";
+import { MessagesWidget, RealtimeActivity } from "../widgets";
 import { DashboardSkeleton } from "./DeveloperWidgets";
 
 export const ParentWidgets = () => {
@@ -99,6 +100,12 @@ export const ParentWidgets = () => {
         type="bar"
         onViewMore={() => navigate("/dashboard/grades")}
       />
+
+      <MessagesWidget onViewAll={() => navigate("/dashboard/notification-logs")} />
+
+      <div className="lg:col-span-2">
+        <RealtimeActivity limit={8} onViewAll={() => navigate("/dashboard/events")} />
+      </div>
     </div>
   );
 };
