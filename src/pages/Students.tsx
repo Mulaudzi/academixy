@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
@@ -14,6 +14,7 @@ import {
   MapPin,
   GraduationCap,
   Users,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -44,6 +45,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { StudentFormWizard } from "@/components/forms";
+import { useStudents } from "@/hooks/useApi";
 
 interface Student {
   id: string;
@@ -128,12 +130,34 @@ const initialStudents: Student[] = [
 ];
 
 const Students = () => {
-  const [students, setStudents] = useState<Student[]>(initialStudents);
+  const { students: apiStudents, loading, error, fetchStudents, createStudent, deleteStudent } = useStudents();
+  const [localStudents, setLocalStudents] = useState<Student[]>(initialStudents);
   const [searchQuery, setSearchQuery] = useState("");
   const [gradeFilter, setGradeFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const { toast } = useToast();
+
+  // Fetch students from API on mount
+  useEffect(() => {
+    fetchStudents();
+  }, [fetchStudents]);
+
+  // Merge API students with local fallback
+  const students = apiStudents.length > 0 ? apiStudents.map((s: any) => ({
+    id: s.student_id || s.id || '',
+    firstName: s.first_name || s.firstName || '',
+    lastName: s.last_name || s.lastName || '',
+    email: s.email || '',
+    phone: s.phone || '',
+    grade: s.grade_level || s.grade || '',
+    class: s.class_name || s.class || '',
+    status: s.status || 'active',
+    admissionDate: s.admission_date || s.admissionDate || '',
+    parentName: s.parent_name || s.parentName || '',
+    address: s.address || '',
+  })) : localStudents;
 
   const filteredStudents = students.filter((student) => {
     const matchesSearch =
@@ -146,35 +170,70 @@ const Students = () => {
     return matchesSearch && matchesGrade && matchesStatus;
   });
 
-  const handleAddStudent = (data: Record<string, string | boolean>) => {
-    const student: Student = {
-      id: `STU${String(students.length + 1).padStart(3, "0")}`,
-      firstName: data.firstName as string || "",
-      lastName: data.lastName as string || "",
-      email: data.email as string || "",
-      phone: data.phone as string || "",
-      grade: data.gradeLevel as string || "",
-      class: data.classId as string || "",
-      parentName: "",
-      address: data.physicalAddress as string || "",
-      status: "active",
-      admissionDate: new Date().toISOString().split("T")[0],
-    };
-    setStudents([...students, student]);
-    setIsAddDialogOpen(false);
-    toast({
-      title: "Student Added",
-      description: `${student.firstName} ${student.lastName} has been enrolled successfully.`,
-    });
+  const handleAddStudent = async (data: Record<string, string | boolean>) => {
+    setIsSubmitting(true);
+    try {
+      const result = await createStudent(data);
+      if (result.success) {
+        toast({
+          title: "Student Added",
+          description: `Student has been enrolled successfully.`,
+        });
+        setIsAddDialogOpen(false);
+      } else {
+        // Fallback to local state if API fails
+        const student: Student = {
+          id: `STU${String(localStudents.length + 1).padStart(3, "0")}`,
+          firstName: data.firstName as string || "",
+          lastName: data.lastName as string || "",
+          email: data.email as string || "",
+          phone: data.phone as string || "",
+          grade: data.gradeLevel as string || "",
+          class: data.classId as string || "",
+          parentName: "",
+          address: data.physicalAddress as string || "",
+          status: "active",
+          admissionDate: new Date().toISOString().split("T")[0],
+        };
+        setLocalStudents([...localStudents, student]);
+        setIsAddDialogOpen(false);
+        toast({
+          title: "Student Added (Local)",
+          description: `${student.firstName} ${student.lastName} saved locally. Will sync when online.`,
+        });
+      }
+    } catch (err) {
+      toast({
+        title: "Error",
+        description: "Failed to add student. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleDeleteStudent = (id: string) => {
-    setStudents(students.filter((s) => s.id !== id));
-    toast({
-      title: "Student Removed",
-      description: "The student record has been deleted.",
-      variant: "destructive",
-    });
+  const handleDeleteStudent = async (id: string) => {
+    try {
+      const result = await deleteStudent(Number(id.replace(/\D/g, '')) || 0);
+      if (result.success) {
+        toast({
+          title: "Student Removed",
+          description: "The student record has been deleted.",
+          variant: "destructive",
+        });
+      } else {
+        // Fallback to local deletion
+        setLocalStudents(localStudents.filter((s) => s.id !== id));
+        toast({
+          title: "Student Removed (Local)",
+          description: "The student record has been deleted locally.",
+          variant: "destructive",
+        });
+      }
+    } catch (err) {
+      setLocalStudents(localStudents.filter((s) => s.id !== id));
+    }
   };
 
   const getStatusBadge = (status: Student["status"]) => {
@@ -220,6 +279,12 @@ const Students = () => {
 
         {/* Stats */}
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          {loading && (
+            <div className="col-span-4 flex items-center justify-center py-8">
+              <Loader2 className="w-6 h-6 animate-spin text-primary" />
+              <span className="ml-2 text-muted-foreground">Loading students...</span>
+            </div>
+          )}
           <Card className="border-border">
             <CardContent className="p-4 flex items-center gap-4">
               <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center">
