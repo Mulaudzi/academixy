@@ -49,6 +49,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
+import { EditExamModal } from "@/components/modals/EditExamModal";
 
 interface Exam {
   id: string;
@@ -150,6 +151,8 @@ const Exams = () => {
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [selectedExam, setSelectedExam] = useState<Exam | null>(null);
   const [newExam, setNewExam] = useState({
     name: "",
     subject: "",
@@ -162,6 +165,15 @@ const Exams = () => {
     passMarks: 40,
     type: "mid-term" as const,
   });
+
+  const handleEdit = (exam: Exam) => {
+    setSelectedExam(exam);
+    setIsEditOpen(true);
+  };
+
+  const handleSaveEdit = (updatedExam: Exam) => {
+    setExams(exams.map((e) => e.id === updatedExam.id ? { ...e, ...updatedExam } : e));
+  };
 
   const filteredExams = exams.filter((exam) => {
     const matchesSearch =
@@ -526,7 +538,7 @@ const Exams = () => {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleEdit(exam)}>
                             <Edit className="w-4 h-4 mr-2" /> Edit
                           </DropdownMenuItem>
                           <DropdownMenuItem
@@ -545,6 +557,13 @@ const Exams = () => {
           </CardContent>
         </Card>
       </div>
+
+      <EditExamModal
+        open={isEditOpen}
+        onOpenChange={setIsEditOpen}
+        exam={selectedExam}
+        onSave={handleSaveEdit}
+      />
     </DashboardLayout>
   );
 };
