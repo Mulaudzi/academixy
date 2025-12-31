@@ -319,12 +319,24 @@ class ApiService {
   }
 
   // Library
-  async getBooks(params?: { search?: string; category?: string }) {
+  async getBooks(params?: { search?: string; category?: string; school_id?: number }) {
     return this.request('/library/books', { params });
+  }
+
+  async getBookIssues(params?: { status?: string; school_id?: number }) {
+    return this.request('/library/issues', { params });
+  }
+
+  async getLibraryStats(schoolId: number) {
+    return this.request(`/library/stats/${schoolId}`);
   }
 
   async addBook(data: any) {
     return this.request('/library/books', { method: 'POST', body: data });
+  }
+
+  async updateBook(id: string, data: any) {
+    return this.request(`/library/books/${id}`, { method: 'PUT', body: data });
   }
 
   async issueBook(data: any) {
@@ -336,16 +348,57 @@ class ApiService {
   }
 
   // Transport
-  async getRoutes(schoolId: number) {
-    return this.request(`/transport/routes/${schoolId}`);
+  async getRoutes(params?: { school_id?: number }) {
+    return this.request('/transport/routes', { params });
   }
 
-  async getVehicles(schoolId: number) {
-    return this.request(`/transport/vehicles/${schoolId}`);
+  async getVehicles(params?: { school_id?: number }) {
+    return this.request('/transport/vehicles', { params });
+  }
+
+  async getTransportStats(schoolId: number) {
+    return this.request(`/transport/stats/${schoolId}`);
+  }
+
+  async addVehicle(data: any) {
+    return this.request('/transport/vehicles', { method: 'POST', body: data });
+  }
+
+  async updateVehicle(id: string, data: any) {
+    return this.request(`/transport/vehicles/${id}`, { method: 'PUT', body: data });
+  }
+
+  async addRoute(data: any) {
+    return this.request('/transport/routes', { method: 'POST', body: data });
+  }
+
+  async updateRoute(id: string, data: any) {
+    return this.request(`/transport/routes/${id}`, { method: 'PUT', body: data });
   }
 
   async assignStudentToTransport(data: any) {
     return this.request('/transport/assign', { method: 'POST', body: data });
+  }
+
+  // Payroll
+  async getPayrollRecords(params?: { period?: string; employee_type?: string; school_id?: number }) {
+    return this.request('/payroll/records', { params });
+  }
+
+  async getPayrollPeriods(params?: { school_id?: number }) {
+    return this.request('/payroll/periods', { params });
+  }
+
+  async getPayrollStats(params?: { period?: string; school_id?: number }) {
+    return this.request('/payroll/stats', { params });
+  }
+
+  async runPayroll(data: { period: string; pay_date: string }) {
+    return this.request('/payroll/run', { method: 'POST', body: data });
+  }
+
+  async getPayslip(recordId: number) {
+    return this.request(`/payroll/payslip/${recordId}`);
   }
 
   // Health

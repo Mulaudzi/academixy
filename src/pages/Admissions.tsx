@@ -1,17 +1,13 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
   Search,
   Plus,
-  Filter,
   Eye,
-  Edit,
-  Trash2,
   CheckCircle,
   XCircle,
   Clock,
   FileText,
-  Upload,
   User,
   Phone,
   Mail,
@@ -22,6 +18,7 @@ import {
   Shield,
   MoreVertical,
   Download,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -30,6 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -60,110 +58,42 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
-import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
+import api from "@/lib/api";
 
 interface Admission {
   id: string;
-  applicationNumber: string;
-  firstName: string;
-  lastName: string;
+  application_number: string;
+  first_name: string;
+  last_name: string;
   email: string;
   phone: string;
-  dateOfBirth: string;
+  date_of_birth: string;
   gender: string;
   grade: string;
-  previousSchool: string;
-  parentName: string;
-  parentPhone: string;
-  parentEmail: string;
+  previous_school: string;
+  parent_name: string;
+  parent_phone: string;
+  parent_email: string;
   address: string;
   status: "pending" | "reviewing" | "approved" | "rejected" | "waitlisted" | "enrolled";
-  appliedDate: string;
+  applied_date: string;
   documents: { name: string; uploaded: boolean }[];
   notes: string;
 }
 
-const mockAdmissions: Admission[] = [
-  {
-    id: "1",
-    applicationNumber: "APP-2024-001",
-    firstName: "Emma",
-    lastName: "Williams",
-    email: "emma.w@email.com",
-    phone: "+27 82 111 2222",
-    dateOfBirth: "2010-05-15",
-    gender: "Female",
-    grade: "Grade 8",
-    previousSchool: "Greenwood Primary",
-    parentName: "John Williams",
-    parentPhone: "+27 82 333 4444",
-    parentEmail: "john.w@email.com",
-    address: "123 Oak Street, Cape Town",
-    status: "pending",
-    appliedDate: "2024-01-15",
-    documents: [
-      { name: "Birth Certificate", uploaded: true },
-      { name: "Previous Report", uploaded: true },
-      { name: "ID Copy", uploaded: false },
-      { name: "Medical Records", uploaded: false },
-    ],
-    notes: "",
-  },
-  {
-    id: "2",
-    applicationNumber: "APP-2024-002",
-    firstName: "Sipho",
-    lastName: "Ndlovu",
-    email: "sipho.n@email.com",
-    phone: "+27 83 222 3333",
-    dateOfBirth: "2009-08-22",
-    gender: "Male",
-    grade: "Grade 9",
-    previousSchool: "Sunrise High",
-    parentName: "Grace Ndlovu",
-    parentPhone: "+27 83 555 6666",
-    parentEmail: "grace.n@email.com",
-    address: "456 Main Road, Johannesburg",
-    status: "reviewing",
-    appliedDate: "2024-01-18",
-    documents: [
-      { name: "Birth Certificate", uploaded: true },
-      { name: "Previous Report", uploaded: true },
-      { name: "ID Copy", uploaded: true },
-      { name: "Medical Records", uploaded: true },
-    ],
-    notes: "Strong academic record",
-  },
-  {
-    id: "3",
-    applicationNumber: "APP-2024-003",
-    firstName: "Lerato",
-    lastName: "Moloi",
-    email: "lerato.m@email.com",
-    phone: "+27 84 333 4444",
-    dateOfBirth: "2011-02-10",
-    gender: "Female",
-    grade: "Grade 7",
-    previousSchool: "Valley Primary",
-    parentName: "Thabo Moloi",
-    parentPhone: "+27 84 777 8888",
-    parentEmail: "thabo.m@email.com",
-    address: "789 Church Street, Pretoria",
-    status: "approved",
-    appliedDate: "2024-01-10",
-    documents: [
-      { name: "Birth Certificate", uploaded: true },
-      { name: "Previous Report", uploaded: true },
-      { name: "ID Copy", uploaded: true },
-      { name: "Medical Records", uploaded: true },
-    ],
-    notes: "Approved - awaiting enrollment",
-  },
-];
+interface AdmissionStats {
+  total: number;
+  pending: number;
+  reviewing: number;
+  approved: number;
+  rejected: number;
+}
 
 const Admissions = () => {
-  const [admissions, setAdmissions] = useState<Admission[]>(mockAdmissions);
+  const [admissions, setAdmissions] = useState<Admission[]>([]);
+  const [stats, setStats] = useState<AdmissionStats | null>(null);
+  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [gradeFilter, setGradeFilter] = useState("all");
@@ -171,42 +101,62 @@ const Admissions = () => {
   const [selectedAdmission, setSelectedAdmission] = useState<Admission | null>(null);
   const [isViewOpen, setIsViewOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState(0);
+  const [isSaving, setIsSaving] = useState(false);
 
   const [newApplication, setNewApplication] = useState({
-    firstName: "",
-    lastName: "",
+    first_name: "",
+    last_name: "",
     email: "",
     phone: "",
-    dateOfBirth: "",
+    date_of_birth: "",
     gender: "",
     grade: "",
-    previousSchool: "",
-    parentName: "",
-    parentPhone: "",
-    parentEmail: "",
+    previous_school: "",
+    parent_name: "",
+    parent_phone: "",
+    parent_email: "",
     address: "",
-    medicalConditions: "",
+    medical_conditions: "",
     allergies: "",
-    emergencyContact: "",
-    emergencyPhone: "",
+    emergency_contact: "",
+    emergency_phone: "",
   });
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  const fetchData = async () => {
+    setLoading(true);
+    try {
+      const response = await api.getAdmissions({ school_id: 1 });
+      if (response.success) {
+        const data = (response.data as Admission[]) || [];
+        setAdmissions(data);
+        setStats({
+          total: data.length,
+          pending: data.filter((a) => a.status === "pending").length,
+          reviewing: data.filter((a) => a.status === "reviewing").length,
+          approved: data.filter((a) => a.status === "approved").length,
+          rejected: data.filter((a) => a.status === "rejected").length,
+        });
+      }
+    } catch (error) {
+      console.error("Failed to fetch admissions:", error);
+      toast.error("Failed to load admissions");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const filteredAdmissions = admissions.filter((app) => {
     const matchesSearch =
-      `${app.firstName} ${app.lastName}`.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      app.applicationNumber.toLowerCase().includes(searchTerm.toLowerCase());
+      `${app.first_name} ${app.last_name}`.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      app.application_number.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesStatus = statusFilter === "all" || app.status === statusFilter;
     const matchesGrade = gradeFilter === "all" || app.grade === gradeFilter;
     return matchesSearch && matchesStatus && matchesGrade;
   });
-
-  const stats = {
-    total: admissions.length,
-    pending: admissions.filter((a) => a.status === "pending").length,
-    reviewing: admissions.filter((a) => a.status === "reviewing").length,
-    approved: admissions.filter((a) => a.status === "approved").length,
-    rejected: admissions.filter((a) => a.status === "rejected").length,
-  };
 
   const getStatusBadge = (status: Admission["status"]) => {
     const styles: Record<string, string> = {
@@ -220,48 +170,63 @@ const Admissions = () => {
     return <Badge className={styles[status]}>{status}</Badge>;
   };
 
-  const handleStatusChange = (id: string, newStatus: Admission["status"]) => {
-    setAdmissions(admissions.map((a) => (a.id === id ? { ...a, status: newStatus } : a)));
-    toast.success(`Application ${newStatus}`);
+  const handleStatusChange = async (id: string, newStatus: Admission["status"]) => {
+    try {
+      const response = await api.updateAdmissionStatus(parseInt(id), newStatus);
+      if (response.success) {
+        setAdmissions(admissions.map((a) => (a.id === id ? { ...a, status: newStatus } : a)));
+        toast.success(`Application ${newStatus}`);
+      } else {
+        toast.error(response.message || "Failed to update status");
+      }
+    } catch (error) {
+      console.error("Failed to update status:", error);
+      toast.error("Failed to update status");
+    }
   };
 
-  const handleSubmitApplication = () => {
-    const app: Admission = {
-      id: String(admissions.length + 1),
-      applicationNumber: `APP-2024-${String(admissions.length + 1).padStart(3, "0")}`,
-      ...newApplication,
-      status: "pending",
-      appliedDate: new Date().toISOString().split("T")[0],
-      documents: [
-        { name: "Birth Certificate", uploaded: false },
-        { name: "Previous Report", uploaded: false },
-        { name: "ID Copy", uploaded: false },
-        { name: "Medical Records", uploaded: false },
-      ],
-      notes: "",
-    };
-    setAdmissions([...admissions, app]);
-    setIsNewOpen(false);
-    setWizardStep(0);
-    setNewApplication({
-      firstName: "",
-      lastName: "",
-      email: "",
-      phone: "",
-      dateOfBirth: "",
-      gender: "",
-      grade: "",
-      previousSchool: "",
-      parentName: "",
-      parentPhone: "",
-      parentEmail: "",
-      address: "",
-      medicalConditions: "",
-      allergies: "",
-      emergencyContact: "",
-      emergencyPhone: "",
-    });
-    toast.success("Application submitted successfully");
+  const handleSubmitApplication = async () => {
+    setIsSaving(true);
+    try {
+      const response = await api.submitAdmission({
+        ...newApplication,
+        school_id: 1,
+        status: "pending",
+        applied_date: new Date().toISOString().split("T")[0],
+      });
+
+      if (response.success) {
+        toast.success("Application submitted successfully");
+        setIsNewOpen(false);
+        setWizardStep(0);
+        setNewApplication({
+          first_name: "",
+          last_name: "",
+          email: "",
+          phone: "",
+          date_of_birth: "",
+          gender: "",
+          grade: "",
+          previous_school: "",
+          parent_name: "",
+          parent_phone: "",
+          parent_email: "",
+          address: "",
+          medical_conditions: "",
+          allergies: "",
+          emergency_contact: "",
+          emergency_phone: "",
+        });
+        fetchData();
+      } else {
+        toast.error(response.message || "Failed to submit application");
+      }
+    } catch (error) {
+      console.error("Failed to submit application:", error);
+      toast.error("Failed to submit application");
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const wizardSteps = [
@@ -340,20 +305,16 @@ const Admissions = () => {
                       <div>
                         <Label>First Name *</Label>
                         <Input
-                          value={newApplication.firstName}
-                          onChange={(e) =>
-                            setNewApplication({ ...newApplication, firstName: e.target.value })
-                          }
+                          value={newApplication.first_name}
+                          onChange={(e) => setNewApplication({ ...newApplication, first_name: e.target.value })}
                           placeholder="First name"
                         />
                       </div>
                       <div>
                         <Label>Last Name *</Label>
                         <Input
-                          value={newApplication.lastName}
-                          onChange={(e) =>
-                            setNewApplication({ ...newApplication, lastName: e.target.value })
-                          }
+                          value={newApplication.last_name}
+                          onChange={(e) => setNewApplication({ ...newApplication, last_name: e.target.value })}
                           placeholder="Last name"
                         />
                       </div>
@@ -363,19 +324,15 @@ const Admissions = () => {
                         <Label>Date of Birth *</Label>
                         <Input
                           type="date"
-                          value={newApplication.dateOfBirth}
-                          onChange={(e) =>
-                            setNewApplication({ ...newApplication, dateOfBirth: e.target.value })
-                          }
+                          value={newApplication.date_of_birth}
+                          onChange={(e) => setNewApplication({ ...newApplication, date_of_birth: e.target.value })}
                         />
                       </div>
                       <div>
                         <Label>Gender *</Label>
                         <Select
                           value={newApplication.gender}
-                          onValueChange={(value) =>
-                            setNewApplication({ ...newApplication, gender: value })
-                          }
+                          onValueChange={(value) => setNewApplication({ ...newApplication, gender: value })}
                         >
                           <SelectTrigger>
                             <SelectValue placeholder="Select gender" />
@@ -393,31 +350,23 @@ const Admissions = () => {
                         <Label>Applying for Grade *</Label>
                         <Select
                           value={newApplication.grade}
-                          onValueChange={(value) =>
-                            setNewApplication({ ...newApplication, grade: value })
-                          }
+                          onValueChange={(value) => setNewApplication({ ...newApplication, grade: value })}
                         >
                           <SelectTrigger>
                             <SelectValue placeholder="Select grade" />
                           </SelectTrigger>
                           <SelectContent>
-                            {["Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"].map(
-                              (grade) => (
-                                <SelectItem key={grade} value={grade}>
-                                  {grade}
-                                </SelectItem>
-                              )
-                            )}
+                            {["Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"].map((grade) => (
+                              <SelectItem key={grade} value={grade}>{grade}</SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
                       </div>
                       <div>
                         <Label>Previous School</Label>
                         <Input
-                          value={newApplication.previousSchool}
-                          onChange={(e) =>
-                            setNewApplication({ ...newApplication, previousSchool: e.target.value })
-                          }
+                          value={newApplication.previous_school}
+                          onChange={(e) => setNewApplication({ ...newApplication, previous_school: e.target.value })}
                           placeholder="Previous school name"
                         />
                       </div>
@@ -436,9 +385,7 @@ const Admissions = () => {
                         <Input
                           type="email"
                           value={newApplication.email}
-                          onChange={(e) =>
-                            setNewApplication({ ...newApplication, email: e.target.value })
-                          }
+                          onChange={(e) => setNewApplication({ ...newApplication, email: e.target.value })}
                           placeholder="student@email.com"
                         />
                       </div>
@@ -446,9 +393,7 @@ const Admissions = () => {
                         <Label>Phone</Label>
                         <Input
                           value={newApplication.phone}
-                          onChange={(e) =>
-                            setNewApplication({ ...newApplication, phone: e.target.value })
-                          }
+                          onChange={(e) => setNewApplication({ ...newApplication, phone: e.target.value })}
                           placeholder="+27 XX XXX XXXX"
                         />
                       </div>
@@ -457,9 +402,7 @@ const Admissions = () => {
                       <Label>Physical Address *</Label>
                       <Textarea
                         value={newApplication.address}
-                        onChange={(e) =>
-                          setNewApplication({ ...newApplication, address: e.target.value })
-                        }
+                        onChange={(e) => setNewApplication({ ...newApplication, address: e.target.value })}
                         placeholder="Full residential address"
                         rows={3}
                       />
@@ -476,69 +419,43 @@ const Admissions = () => {
                       <div>
                         <Label>Parent/Guardian Name *</Label>
                         <Input
-                          value={newApplication.parentName}
-                          onChange={(e) =>
-                            setNewApplication({ ...newApplication, parentName: e.target.value })
-                          }
+                          value={newApplication.parent_name}
+                          onChange={(e) => setNewApplication({ ...newApplication, parent_name: e.target.value })}
                           placeholder="Full name"
-                        />
-                      </div>
-                      <div>
-                        <Label>Relationship</Label>
-                        <Select>
-                          <SelectTrigger>
-                            <SelectValue placeholder="Select relationship" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="Mother">Mother</SelectItem>
-                            <SelectItem value="Father">Father</SelectItem>
-                            <SelectItem value="Guardian">Guardian</SelectItem>
-                            <SelectItem value="Other">Other</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <Label>Parent Email *</Label>
-                        <Input
-                          type="email"
-                          value={newApplication.parentEmail}
-                          onChange={(e) =>
-                            setNewApplication({ ...newApplication, parentEmail: e.target.value })
-                          }
-                          placeholder="parent@email.com"
                         />
                       </div>
                       <div>
                         <Label>Parent Phone *</Label>
                         <Input
-                          value={newApplication.parentPhone}
-                          onChange={(e) =>
-                            setNewApplication({ ...newApplication, parentPhone: e.target.value })
-                          }
+                          value={newApplication.parent_phone}
+                          onChange={(e) => setNewApplication({ ...newApplication, parent_phone: e.target.value })}
                           placeholder="+27 XX XXX XXXX"
                         />
                       </div>
                     </div>
+                    <div>
+                      <Label>Parent Email</Label>
+                      <Input
+                        type="email"
+                        value={newApplication.parent_email}
+                        onChange={(e) => setNewApplication({ ...newApplication, parent_email: e.target.value })}
+                        placeholder="parent@email.com"
+                      />
+                    </div>
                     <div className="grid grid-cols-2 gap-4">
                       <div>
-                        <Label>Emergency Contact Name</Label>
+                        <Label>Emergency Contact</Label>
                         <Input
-                          value={newApplication.emergencyContact}
-                          onChange={(e) =>
-                            setNewApplication({ ...newApplication, emergencyContact: e.target.value })
-                          }
-                          placeholder="Emergency contact name"
+                          value={newApplication.emergency_contact}
+                          onChange={(e) => setNewApplication({ ...newApplication, emergency_contact: e.target.value })}
+                          placeholder="Contact name"
                         />
                       </div>
                       <div>
                         <Label>Emergency Phone</Label>
                         <Input
-                          value={newApplication.emergencyPhone}
-                          onChange={(e) =>
-                            setNewApplication({ ...newApplication, emergencyPhone: e.target.value })
-                          }
+                          value={newApplication.emergency_phone}
+                          onChange={(e) => setNewApplication({ ...newApplication, emergency_phone: e.target.value })}
                           placeholder="+27 XX XXX XXXX"
                         />
                       </div>
@@ -554,10 +471,8 @@ const Admissions = () => {
                     <div>
                       <Label>Medical Conditions</Label>
                       <Textarea
-                        value={newApplication.medicalConditions}
-                        onChange={(e) =>
-                          setNewApplication({ ...newApplication, medicalConditions: e.target.value })
-                        }
+                        value={newApplication.medical_conditions}
+                        onChange={(e) => setNewApplication({ ...newApplication, medical_conditions: e.target.value })}
                         placeholder="List any medical conditions..."
                         rows={3}
                       />
@@ -566,18 +481,10 @@ const Admissions = () => {
                       <Label>Allergies</Label>
                       <Textarea
                         value={newApplication.allergies}
-                        onChange={(e) =>
-                          setNewApplication({ ...newApplication, allergies: e.target.value })
-                        }
+                        onChange={(e) => setNewApplication({ ...newApplication, allergies: e.target.value })}
                         placeholder="List any allergies..."
                         rows={3}
                       />
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <Checkbox id="consent" />
-                      <Label htmlFor="consent" className="text-sm">
-                        I consent to share medical information with school health staff
-                      </Label>
                     </div>
                   </div>
                 )}
@@ -588,37 +495,15 @@ const Admissions = () => {
                       <FileText className="w-5 h-5" /> Required Documents
                     </h3>
                     <p className="text-sm text-muted-foreground">
-                      Upload the following documents to complete the application.
+                      Documents can be uploaded after submission.
                     </p>
-                    <div className="space-y-3">
-                      {[
-                        "Birth Certificate",
-                        "ID/Passport Copy",
-                        "Previous School Report",
-                        "Transfer Letter",
-                        "Medical Records",
-                        "Proof of Address",
-                      ].map((doc) => (
-                        <div
-                          key={doc}
-                          className="flex items-center justify-between p-3 border rounded-lg"
-                        >
-                          <div className="flex items-center gap-3">
-                            <FileText className="w-5 h-5 text-muted-foreground" />
-                            <span>{doc}</span>
-                          </div>
-                          <Button variant="outline" size="sm">
-                            <Upload className="w-4 h-4 mr-2" />
-                            Upload
-                          </Button>
+                    <div className="space-y-2">
+                      {["Birth Certificate", "Previous Report", "ID Copy", "Medical Records"].map((doc) => (
+                        <div key={doc} className="flex items-center justify-between p-3 border rounded-lg">
+                          <span>{doc}</span>
+                          <Badge variant="outline">Required</Badge>
                         </div>
                       ))}
-                    </div>
-                    <div className="flex items-center space-x-2 pt-4">
-                      <Checkbox id="terms" />
-                      <Label htmlFor="terms" className="text-sm">
-                        I confirm all information provided is accurate and complete
-                      </Label>
                     </div>
                   </div>
                 )}
@@ -631,20 +516,16 @@ const Admissions = () => {
                   onClick={() => setWizardStep(Math.max(0, wizardStep - 1))}
                   disabled={wizardStep === 0}
                 >
-                  Back
+                  Previous
                 </Button>
-                <div className="flex gap-2">
-                  {wizardStep < wizardSteps.length - 1 ? (
-                    <Button variant="gold" onClick={() => setWizardStep(wizardStep + 1)}>
-                      Next
-                    </Button>
-                  ) : (
-                    <Button variant="gold" onClick={handleSubmitApplication}>
-                      <CheckCircle className="w-4 h-4 mr-2" />
-                      Submit Application
-                    </Button>
-                  )}
-                </div>
+                {wizardStep < wizardSteps.length - 1 ? (
+                  <Button onClick={() => setWizardStep(wizardStep + 1)}>Next</Button>
+                ) : (
+                  <Button variant="gold" onClick={handleSubmitApplication} disabled={isSaving}>
+                    {isSaving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                    Submit Application
+                  </Button>
+                )}
               </div>
             </DialogContent>
           </Dialog>
@@ -654,66 +535,41 @@ const Admissions = () => {
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
           <Card>
             <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
-                  <FileText className="w-5 h-5 text-primary" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold">{stats.total}</p>
-                  <p className="text-xs text-muted-foreground">Total</p>
-                </div>
+              <div className="text-center">
+                {loading ? <Skeleton className="h-8 w-12 mx-auto" /> : <p className="text-2xl font-bold">{stats?.total || 0}</p>}
+                <p className="text-sm text-muted-foreground">Total</p>
               </div>
             </CardContent>
           </Card>
           <Card>
             <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center">
-                  <Clock className="w-5 h-5 text-muted-foreground" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold">{stats.pending}</p>
-                  <p className="text-xs text-muted-foreground">Pending</p>
-                </div>
+              <div className="text-center">
+                {loading ? <Skeleton className="h-8 w-12 mx-auto" /> : <p className="text-2xl font-bold text-muted-foreground">{stats?.pending || 0}</p>}
+                <p className="text-sm text-muted-foreground">Pending</p>
               </div>
             </CardContent>
           </Card>
           <Card>
             <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
-                  <Eye className="w-5 h-5 text-primary" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold">{stats.reviewing}</p>
-                  <p className="text-xs text-muted-foreground">Reviewing</p>
-                </div>
+              <div className="text-center">
+                {loading ? <Skeleton className="h-8 w-12 mx-auto" /> : <p className="text-2xl font-bold text-primary">{stats?.reviewing || 0}</p>}
+                <p className="text-sm text-muted-foreground">Reviewing</p>
               </div>
             </CardContent>
           </Card>
           <Card>
             <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-success/10 flex items-center justify-center">
-                  <CheckCircle className="w-5 h-5 text-success" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold">{stats.approved}</p>
-                  <p className="text-xs text-muted-foreground">Approved</p>
-                </div>
+              <div className="text-center">
+                {loading ? <Skeleton className="h-8 w-12 mx-auto" /> : <p className="text-2xl font-bold text-success">{stats?.approved || 0}</p>}
+                <p className="text-sm text-muted-foreground">Approved</p>
               </div>
             </CardContent>
           </Card>
           <Card>
             <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-destructive/10 flex items-center justify-center">
-                  <XCircle className="w-5 h-5 text-destructive" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold">{stats.rejected}</p>
-                  <p className="text-xs text-muted-foreground">Rejected</p>
-                </div>
+              <div className="text-center">
+                {loading ? <Skeleton className="h-8 w-12 mx-auto" /> : <p className="text-2xl font-bold text-destructive">{stats?.rejected || 0}</p>}
+                <p className="text-sm text-muted-foreground">Rejected</p>
               </div>
             </CardContent>
           </Card>
@@ -742,7 +598,6 @@ const Admissions = () => {
                   <SelectItem value="reviewing">Reviewing</SelectItem>
                   <SelectItem value="approved">Approved</SelectItem>
                   <SelectItem value="rejected">Rejected</SelectItem>
-                  <SelectItem value="waitlisted">Waitlisted</SelectItem>
                 </SelectContent>
               </Select>
               <Select value={gradeFilter} onValueChange={setGradeFilter}>
@@ -751,19 +606,11 @@ const Admissions = () => {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Grades</SelectItem>
-                  {["Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"].map(
-                    (grade) => (
-                      <SelectItem key={grade} value={grade}>
-                        {grade}
-                      </SelectItem>
-                    )
-                  )}
+                  {["Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"].map((grade) => (
+                    <SelectItem key={grade} value={grade}>{grade}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
-              <Button variant="outline">
-                <Download className="w-4 h-4 mr-2" />
-                Export
-              </Button>
             </div>
           </CardContent>
         </Card>
@@ -771,110 +618,80 @@ const Admissions = () => {
         {/* Table */}
         <Card>
           <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Application #</TableHead>
-                  <TableHead>Student</TableHead>
-                  <TableHead className="hidden md:table-cell">Grade</TableHead>
-                  <TableHead className="hidden lg:table-cell">Parent</TableHead>
-                  <TableHead className="hidden sm:table-cell">Applied</TableHead>
-                  <TableHead>Documents</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredAdmissions.map((app) => (
-                  <TableRow key={app.id}>
-                    <TableCell className="font-mono text-sm">{app.applicationNumber}</TableCell>
-                    <TableCell>
-                      <div>
-                        <p className="font-medium">
-                          {app.firstName} {app.lastName}
-                        </p>
-                        <p className="text-xs text-muted-foreground">{app.email}</p>
-                      </div>
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell">{app.grade}</TableCell>
-                    <TableCell className="hidden lg:table-cell">
-                      <div>
-                        <p className="text-sm">{app.parentName}</p>
-                        <p className="text-xs text-muted-foreground">{app.parentPhone}</p>
-                      </div>
-                    </TableCell>
-                    <TableCell className="hidden sm:table-cell">{app.appliedDate}</TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1">
-                        <span className="text-sm">
-                          {app.documents.filter((d) => d.uploaded).length}/{app.documents.length}
-                        </span>
-                        {app.documents.every((d) => d.uploaded) ? (
-                          <CheckCircle className="w-4 h-4 text-success" />
-                        ) : (
-                          <Clock className="w-4 h-4 text-warning" />
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell>{getStatusBadge(app.status)}</TableCell>
-                    <TableCell className="text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon">
-                            <MoreVertical className="w-4 h-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem
-                            onClick={() => {
-                              setSelectedAdmission(app);
-                              setIsViewOpen(true);
-                            }}
-                          >
-                            <Eye className="w-4 h-4 mr-2" />
-                            View Details
-                          </DropdownMenuItem>
-                          <DropdownMenuItem>
-                            <Edit className="w-4 h-4 mr-2" />
-                            Edit
-                          </DropdownMenuItem>
-                          {app.status === "pending" && (
-                            <DropdownMenuItem
-                              onClick={() => handleStatusChange(app.id, "reviewing")}
-                            >
-                              <Eye className="w-4 h-4 mr-2" />
-                              Start Review
-                            </DropdownMenuItem>
-                          )}
-                          {app.status === "reviewing" && (
-                            <>
-                              <DropdownMenuItem
-                                onClick={() => handleStatusChange(app.id, "approved")}
-                                className="text-success"
-                              >
-                                <CheckCircle className="w-4 h-4 mr-2" />
-                                Approve
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => handleStatusChange(app.id, "rejected")}
-                                className="text-destructive"
-                              >
-                                <XCircle className="w-4 h-4 mr-2" />
-                                Reject
-                              </DropdownMenuItem>
-                            </>
-                          )}
-                          <DropdownMenuItem className="text-destructive">
-                            <Trash2 className="w-4 h-4 mr-2" />
-                            Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
+            {loading ? (
+              <div className="p-6 space-y-4">
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <div key={i} className="flex items-center gap-4">
+                    <Skeleton className="h-12 w-32" />
+                    <Skeleton className="h-12 w-48" />
+                    <Skeleton className="h-12 w-24" />
+                    <Skeleton className="h-12 w-24" />
+                    <Skeleton className="h-12 w-20" />
+                  </div>
                 ))}
-              </TableBody>
-            </Table>
+              </div>
+            ) : filteredAdmissions.length === 0 ? (
+              <div className="p-6 text-center text-muted-foreground">
+                <FileText className="w-12 h-12 mx-auto mb-4 opacity-50" />
+                <p>No applications found</p>
+              </div>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Application #</TableHead>
+                    <TableHead>Applicant</TableHead>
+                    <TableHead>Grade</TableHead>
+                    <TableHead>Applied Date</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredAdmissions.map((app) => (
+                    <TableRow key={app.id}>
+                      <TableCell className="font-mono">{app.application_number}</TableCell>
+                      <TableCell>
+                        <div>
+                          <p className="font-medium">{app.first_name} {app.last_name}</p>
+                          <p className="text-sm text-muted-foreground">{app.email}</p>
+                        </div>
+                      </TableCell>
+                      <TableCell><Badge variant="outline">{app.grade}</Badge></TableCell>
+                      <TableCell>{new Date(app.applied_date).toLocaleDateString()}</TableCell>
+                      <TableCell>{getStatusBadge(app.status)}</TableCell>
+                      <TableCell className="text-right">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="sm"><MoreVertical className="w-4 h-4" /></Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem onClick={() => { setSelectedAdmission(app); setIsViewOpen(true); }}>
+                              <Eye className="w-4 h-4 mr-2" /> View
+                            </DropdownMenuItem>
+                            {app.status === "pending" && (
+                              <DropdownMenuItem onClick={() => handleStatusChange(app.id, "reviewing")}>
+                                <Clock className="w-4 h-4 mr-2" /> Start Review
+                              </DropdownMenuItem>
+                            )}
+                            {app.status === "reviewing" && (
+                              <>
+                                <DropdownMenuItem onClick={() => handleStatusChange(app.id, "approved")}>
+                                  <CheckCircle className="w-4 h-4 mr-2" /> Approve
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => handleStatusChange(app.id, "rejected")}>
+                                  <XCircle className="w-4 h-4 mr-2" /> Reject
+                                </DropdownMenuItem>
+                              </>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
           </CardContent>
         </Card>
 
@@ -885,83 +702,44 @@ const Admissions = () => {
               <DialogTitle>Application Details</DialogTitle>
             </DialogHeader>
             {selectedAdmission && (
-              <Tabs defaultValue="info">
-                <TabsList className="grid w-full grid-cols-3">
-                  <TabsTrigger value="info">Student Info</TabsTrigger>
-                  <TabsTrigger value="guardian">Guardian</TabsTrigger>
-                  <TabsTrigger value="documents">Documents</TabsTrigger>
-                </TabsList>
-                <TabsContent value="info" className="space-y-4 mt-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <Label className="text-muted-foreground">Full Name</Label>
-                      <p className="font-medium">
-                        {selectedAdmission.firstName} {selectedAdmission.lastName}
-                      </p>
-                    </div>
-                    <div>
-                      <Label className="text-muted-foreground">Application #</Label>
-                      <p className="font-mono">{selectedAdmission.applicationNumber}</p>
-                    </div>
-                    <div>
-                      <Label className="text-muted-foreground">Date of Birth</Label>
-                      <p>{selectedAdmission.dateOfBirth}</p>
-                    </div>
-                    <div>
-                      <Label className="text-muted-foreground">Gender</Label>
-                      <p>{selectedAdmission.gender}</p>
-                    </div>
-                    <div>
-                      <Label className="text-muted-foreground">Applying for</Label>
-                      <p>{selectedAdmission.grade}</p>
-                    </div>
-                    <div>
-                      <Label className="text-muted-foreground">Previous School</Label>
-                      <p>{selectedAdmission.previousSchool}</p>
-                    </div>
+              <div className="space-y-4">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <h3 className="text-xl font-semibold">{selectedAdmission.first_name} {selectedAdmission.last_name}</h3>
+                    <p className="text-muted-foreground">{selectedAdmission.application_number}</p>
                   </div>
-                </TabsContent>
-                <TabsContent value="guardian" className="space-y-4 mt-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <Label className="text-muted-foreground">Parent Name</Label>
-                      <p className="font-medium">{selectedAdmission.parentName}</p>
-                    </div>
-                    <div>
-                      <Label className="text-muted-foreground">Phone</Label>
-                      <p>{selectedAdmission.parentPhone}</p>
-                    </div>
-                    <div>
-                      <Label className="text-muted-foreground">Email</Label>
-                      <p>{selectedAdmission.parentEmail}</p>
-                    </div>
-                    <div>
-                      <Label className="text-muted-foreground">Address</Label>
-                      <p>{selectedAdmission.address}</p>
-                    </div>
+                  {getStatusBadge(selectedAdmission.status)}
+                </div>
+                <div className="grid grid-cols-2 gap-4 text-sm">
+                  <div className="flex items-center gap-2">
+                    <Mail className="w-4 h-4 text-muted-foreground" />
+                    {selectedAdmission.email}
                   </div>
-                </TabsContent>
-                <TabsContent value="documents" className="space-y-4 mt-4">
-                  <div className="space-y-2">
-                    {selectedAdmission.documents.map((doc, index) => (
-                      <div
-                        key={index}
-                        className="flex items-center justify-between p-3 border rounded-lg"
-                      >
-                        <div className="flex items-center gap-3">
-                          <FileText className="w-5 h-5 text-muted-foreground" />
-                          <span>{doc.name}</span>
-                        </div>
-                        {doc.uploaded ? (
-                          <Badge className="bg-success/10 text-success">Uploaded</Badge>
-                        ) : (
-                          <Badge variant="outline">Pending</Badge>
-                        )}
-                      </div>
-                    ))}
+                  <div className="flex items-center gap-2">
+                    <Phone className="w-4 h-4 text-muted-foreground" />
+                    {selectedAdmission.phone}
                   </div>
-                </TabsContent>
-              </Tabs>
+                  <div className="flex items-center gap-2">
+                    <GraduationCap className="w-4 h-4 text-muted-foreground" />
+                    {selectedAdmission.grade}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-muted-foreground" />
+                    {new Date(selectedAdmission.date_of_birth).toLocaleDateString()}
+                  </div>
+                </div>
+                <div className="flex items-start gap-2">
+                  <MapPin className="w-4 h-4 text-muted-foreground mt-1" />
+                  <span className="text-sm">{selectedAdmission.address}</span>
+                </div>
+                <div className="border-t pt-4">
+                  <h4 className="font-semibold mb-2">Parent/Guardian</h4>
+                  <div className="grid grid-cols-2 gap-2 text-sm">
+                    <p>{selectedAdmission.parent_name}</p>
+                    <p>{selectedAdmission.parent_phone}</p>
+                  </div>
+                </div>
+              </div>
             )}
           </DialogContent>
         </Dialog>
