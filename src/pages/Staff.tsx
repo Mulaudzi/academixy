@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   Users,
@@ -474,8 +475,10 @@ const Staff = () => {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem>
-                            <Eye className="w-4 h-4 mr-2" /> View Profile
+                          <DropdownMenuItem asChild>
+                            <Link to={`/dashboard/staff/${member.id}`}>
+                              <Eye className="w-4 h-4 mr-2" /> View Profile
+                            </Link>
                           </DropdownMenuItem>
                           <DropdownMenuItem>
                             <Edit className="w-4 h-4 mr-2" /> Edit

@@ -8,9 +8,13 @@ import Login from "./pages/Login";
 import Demo from "./pages/Demo";
 import Dashboard from "./pages/Dashboard";
 import Students from "./pages/Students";
+import StudentProfile from "./pages/StudentProfile";
 import Teachers from "./pages/Teachers";
+import TeacherProfile from "./pages/TeacherProfile";
 import Parents from "./pages/Parents";
+import ParentProfile from "./pages/ParentProfile";
 import Staff from "./pages/Staff";
+import StaffProfile from "./pages/StaffProfile";
 import Classes from "./pages/Classes";
 import Subjects from "./pages/Subjects";
 import Grades from "./pages/Grades";
@@ -48,10 +52,16 @@ const App = () => (
           <Route path="/login" element={<Login />} />
           <Route path="/demo" element={<Demo />} />
           <Route path="/dashboard" element={<Dashboard />} />
+          {/* People */}
           <Route path="/dashboard/students" element={<Students />} />
+          <Route path="/dashboard/students/:id" element={<StudentProfile />} />
           <Route path="/dashboard/teachers" element={<Teachers />} />
+          <Route path="/dashboard/teachers/:id" element={<TeacherProfile />} />
           <Route path="/dashboard/parents" element={<Parents />} />
+          <Route path="/dashboard/parents/:id" element={<ParentProfile />} />
           <Route path="/dashboard/staff" element={<Staff />} />
+          <Route path="/dashboard/staff/:id" element={<StaffProfile />} />
+          {/* Academics */}
           <Route path="/dashboard/classes" element={<Classes />} />
           <Route path="/dashboard/subjects" element={<Subjects />} />
           <Route path="/dashboard/grades" element={<Grades />} />
@@ -59,18 +69,22 @@ const App = () => (
           <Route path="/dashboard/assignments" element={<Assignments />} />
           <Route path="/dashboard/timetable" element={<Timetable />} />
           <Route path="/dashboard/attendance" element={<Attendance />} />
+          {/* Finance */}
           <Route path="/dashboard/fees" element={<FeeStructures />} />
           <Route path="/dashboard/invoices" element={<Invoices />} />
           <Route path="/dashboard/payments" element={<Payments />} />
           <Route path="/dashboard/accounting" element={<AccountingLedger />} />
-          <Route path="/dashboard/communication" element={<Templates />} />
-          <Route path="/dashboard/communication/bulk" element={<BulkMessaging />} />
-          <Route path="/dashboard/communication/logs" element={<NotificationLogs />} />
+          {/* Communication */}
+          <Route path="/dashboard/templates" element={<Templates />} />
+          <Route path="/dashboard/bulk-messaging" element={<BulkMessaging />} />
+          <Route path="/dashboard/notification-logs" element={<NotificationLogs />} />
+          {/* Campus Life */}
           <Route path="/dashboard/library" element={<Library />} />
           <Route path="/dashboard/transport" element={<Transport />} />
           <Route path="/dashboard/health" element={<Health />} />
           <Route path="/dashboard/discipline" element={<Discipline />} />
           <Route path="/dashboard/events" element={<Events />} />
+          {/* Advanced */}
           <Route path="/dashboard/alumni" element={<Alumni />} />
           <Route path="/dashboard/reports" element={<Reports />} />
           <Route path="/dashboard/analytics" element={<Analytics />} />
