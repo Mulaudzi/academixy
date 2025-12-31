@@ -9,7 +9,14 @@ import Demo from "./pages/Demo";
 import Dashboard from "./pages/Dashboard";
 import Students from "./pages/Students";
 import Teachers from "./pages/Teachers";
+import Parents from "./pages/Parents";
+import Staff from "./pages/Staff";
 import Classes from "./pages/Classes";
+import Subjects from "./pages/Subjects";
+import Grades from "./pages/Grades";
+import Exams from "./pages/Exams";
+import Assignments from "./pages/Assignments";
+import Timetable from "./pages/Timetable";
 import Attendance from "./pages/Attendance";
 import FeeStructures from "./pages/FeeStructures";
 import Invoices from "./pages/Invoices";
@@ -35,7 +42,14 @@ const App = () => (
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/dashboard/students" element={<Students />} />
           <Route path="/dashboard/teachers" element={<Teachers />} />
+          <Route path="/dashboard/parents" element={<Parents />} />
+          <Route path="/dashboard/staff" element={<Staff />} />
           <Route path="/dashboard/classes" element={<Classes />} />
+          <Route path="/dashboard/subjects" element={<Subjects />} />
+          <Route path="/dashboard/grades" element={<Grades />} />
+          <Route path="/dashboard/exams" element={<Exams />} />
+          <Route path="/dashboard/assignments" element={<Assignments />} />
+          <Route path="/dashboard/timetable" element={<Timetable />} />
           <Route path="/dashboard/attendance" element={<Attendance />} />
           <Route path="/dashboard/fees" element={<FeeStructures />} />
           <Route path="/dashboard/invoices" element={<Invoices />} />
