@@ -14,6 +14,11 @@ import {
   Building2,
   ClipboardList,
   LucideIcon,
+  ScrollText,
+  User,
+  Heart,
+  Wallet,
+  FolderOpen,
 } from "lucide-react";
 import { UserRole } from "@/contexts/AuthContext";
 
