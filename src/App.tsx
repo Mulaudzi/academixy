@@ -25,6 +25,14 @@ import AccountingLedger from "./pages/AccountingLedger";
 import Templates from "./pages/Templates";
 import BulkMessaging from "./pages/BulkMessaging";
 import NotificationLogs from "./pages/NotificationLogs";
+import Library from "./pages/Library";
+import Transport from "./pages/Transport";
+import Health from "./pages/Health";
+import Discipline from "./pages/Discipline";
+import Events from "./pages/Events";
+import Alumni from "./pages/Alumni";
+import Reports from "./pages/Reports";
+import Analytics from "./pages/Analytics";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -58,6 +66,14 @@ const App = () => (
           <Route path="/dashboard/communication" element={<Templates />} />
           <Route path="/dashboard/communication/bulk" element={<BulkMessaging />} />
           <Route path="/dashboard/communication/logs" element={<NotificationLogs />} />
+          <Route path="/dashboard/library" element={<Library />} />
+          <Route path="/dashboard/transport" element={<Transport />} />
+          <Route path="/dashboard/health" element={<Health />} />
+          <Route path="/dashboard/discipline" element={<Discipline />} />
+          <Route path="/dashboard/events" element={<Events />} />
+          <Route path="/dashboard/alumni" element={<Alumni />} />
+          <Route path="/dashboard/reports" element={<Reports />} />
+          <Route path="/dashboard/analytics" element={<Analytics />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>

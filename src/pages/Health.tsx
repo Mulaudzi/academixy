@@ -1,0 +1,401 @@
+import { useState } from "react";
+import {
+  Heart,
+  Plus,
+  Search,
+  AlertTriangle,
+  Activity,
+  Pill,
+  FileText,
+  Edit,
+  Trash2,
+  MoreVertical,
+  Phone,
+  Calendar,
+} from "lucide-react";
+import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { toast } from "sonner";
+
+interface HealthRecord {
+  id: string;
+  studentId: string;
+  studentName: string;
+  class: string;
+  bloodType: string;
+  allergies: string[];
+  medicalConditions: string[];
+  medications: string[];
+  emergencyContact: string;
+  emergencyPhone: string;
+  doctorName: string;
+  doctorPhone: string;
+  lastCheckup: string;
+  vaccinationsUpToDate: boolean;
+}
+
+interface HealthIncident {
+  id: string;
+  studentId: string;
+  studentName: string;
+  date: string;
+  type: "injury" | "illness" | "emergency" | "routine";
+  description: string;
+  actionTaken: string;
+  reportedBy: string;
+  parentNotified: boolean;
+  status: "resolved" | "ongoing" | "referred";
+}
+
+const mockRecords: HealthRecord[] = [
+  { id: "H001", studentId: "S001", studentName: "Sarah Johnson", class: "Grade 10A", bloodType: "O+", allergies: ["Peanuts", "Penicillin"], medicalConditions: ["Asthma"], medications: ["Ventolin inhaler"], emergencyContact: "Mary Johnson", emergencyPhone: "+27 82 123 4567", doctorName: "Dr. Smith", doctorPhone: "+27 21 555 1234", lastCheckup: "2024-01-15", vaccinationsUpToDate: true },
+  { id: "H002", studentId: "S002", studentName: "James Johnson", class: "Grade 8B", bloodType: "A+", allergies: [], medicalConditions: [], medications: [], emergencyContact: "Mary Johnson", emergencyPhone: "+27 82 123 4567", doctorName: "Dr. Smith", doctorPhone: "+27 21 555 1234", lastCheckup: "2024-02-20", vaccinationsUpToDate: true },
+  { id: "H003", studentId: "S003", studentName: "Peter Van Der Merwe", class: "Grade 11A", bloodType: "B+", allergies: ["Bee stings"], medicalConditions: ["Diabetes Type 1"], medications: ["Insulin"], emergencyContact: "Lisa Van Der Merwe", emergencyPhone: "+27 83 345 6789", doctorName: "Dr. Patel", doctorPhone: "+27 21 555 5678", lastCheckup: "2024-03-01", vaccinationsUpToDate: true },
+  { id: "H004", studentId: "S004", studentName: "Thabo Nkosi", class: "Grade 9A", bloodType: "AB+", allergies: ["Lactose"], medicalConditions: [], medications: [], emergencyContact: "David Nkosi", emergencyPhone: "+27 84 456 7890", doctorName: "Dr. Mokoena", doctorPhone: "+27 21 555 9012", lastCheckup: "2024-01-30", vaccinationsUpToDate: false },
+];
+
+const mockIncidents: HealthIncident[] = [
+  { id: "I001", studentId: "S001", studentName: "Sarah Johnson", date: "2024-03-10", type: "illness", description: "Asthma attack during PE class", actionTaken: "Administered inhaler, student rested in sick bay for 30 minutes", reportedBy: "Mr. James Miller", parentNotified: true, status: "resolved" },
+  { id: "I002", studentId: "S003", studentName: "Peter Van Der Merwe", date: "2024-03-12", type: "routine", description: "Insulin check and administration", actionTaken: "Blood sugar level checked, insulin administered as prescribed", reportedBy: "School Nurse", parentNotified: false, status: "resolved" },
+  { id: "I003", studentId: "S002", studentName: "James Johnson", date: "2024-03-14", type: "injury", description: "Minor cut on hand during Art class", actionTaken: "Wound cleaned and bandaged", reportedBy: "Mrs. Walsh", parentNotified: false, status: "resolved" },
+  { id: "I004", studentId: "S004", studentName: "Thabo Nkosi", date: "2024-03-15", type: "illness", description: "Complained of stomach pain and nausea", actionTaken: "Resting in sick bay, parents contacted for pickup", reportedBy: "Class Teacher", parentNotified: true, status: "ongoing" },
+];
+
+const Health = () => {
+  const [records, setRecords] = useState<HealthRecord[]>(mockRecords);
+  const [incidents, setIncidents] = useState<HealthIncident[]>(mockIncidents);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [isAddRecordOpen, setIsAddRecordOpen] = useState(false);
+  const [isAddIncidentOpen, setIsAddIncidentOpen] = useState(false);
+
+  const filteredRecords = records.filter((r) =>
+    r.studentName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    r.class.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  const studentsWithAllergies = records.filter((r) => r.allergies.length > 0).length;
+  const studentsWithConditions = records.filter((r) => r.medicalConditions.length > 0).length;
+  const ongoingIncidents = incidents.filter((i) => i.status === "ongoing").length;
+
+  const getTypeColor = (type: string) => {
+    switch (type) {
+      case "emergency": return "destructive";
+      case "injury": return "secondary";
+      case "illness": return "default";
+      default: return "outline";
+    }
+  };
+
+  return (
+    <DashboardLayout>
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="font-display text-3xl font-bold text-foreground">Health Records</h1>
+            <p className="text-muted-foreground mt-1">Manage student health records and incidents</p>
+          </div>
+          <div className="flex gap-3">
+            <Dialog open={isAddIncidentOpen} onOpenChange={setIsAddIncidentOpen}>
+              <DialogTrigger asChild>
+                <Button variant="outline">
+                  <Activity className="w-4 h-4 mr-2" />
+                  Log Incident
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader><DialogTitle>Log Health Incident</DialogTitle></DialogHeader>
+                <div className="space-y-4 mt-4">
+                  <div>
+                    <Label>Student</Label>
+                    <Select>
+                      <SelectTrigger><SelectValue placeholder="Select student" /></SelectTrigger>
+                      <SelectContent>
+                        {records.map((r) => (<SelectItem key={r.id} value={r.studentId}>{r.studentName}</SelectItem>))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div><Label>Date</Label><Input type="date" /></div>
+                    <div>
+                      <Label>Type</Label>
+                      <Select>
+                        <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="injury">Injury</SelectItem>
+                          <SelectItem value="illness">Illness</SelectItem>
+                          <SelectItem value="emergency">Emergency</SelectItem>
+                          <SelectItem value="routine">Routine</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div><Label>Description</Label><Textarea placeholder="Describe the incident..." rows={3} /></div>
+                  <div><Label>Action Taken</Label><Textarea placeholder="What actions were taken..." rows={2} /></div>
+                  <Button className="w-full" onClick={() => { setIsAddIncidentOpen(false); toast.success("Incident logged"); }}>Log Incident</Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+            <Dialog open={isAddRecordOpen} onOpenChange={setIsAddRecordOpen}>
+              <DialogTrigger asChild>
+                <Button variant="gold">
+                  <Plus className="w-4 h-4 mr-2" />
+                  Add Record
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-lg">
+                <DialogHeader><DialogTitle>Add Health Record</DialogTitle></DialogHeader>
+                <div className="space-y-4 mt-4">
+                  <div>
+                    <Label>Student</Label>
+                    <Select>
+                      <SelectTrigger><SelectValue placeholder="Select student" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="new">New Student Record</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div><Label>Blood Type</Label>
+                      <Select>
+                        <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
+                        <SelectContent>
+                          {["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((t) => (<SelectItem key={t} value={t}>{t}</SelectItem>))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div><Label>Last Checkup</Label><Input type="date" /></div>
+                  </div>
+                  <div><Label>Allergies (comma-separated)</Label><Input placeholder="e.g., Peanuts, Penicillin" /></div>
+                  <div><Label>Medical Conditions</Label><Input placeholder="e.g., Asthma, Diabetes" /></div>
+                  <div><Label>Current Medications</Label><Input placeholder="e.g., Insulin, Ventolin" /></div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div><Label>Emergency Contact</Label><Input placeholder="Contact name" /></div>
+                    <div><Label>Emergency Phone</Label><Input placeholder="+27 XX XXX XXXX" /></div>
+                  </div>
+                  <Button className="w-full" onClick={() => { setIsAddRecordOpen(false); toast.success("Health record added"); }}>Add Record</Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
+        </div>
+
+        {/* Stats */}
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                  <FileText className="w-5 h-5 text-primary" />
+                </div>
+                <div>
+                  <p className="text-2xl font-bold">{records.length}</p>
+                  <p className="text-sm text-muted-foreground">Total Records</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-warning/10 flex items-center justify-center">
+                  <AlertTriangle className="w-5 h-5 text-warning" />
+                </div>
+                <div>
+                  <p className="text-2xl font-bold">{studentsWithAllergies}</p>
+                  <p className="text-sm text-muted-foreground">With Allergies</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-accent/10 flex items-center justify-center">
+                  <Pill className="w-5 h-5 text-accent" />
+                </div>
+                <div>
+                  <p className="text-2xl font-bold">{studentsWithConditions}</p>
+                  <p className="text-sm text-muted-foreground">Medical Conditions</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-destructive/10 flex items-center justify-center">
+                  <Activity className="w-5 h-5 text-destructive" />
+                </div>
+                <div>
+                  <p className="text-2xl font-bold">{ongoingIncidents}</p>
+                  <p className="text-sm text-muted-foreground">Ongoing Incidents</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <Tabs defaultValue="records" className="space-y-4">
+          <TabsList>
+            <TabsTrigger value="records">Health Records</TabsTrigger>
+            <TabsTrigger value="incidents">Incidents Log</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="records" className="space-y-4">
+            <Card>
+              <CardContent className="p-4">
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                  <Input placeholder="Search students..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="pl-10" />
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent className="p-0">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Student</TableHead>
+                      <TableHead>Blood Type</TableHead>
+                      <TableHead>Allergies</TableHead>
+                      <TableHead>Conditions</TableHead>
+                      <TableHead>Emergency Contact</TableHead>
+                      <TableHead>Last Checkup</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredRecords.map((record) => (
+                      <TableRow key={record.id}>
+                        <TableCell>
+                          <div>
+                            <p className="font-medium">{record.studentName}</p>
+                            <p className="text-sm text-muted-foreground">{record.class}</p>
+                          </div>
+                        </TableCell>
+                        <TableCell><Badge variant="outline">{record.bloodType}</Badge></TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {record.allergies.length > 0 ? record.allergies.map((a, i) => (
+                              <Badge key={i} variant="destructive" className="text-xs">{a}</Badge>
+                            )) : <span className="text-muted-foreground">None</span>}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {record.medicalConditions.length > 0 ? record.medicalConditions.map((c, i) => (
+                              <Badge key={i} variant="secondary" className="text-xs">{c}</Badge>
+                            )) : <span className="text-muted-foreground">None</span>}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="text-sm">
+                            <p>{record.emergencyContact}</p>
+                            <p className="text-muted-foreground flex items-center gap-1"><Phone className="w-3 h-3" /> {record.emergencyPhone}</p>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-1 text-sm">
+                            <Calendar className="w-3 h-3" />
+                            {new Date(record.lastCheckup).toLocaleDateString()}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><MoreVertical className="w-4 h-4" /></Button></DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem><Edit className="w-4 h-4 mr-2" /> Edit</DropdownMenuItem>
+                              <DropdownMenuItem className="text-destructive"><Trash2 className="w-4 h-4 mr-2" /> Delete</DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="incidents" className="space-y-4">
+            <Card>
+              <CardContent className="p-0">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Student</TableHead>
+                      <TableHead>Type</TableHead>
+                      <TableHead>Description</TableHead>
+                      <TableHead>Action Taken</TableHead>
+                      <TableHead>Parent Notified</TableHead>
+                      <TableHead>Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {incidents.map((incident) => (
+                      <TableRow key={incident.id}>
+                        <TableCell>{new Date(incident.date).toLocaleDateString()}</TableCell>
+                        <TableCell className="font-medium">{incident.studentName}</TableCell>
+                        <TableCell><Badge variant={getTypeColor(incident.type)}>{incident.type}</Badge></TableCell>
+                        <TableCell className="max-w-[200px] truncate">{incident.description}</TableCell>
+                        <TableCell className="max-w-[200px] truncate">{incident.actionTaken}</TableCell>
+                        <TableCell>
+                          <Badge variant={incident.parentNotified ? "default" : "outline"}>
+                            {incident.parentNotified ? "Yes" : "No"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={incident.status === "resolved" ? "default" : incident.status === "ongoing" ? "secondary" : "destructive"}>
+                            {incident.status}
+                          </Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
+      </div>
+    </DashboardLayout>
+  );
+};
+
+export default Health;
