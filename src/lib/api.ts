@@ -2,7 +2,7 @@
  * API Service - Centralized API client for Academixy
  */
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
+const API_BASE_URL = 'https://www.academixy.com/api';
 
 interface ApiResponse<T = any> {
   success: boolean;
