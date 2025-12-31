@@ -44,6 +44,10 @@ import Admissions from "./pages/Admissions";
 import Payroll from "./pages/Payroll";
 import Tasks from "./pages/Tasks";
 import TestAgent from "./pages/developer/TestAgent";
+import SchemaEditor from "./pages/developer/SchemaEditor";
+import ApiTester from "./pages/developer/ApiTester";
+import Schools from "./pages/Schools";
+import ForgotPassword from "./pages/ForgotPassword";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -58,6 +62,7 @@ const App = () => (
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/login" element={<Login />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/demo" element={<Demo />} />
             <Route path="/dashboard" element={<Dashboard />} />
             {/* People */}
@@ -102,6 +107,9 @@ const App = () => (
             <Route path="/dashboard/tasks" element={<Tasks />} />
             {/* Developer */}
             <Route path="/dashboard/developer/test-agent" element={<TestAgent />} />
+            <Route path="/dashboard/developer/schema" element={<SchemaEditor />} />
+            <Route path="/dashboard/developer/api-tester" element={<ApiTester />} />
+            <Route path="/dashboard/schools" element={<Schools />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>
