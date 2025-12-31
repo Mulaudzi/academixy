@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { motion } from "framer-motion";
 import {
   Users,
@@ -25,6 +26,7 @@ import {
   ParentWidgets,
   StaffWidgets,
 } from "@/components/dashboard/roles";
+import { AnnouncementModal } from "@/components/modals/AnnouncementModal";
 
 // Stats configurations per role
 const roleStats = {
@@ -94,6 +96,7 @@ const roleDescriptions = {
 
 const Dashboard = () => {
   const { currentViewRole, user } = useAuth();
+  const [isAnnouncementOpen, setIsAnnouncementOpen] = useState(false);
 
   const stats = roleStats[currentViewRole] || roleStats.admin;
   const title = roleTitles[currentViewRole] || "Dashboard";
@@ -121,6 +124,8 @@ const Dashboard = () => {
   };
 
   return (
+    <>
+      <AnnouncementModal open={isAnnouncementOpen} onOpenChange={setIsAnnouncementOpen} />
     <DashboardLayout>
       <div className="space-y-8">
         {/* Page Header */}
@@ -136,7 +141,7 @@ const Dashboard = () => {
               <Calendar className="w-4 h-4 mr-2" />
               {new Date().toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric" })}
             </Button>
-            <Button variant="gold">
+            <Button variant="gold" onClick={() => setIsAnnouncementOpen(true)}>
               <Bell className="w-4 h-4 mr-2" />
               {currentViewRole === "student" ? "My Notifications" : "Announcements"}
             </Button>
@@ -179,6 +184,7 @@ const Dashboard = () => {
         {renderRoleWidgets()}
       </div>
     </DashboardLayout>
+    </>
   );
 };
 
