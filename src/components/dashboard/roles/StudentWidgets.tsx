@@ -5,7 +5,7 @@ import { MetricChart } from "../widgets/MetricChart";
 import { TaskList } from "../widgets/TaskList";
 import { AlertWidget } from "../widgets/AlertWidget";
 import { ProfileInsights } from "../widgets/ProfileInsights";
-import { MessagesWidget, RealtimeActivity } from "../widgets";
+import { MessagesWidget, RealtimeActivity, ScheduleWidget, AchievementsWidget } from "../widgets";
 import { DashboardSkeleton } from "./DeveloperWidgets";
 
 export const StudentWidgets = () => {
@@ -46,8 +46,37 @@ export const StudentWidgets = () => {
     { id: 1, message: "No upcoming activities", type: "info" as const },
   ];
 
+  const todaySchedule = [
+    { id: 1, subject: "Mathematics", time: "08:00 - 09:30", room: "Room 101", teacher: "Mr. Smith", type: "class" as const },
+    { id: 2, subject: "English", time: "10:00 - 11:00", room: "Room 203", teacher: "Mrs. Johnson", type: "class" as const },
+    { id: 3, subject: "Science", time: "11:30 - 12:30", room: "Lab 2", teacher: "Dr. Brown", type: "class" as const },
+    { id: 4, subject: "History Test", time: "14:00 - 15:30", room: "Hall A", type: "exam" as const },
+  ];
+
+  const achievements = [
+    { id: 1, title: "Perfect Attendance", description: "No absences this term", icon: "trophy" as const, earned: true, date: "Nov 2024" },
+    { id: 2, title: "Top Performer", description: "Top 10% in class", icon: "star" as const, earned: true, date: "Oct 2024" },
+    { id: 3, title: "Assignment Streak", description: "10 on-time submissions", icon: "target" as const, earned: false },
+    { id: 4, title: "Honor Roll", description: "Average above 85%", icon: "award" as const, earned: false },
+  ];
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <ScheduleWidget items={todaySchedule} title="Today's Classes" onViewAll={() => navigate("/dashboard/timetable")} />
+
+      <AchievementsWidget achievements={achievements} title="My Achievements" />
+
+      <ProfileInsights
+        title="My Profile"
+        completionPercent={85}
+        insights={[
+          { id: 1, label: "Add profile photo", type: "action", actionLabel: "Upload" },
+          { id: 2, label: "Emergency contact added", type: "info" },
+          { id: 3, label: "Medical info updated", type: "info" },
+        ]}
+        onViewProfile={() => navigate("/dashboard/student-profile")}
+      />
+
       <ActivityList
         title="My Recent Grades"
         activities={recentGrades}
@@ -62,15 +91,12 @@ export const StudentWidgets = () => {
         onViewMore={() => navigate("/dashboard/attendance")}
       />
 
-      <ProfileInsights
-        title="My Profile"
-        completionPercent={85}
-        insights={[
-          { id: 1, label: "Add profile photo", type: "action", actionLabel: "Upload" },
-          { id: 2, label: "Emergency contact added", type: "info" },
-          { id: 3, label: "Medical info updated", type: "info" },
-        ]}
-        onViewProfile={() => navigate("/dashboard/student-profile")}
+      <MetricChart
+        title="My Subject Performance"
+        subtitle="Current term average: 78%"
+        data={gradeData}
+        type="bar"
+        onViewMore={() => navigate("/dashboard/grades")}
       />
 
       <div className="lg:col-span-2">
@@ -89,19 +115,11 @@ export const StudentWidgets = () => {
 
       <div className="lg:col-span-2">
         <ActivityList
-          title="Messages from Parents"
+          title="Messages from Teachers"
           activities={metrics.activities.slice(0, 3)}
           viewAllHref="/dashboard/notification-logs"
         />
       </div>
-
-      <MetricChart
-        title="My Subject Performance"
-        subtitle="Current term average: 78%"
-        data={gradeData}
-        type="bar"
-        onViewMore={() => navigate("/dashboard/grades")}
-      />
 
       <MessagesWidget onViewAll={() => navigate("/dashboard/notification-logs")} />
 

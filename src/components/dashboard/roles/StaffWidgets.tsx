@@ -5,8 +5,9 @@ import { MetricChart } from "../widgets/MetricChart";
 import { TaskList } from "../widgets/TaskList";
 import { AlertWidget } from "../widgets/AlertWidget";
 import { ProfileInsights } from "../widgets/ProfileInsights";
-import { MessagesWidget, RealtimeActivity } from "../widgets";
+import { MessagesWidget, RealtimeActivity, QuickStatsWidget, ScheduleWidget } from "../widgets";
 import { DashboardSkeleton } from "./DeveloperWidgets";
+import { Briefcase, ClipboardCheck, CreditCard, Calendar } from "lucide-react";
 
 export const StaffWidgets = () => {
   const navigate = useNavigate();
@@ -32,6 +33,13 @@ export const StaffWidgets = () => {
     { name: "Other", value: 20 },
   ];
 
+  const resourceUsage = [
+    { name: "Library", value: 95 },
+    { name: "Transport", value: 72 },
+    { name: "Labs", value: 58 },
+    { name: "Equipment", value: 45 },
+  ];
+
   const assignedTasks = metrics.tasks.map(t => ({
     ...t,
     status: t.status as "pending" | "in_progress" | "completed" | "overdue",
@@ -47,8 +55,32 @@ export const StaffWidgets = () => {
     { id: 1, message: "No recent activity", time: "—", type: "info" },
   ];
 
+  const staffStats = [
+    { id: 1, label: "Pending Tasks", value: "8", icon: ClipboardCheck, change: -10 },
+    { id: 2, label: "Processed Today", value: "15", icon: Briefcase, change: 5 },
+    { id: 3, label: "Leave Balance", value: "8 days", icon: Calendar },
+    { id: 4, label: "Last Payroll", value: "Nov 25", icon: CreditCard },
+  ];
+
+  const todaySchedule = [
+    { id: 1, subject: "Morning Briefing", time: "08:00 - 08:30", room: "Office", type: "meeting" as const },
+    { id: 2, subject: "Library Inventory", time: "09:00 - 12:00", room: "Library", type: "class" as const },
+    { id: 3, subject: "Transport Scheduling", time: "13:00 - 14:30", room: "Transport Office", type: "class" as const },
+    { id: 4, subject: "Team Meeting", time: "15:00 - 16:00", room: "Conference B", type: "meeting" as const },
+  ];
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <QuickStatsWidget stats={staffStats} title="My Overview" icon={Briefcase} />
+
+      <ScheduleWidget items={todaySchedule} title="Today's Schedule" onViewAll={() => navigate("/dashboard/tasks")} />
+
+      <AlertWidget
+        title="Collaboration Alerts"
+        alerts={collaborationAlerts}
+        onViewAll={() => navigate("/dashboard/tasks")}
+      />
+
       <div className="lg:col-span-2">
         <TaskList
           title="My Assigned Tasks"
@@ -58,12 +90,6 @@ export const StaffWidgets = () => {
         />
       </div>
 
-      <AlertWidget
-        title="Collaboration Alerts"
-        alerts={collaborationAlerts}
-        onViewAll={() => navigate("/dashboard/tasks")}
-      />
-
       <ProfileInsights
         title="My Profile"
         insights={[
@@ -72,6 +98,14 @@ export const StaffWidgets = () => {
           { id: 3, label: "Performance review due", type: "warning", actionLabel: "Prepare" },
         ]}
         onViewProfile={() => navigate("/dashboard/staff-profile")}
+      />
+
+      <MetricChart
+        title="Resource Usage"
+        subtitle="Items processed this week"
+        data={resourceUsage}
+        type="bar"
+        onViewMore={() => navigate("/dashboard/library")}
       />
 
       <TaskList

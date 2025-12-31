@@ -7,6 +7,9 @@ import { AlertWidget } from "../widgets/AlertWidget";
 import { ProfileInsights } from "../widgets/ProfileInsights";
 import { MessagesWidget } from "../widgets/MessagesWidget";
 import { RealtimeActivity } from "../widgets/RealtimeActivity";
+import { SystemHealthWidget } from "../widgets/SystemHealthWidget";
+import { ApiErrorWidget } from "../widgets/ApiErrorWidget";
+import { UserSessionsWidget } from "../widgets/UserSessionsWidget";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 
@@ -67,8 +70,21 @@ export const DeveloperWidgets = () => {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <SystemHealthWidget 
+        uptime="99.9%"
+        activeSessions={45}
+        apiCalls={1200}
+        cpuUsage={35}
+        memoryUsage={62}
+        lastBackup="2 hours ago"
+      />
+
+      <ApiErrorWidget onRefresh={() => {}} onViewAll={() => navigate("/dashboard/developer/api-tester")} />
+
+      <UserSessionsWidget totalActive={45} onViewAll={() => navigate("/dashboard/analytics")} />
+
       <MetricChart
-        title="System Health"
+        title="System Health Trend"
         subtitle="Uptime: 99.9% | Active Sessions: 45"
         data={systemHealthData}
         type="area"
@@ -124,6 +140,12 @@ export const DeveloperWidgets = () => {
         ]}
         onViewProfile={() => navigate("/dashboard/developer/test-agent")}
       />
+
+      <MessagesWidget onViewAll={() => navigate("/dashboard/notification-logs")} />
+
+      <div className="lg:col-span-2">
+        <RealtimeActivity limit={8} onViewAll={() => navigate("/dashboard/reports")} />
+      </div>
     </div>
   );
 };

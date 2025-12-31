@@ -5,8 +5,9 @@ import { MetricChart } from "../widgets/MetricChart";
 import { TaskList } from "../widgets/TaskList";
 import { AlertWidget } from "../widgets/AlertWidget";
 import { ProfileInsights } from "../widgets/ProfileInsights";
-import { MessagesWidget, RealtimeActivity } from "../widgets";
+import { MessagesWidget, RealtimeActivity, QuickStatsWidget } from "../widgets";
 import { DashboardSkeleton } from "./DeveloperWidgets";
+import { Building2, Users, TrendingUp, CreditCard } from "lucide-react";
 
 export const MasterWidgets = () => {
   const navigate = useNavigate();
@@ -22,6 +23,15 @@ export const MasterWidgets = () => {
     { name: "School C", value: 6100000 },
     { name: "School D", value: 4200000 },
     { name: "School E", value: 3800000 },
+  ];
+
+  const revenueTrends = [
+    { name: "Jul", value: 4200000 },
+    { name: "Aug", value: 4800000 },
+    { name: "Sep", value: 5100000 },
+    { name: "Oct", value: 5500000 },
+    { name: "Nov", value: 5800000 },
+    { name: "Dec", value: 6200000 },
   ];
 
   const enrollmentTrends = metrics.chartData.attendance || [
@@ -43,8 +53,17 @@ export const MasterWidgets = () => {
     { id: 3, title: "School B - 88% grade average", due: "Top 3", status: "completed" as const },
   ];
 
+  const globalStats = [
+    { id: 1, label: "Total Schools", value: "5", icon: Building2, change: 0 },
+    { id: 2, label: "Total Students", value: "15,420", icon: Users, change: 8 },
+    { id: 3, label: "Revenue (YTD)", value: "R28.5M", icon: CreditCard, change: 12 },
+    { id: 4, label: "Growth Rate", value: "15%", icon: TrendingUp, change: 5 },
+  ];
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <QuickStatsWidget stats={globalStats} title="Global Overview" icon={Building2} />
+
       <div className="lg:col-span-2">
         <MetricChart
           title="Cross-School Revenue"
@@ -56,11 +75,25 @@ export const MasterWidgets = () => {
       </div>
 
       <MetricChart
+        title="Revenue Trends"
+        subtitle="Monthly growth"
+        data={revenueTrends}
+        type="line"
+        onViewMore={() => navigate("/dashboard/accounting")}
+      />
+
+      <MetricChart
         title="Enrollment Trends"
         subtitle="New students per month"
         data={enrollmentTrends}
-        type="line"
+        type="area"
         onViewMore={() => navigate("/dashboard/admissions")}
+      />
+
+      <AlertWidget
+        title="Cross-School Alerts"
+        alerts={metrics.alerts}
+        onViewAll={() => navigate("/dashboard/schools")}
       />
 
       <TaskList
@@ -73,12 +106,6 @@ export const MasterWidgets = () => {
         title="Master Activity Log"
         activities={masterActivity}
         viewAllHref="/dashboard/reports"
-      />
-
-      <AlertWidget
-        title="Alerts Overview"
-        alerts={metrics.alerts}
-        onViewAll={() => navigate("/dashboard/schools")}
       />
 
       <div className="lg:col-span-2">
