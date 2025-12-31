@@ -83,7 +83,7 @@ ADD COLUMN IF NOT EXISTS notes TEXT NULL AFTER performance_rating;
 -- =====================================================
 
 ALTER TABLE parents
-ADD COLUMN IF NOT EXISTS title ENUM('Mr', 'Mrs', 'Ms', 'Dr', 'Prof', 'Rev') NULL BEFORE first_name,
+ADD COLUMN IF NOT EXISTS title ENUM('Mr', 'Mrs', 'Ms', 'Dr', 'Prof', 'Rev') NULL AFTER id,
 ADD COLUMN IF NOT EXISTS middle_name VARCHAR(100) NULL AFTER first_name,
 ADD COLUMN IF NOT EXISTS nationality VARCHAR(100) NULL AFTER id_number,
 ADD COLUMN IF NOT EXISTS passport_number VARCHAR(50) NULL AFTER nationality,
@@ -108,7 +108,7 @@ ADD COLUMN IF NOT EXISTS notes TEXT NULL AFTER annual_income_range;
 -- =====================================================
 
 ALTER TABLE staff
-ADD COLUMN IF NOT EXISTS title ENUM('Mr', 'Mrs', 'Ms', 'Dr', 'Prof') NULL BEFORE first_name,
+ADD COLUMN IF NOT EXISTS title ENUM('Mr', 'Mrs', 'Ms', 'Dr', 'Prof') NULL AFTER id,
 ADD COLUMN IF NOT EXISTS middle_name VARCHAR(100) NULL AFTER first_name,
 ADD COLUMN IF NOT EXISTS admin_level ENUM('basic', 'intermediate', 'full') DEFAULT 'basic' AFTER position,
 ADD COLUMN IF NOT EXISTS permissions_set_json JSON NULL AFTER admin_level,
