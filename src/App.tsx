@@ -38,8 +38,9 @@ import Alumni from "./pages/Alumni";
 import Reports from "./pages/Reports";
 import Analytics from "./pages/Analytics";
 import Settings from "./pages/Settings";
+import Admissions from "./pages/Admissions";
+import Payroll from "./pages/Payroll";
 import NotFound from "./pages/NotFound";
-
 const queryClient = new QueryClient();
 
 const App = () => (
@@ -90,6 +91,8 @@ const App = () => (
           <Route path="/dashboard/reports" element={<Reports />} />
           <Route path="/dashboard/analytics" element={<Analytics />} />
           <Route path="/dashboard/settings" element={<Settings />} />
+          <Route path="/dashboard/admissions" element={<Admissions />} />
+          <Route path="/dashboard/payroll" element={<Payroll />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>
