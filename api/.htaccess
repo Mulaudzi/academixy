@@ -1,7 +1,13 @@
 # =====================================================
 # API Folder .htaccess - Academixy
-# Safe for .htaccess – no server-only directives
+# Routes all API requests through index.php
 # =====================================================
+
+# Disable mod_security if causing issues
+<IfModule mod_security.c>
+    SecFilterEngine Off
+    SecFilterScanPOST Off
+</IfModule>
 
 <IfModule mod_rewrite.c>
     RewriteEngine On

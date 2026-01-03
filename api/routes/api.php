@@ -40,6 +40,20 @@ function handleRoute($method, $uri, $params) {
         'GET:test' => fn($p) => ['success' => true, 'message' => 'API is working', 'timestamp' => date('Y-m-d H:i:s')],
         'POST:test' => fn($p) => ['success' => true, 'message' => 'POST is working', 'data' => $p],
         
+        // ==================== DEBUG ENDPOINT ====================
+        'POST:debug/hash' => fn($p) => [
+            'success' => true,
+            'password' => $p['password'] ?? 'test123',
+            'hash' => password_hash($p['password'] ?? 'test123', PASSWORD_ARGON2ID),
+            'algorithm' => 'ARGON2ID'
+        ],
+        'POST:debug/verify' => fn($p) => [
+            'success' => true,
+            'password' => $p['password'] ?? '',
+            'hash' => $p['hash'] ?? '',
+            'valid' => password_verify($p['password'] ?? '', $p['hash'] ?? '')
+        ],
+        
         // ==================== AUTH ====================
         'POST:auth/login' => fn($p) => (new AuthController())->login($p),
         'POST:auth/register' => fn($p) => (new AuthController())->register($p),

@@ -18,30 +18,47 @@ class AuthController {
         $email = $data['email'] ?? '';
         $password = $data['password'] ?? '';
 
+        // Debug log for troubleshooting
+        error_log("Login attempt for email: " . $email);
+
         if (empty($email) || empty($password)) {
             return $this->error('Email and password are required', 400);
         }
 
-        // Find user
-        $stmt = $this->db->prepare("
-            SELECT u.*, r.role_name as role, s.name as school_name
-            FROM users u
-            LEFT JOIN user_roles ur ON u.id = ur.user_id
-            LEFT JOIN roles r ON ur.role_id = r.id
-            LEFT JOIN schools s ON u.school_id = s.id
-            WHERE u.email = ? AND u.status = 'active'
-            LIMIT 1
-        ");
-        $stmt->execute([$email]);
-        $user = $stmt->fetch();
+        // Find user - try multiple approaches for robustness
+        try {
+            $stmt = $this->db->prepare("
+                SELECT u.*, r.role_name as role, s.name as school_name
+                FROM users u
+                LEFT JOIN user_roles ur ON u.id = ur.user_id
+                LEFT JOIN roles r ON ur.role_id = r.id
+                LEFT JOIN schools s ON u.school_id = s.id
+                WHERE u.email = ? AND u.status = 'active'
+                LIMIT 1
+            ");
+            $stmt->execute([$email]);
+            $user = $stmt->fetch();
+            
+            error_log("User lookup result: " . ($user ? "found user ID " . $user['id'] : "not found"));
+        } catch (Exception $e) {
+            error_log("Database error during login: " . $e->getMessage());
+            return $this->error('Database error during login', 500);
+        }
 
         if (!$user) {
+            error_log("Login failed: User not found for email: " . $email);
             return $this->error('Invalid credentials', 401);
         }
 
-        if (!password_verify($password, $user['password'])) {
+        // Password verification with detailed logging
+        $passwordValid = password_verify($password, $user['password']);
+        error_log("Password verify result: " . ($passwordValid ? "VALID" : "INVALID"));
+        error_log("Stored hash algorithm: " . (strpos($user['password'], '$argon2id$') === 0 ? 'ARGON2ID' : (strpos($user['password'], '$2y$') === 0 ? 'BCRYPT' : 'UNKNOWN')));
+        
+        if (!$passwordValid) {
             // Log failed attempt
             $this->logAudit($user['id'], 'login_failed', 'Invalid password');
+            error_log("Login failed: Invalid password for user: " . $email);
             return $this->error('Invalid credentials', 401);
         }
 
