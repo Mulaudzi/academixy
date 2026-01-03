@@ -1,6 +1,9 @@
 import { Navbar } from "@/components/landing/Navbar";
 import { HeroSection } from "@/components/landing/HeroSection";
+import { DemoPreviewSection } from "@/components/landing/DemoPreviewSection";
+import { RoleDemoSection } from "@/components/landing/RoleDemoSection";
 import { FeaturesSection } from "@/components/landing/FeaturesSection";
+import { StatsShowcaseSection } from "@/components/landing/StatsShowcaseSection";
 import { PricingSection } from "@/components/landing/PricingSection";
 import { TestimonialsSection } from "@/components/landing/TestimonialsSection";
 import { AboutSection } from "@/components/landing/AboutSection";
@@ -13,7 +16,10 @@ const Index = () => {
       <Navbar />
       <main>
         <HeroSection />
+        <DemoPreviewSection />
+        <RoleDemoSection />
         <FeaturesSection />
+        <StatsShowcaseSection />
         <PricingSection />
         <TestimonialsSection />
         <AboutSection />
