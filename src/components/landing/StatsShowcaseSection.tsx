@@ -4,6 +4,7 @@ import {
   TrendingUp, Users, School, Globe, Award, 
   Clock, Shield, Zap, Star
 } from "lucide-react";
+import studentsSportsImage from "@/assets/students-sports.jpg";
 
 const stats = [
   { 
@@ -98,16 +99,17 @@ export function StatsShowcaseSection() {
   const backgroundY = useTransform(scrollYProgress, [0, 1], ["0%", "30%"]);
 
   return (
-    <section ref={sectionRef} className="py-24 bg-gradient-dark relative overflow-hidden">
-      {/* Animated Background */}
-      <motion.div 
-        style={{ y: backgroundY }}
-        className="absolute inset-0"
-      >
-        <div className="absolute inset-0 bg-hero-pattern opacity-40" />
-        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-3xl" />
-        <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-accent/10 rounded-full blur-3xl" />
-      </motion.div>
+    <section id="stats" ref={sectionRef} className="py-24 relative overflow-hidden">
+      {/* Background Image with Overlay */}
+      <div className="absolute inset-0">
+        <img 
+          src={studentsSportsImage} 
+          alt="Students playing sports" 
+          className="w-full h-full object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-background via-background/95 to-background/90" />
+        <div className="absolute inset-0 bg-primary/10" />
+      </div>
 
       <div className="container mx-auto px-4 relative z-10">
         {/* Section Header */}
@@ -122,11 +124,11 @@ export function StatsShowcaseSection() {
             <TrendingUp className="w-4 h-4 text-primary" />
             <span className="text-sm font-medium text-primary">Impact & Growth</span>
           </div>
-          <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold text-secondary-foreground mb-6">
+          <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold text-foreground mb-6">
             Numbers That{" "}
-            <span className="text-gradient-gold">Speak</span>
+            <span className="text-gradient-primary">Speak</span>
           </h2>
-          <p className="text-lg text-secondary-foreground/80">
+          <p className="text-lg text-muted-foreground">
             Join hundreds of schools that have transformed their operations with Academixy.
           </p>
         </motion.div>
@@ -144,17 +146,17 @@ export function StatsShowcaseSection() {
             >
               <div className="relative inline-block mb-4">
                 <div className="absolute inset-0 bg-primary/20 rounded-full blur-xl scale-150 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-                <div className="relative w-16 h-16 mx-auto rounded-full bg-card/10 border border-secondary-foreground/20 flex items-center justify-center group-hover:border-primary/50 transition-colors duration-300">
+                <div className="relative w-16 h-16 mx-auto rounded-full bg-card border border-border flex items-center justify-center group-hover:border-primary/50 transition-colors duration-300 shadow-lg">
                   <stat.icon className={`w-7 h-7 ${stat.color}`} />
                 </div>
               </div>
               <div className={`font-display text-4xl sm:text-5xl font-bold ${stat.color} mb-2`}>
                 <AnimatedCounter value={stat.value} suffix={stat.suffix} />
               </div>
-              <div className="text-lg font-semibold text-secondary-foreground mb-1">
+              <div className="text-lg font-semibold text-foreground mb-1">
                 {stat.label}
               </div>
-              <div className="text-sm text-secondary-foreground/60">
+              <div className="text-sm text-muted-foreground">
                 {stat.description}
               </div>
             </motion.div>
@@ -177,12 +179,12 @@ export function StatsShowcaseSection() {
               viewport={{ once: true }}
               transition={{ duration: 0.4, delay: 0.5 + index * 0.1 }}
               whileHover={{ scale: 1.05 }}
-              className="flex items-center gap-3 px-6 py-3 bg-card/10 backdrop-blur-sm rounded-full border border-secondary-foreground/20 hover:border-primary/50 transition-all duration-300"
+              className="flex items-center gap-3 px-6 py-3 bg-card/90 backdrop-blur-sm rounded-full border border-border hover:border-primary/50 transition-all duration-300 shadow-lg"
             >
-              <achievement.icon className="w-5 h-5 text-accent" />
+              <achievement.icon className="w-5 h-5 text-primary" />
               <div>
-                <div className="text-sm font-medium text-secondary-foreground">{achievement.text}</div>
-                <div className="text-xs text-secondary-foreground/60">{achievement.org}</div>
+                <div className="text-sm font-medium text-foreground">{achievement.text}</div>
+                <div className="text-xs text-muted-foreground">{achievement.org}</div>
               </div>
             </motion.div>
           ))}

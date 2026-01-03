@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight, Play, CheckCircle2, Shield, Users, BookOpen, TrendingUp, CreditCard, Calendar } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import schoolCampusImage from "@/assets/school-campus.jpg";
 
 const stats = [
   { value: "500+", label: "Schools" },
@@ -23,21 +24,29 @@ const liveMetrics = [
   { label: "Classes In Session", value: "2,156", icon: Calendar },
 ];
 
-export function HeroSection() {
+interface HeroSectionProps {
+  onOpenDemo?: () => void;
+}
+
+export function HeroSection({ onOpenDemo }: HeroSectionProps) {
   return (
-    <section className="relative min-h-screen flex items-center pt-20 overflow-hidden">
-      {/* Background */}
-      <div className="absolute inset-0 bg-gradient-dark" />
-      <div className="absolute inset-0 bg-hero-pattern opacity-50" />
-      
-      {/* Animated Grid Background */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,hsl(145_71%_42%/0.05)_1px,transparent_1px),linear-gradient(to_bottom,hsl(145_71%_42%/0.05)_1px,transparent_1px)] bg-[size:60px_60px]" />
+    <section id="hero" className="relative min-h-screen flex items-center pt-20 overflow-hidden">
+      {/* Background Image with Overlay */}
+      <div className="absolute inset-0">
+        <img 
+          src={schoolCampusImage} 
+          alt="School campus" 
+          className="w-full h-full object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-background/95 via-background/85 to-background/70" />
+        <div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-background/50" />
+      </div>
       
       {/* Animated gradient orbs */}
       <motion.div
         animate={{ 
           scale: [1, 1.2, 1],
-          opacity: [0.3, 0.5, 0.3],
+          opacity: [0.2, 0.4, 0.2],
         }}
         transition={{ duration: 8, repeat: Infinity }}
         className="absolute top-1/4 -left-40 w-96 h-96 bg-primary/30 rounded-full blur-3xl"
@@ -45,7 +54,7 @@ export function HeroSection() {
       <motion.div
         animate={{ 
           scale: [1.2, 1, 1.2],
-          opacity: [0.2, 0.4, 0.2],
+          opacity: [0.15, 0.3, 0.15],
         }}
         transition={{ duration: 10, repeat: Infinity }}
         className="absolute bottom-1/4 -right-40 w-[500px] h-[500px] bg-accent/20 rounded-full blur-3xl"
@@ -65,19 +74,19 @@ export function HeroSection() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6 }}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-accent/20 border border-accent/30 mb-6"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/20 border border-primary/30 mb-6"
             >
-              <Shield className="w-4 h-4 text-accent" />
-              <span className="text-sm font-medium text-accent">South Africa's Premier School Platform</span>
+              <Shield className="w-4 h-4 text-primary" />
+              <span className="text-sm font-medium text-primary">South Africa's Premier School Platform</span>
             </motion.div>
 
-            <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl xl:text-7xl font-bold text-secondary-foreground leading-tight mb-6">
+            <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl xl:text-7xl font-bold text-foreground leading-tight mb-6">
               Elevate Your{" "}
-              <span className="text-gradient-gold">School's</span>{" "}
+              <span className="text-gradient-primary">School's</span>{" "}
               Excellence
             </h1>
 
-            <p className="text-lg sm:text-xl text-secondary-foreground/80 font-body leading-relaxed mb-8 max-w-xl mx-auto lg:mx-0">
+            <p className="text-lg sm:text-xl text-muted-foreground font-body leading-relaxed mb-8 max-w-xl mx-auto lg:mx-0">
               The complete school management system trusted by elite private and boarding schools. 
               Streamline administration, enhance learning, and empower every stakeholder.
             </p>
@@ -90,10 +99,10 @@ export function HeroSection() {
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.5, delay: 0.4 + index * 0.1 }}
-                  className="flex items-center gap-2 px-4 py-2 rounded-full bg-primary/20 border border-primary/30"
+                  className="flex items-center gap-2 px-4 py-2 rounded-full bg-card/80 backdrop-blur-sm border border-border"
                 >
                   <CheckCircle2 className="w-4 h-4 text-primary" />
-                  <span className="text-sm font-medium text-secondary-foreground">{feature}</span>
+                  <span className="text-sm font-medium text-foreground">{feature}</span>
                 </motion.div>
               ))}
             </div>
@@ -106,9 +115,14 @@ export function HeroSection() {
                   <ArrowRight className="w-5 h-5 transition-transform group-hover:translate-x-1" />
                 </Button>
               </Link>
-              <Button variant="heroOutline" size="xl" className="w-full sm:w-auto">
+              <Button 
+                variant="outline" 
+                size="xl" 
+                className="w-full sm:w-auto"
+                onClick={onOpenDemo}
+              >
                 <Play className="w-5 h-5" />
-                Watch Overview
+                Try Live Demo
               </Button>
             </div>
 
@@ -122,10 +136,10 @@ export function HeroSection() {
                   transition={{ duration: 0.5, delay: 0.6 + index * 0.1 }}
                   className="text-center"
                 >
-                  <div className="font-display text-2xl sm:text-3xl font-bold text-accent mb-1">
+                  <div className="font-display text-2xl sm:text-3xl font-bold text-primary mb-1">
                     {stat.value}
                   </div>
-                  <div className="text-xs sm:text-sm font-body text-secondary-foreground/60">
+                  <div className="text-xs sm:text-sm font-body text-muted-foreground">
                     {stat.label}
                   </div>
                 </motion.div>
@@ -192,7 +206,7 @@ export function HeroSection() {
                           initial={{ height: 0 }}
                           animate={{ height: `${height}%` }}
                           transition={{ duration: 0.8, delay: 0.8 + i * 0.1 }}
-                          className="flex-1 bg-gradient-to-t from-primary to-primary-light rounded-t group relative"
+                          className="flex-1 bg-gradient-to-t from-primary to-primary/60 rounded-t group relative"
                         >
                           <div className="absolute -top-6 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 text-[10px] text-foreground bg-card px-1 rounded">
                             {height}
@@ -238,9 +252,9 @@ export function HeroSection() {
             <motion.div
               animate={{ y: [0, -10, 0] }}
               transition={{ duration: 4, repeat: Infinity }}
-              className="absolute -top-6 -right-6 w-20 h-20 bg-accent rounded-xl shadow-lg flex items-center justify-center"
+              className="absolute -top-6 -right-6 w-20 h-20 bg-primary rounded-xl shadow-lg flex items-center justify-center"
             >
-              <span className="text-2xl font-display font-bold text-accent-foreground">A+</span>
+              <span className="text-2xl font-display font-bold text-primary-foreground">A+</span>
             </motion.div>
 
             <motion.div
@@ -286,8 +300,8 @@ export function HeroSection() {
         transition={{ duration: 2, repeat: Infinity }}
         className="absolute bottom-8 left-1/2 -translate-x-1/2"
       >
-        <div className="w-6 h-10 rounded-full border-2 border-secondary-foreground/30 flex items-start justify-center pt-2">
-          <div className="w-1.5 h-3 bg-accent rounded-full" />
+        <div className="w-6 h-10 rounded-full border-2 border-muted-foreground/30 flex items-start justify-center pt-2">
+          <div className="w-1.5 h-3 bg-primary rounded-full" />
         </div>
       </motion.div>
     </section>
