@@ -8,6 +8,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import classroomImage from "@/assets/classroom-students.jpg";
 
 const attendanceData = [
   { day: "Mon", value: 96 },
@@ -50,9 +51,18 @@ export function DemoPreviewSection() {
   const opacity = useTransform(scrollYProgress, [0, 0.2, 0.8, 1], [0, 1, 1, 0]);
 
   return (
-    <section ref={sectionRef} className="py-24 bg-muted/30 relative overflow-hidden">
+    <section id="demo-preview" ref={sectionRef} className="py-24 relative overflow-hidden">
+      {/* Light gradient background */}
+      <div className="absolute inset-0 bg-gradient-to-b from-background via-primary/5 to-background" />
+      
       {/* Background Pattern */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,hsl(var(--border))_1px,transparent_1px),linear-gradient(to_bottom,hsl(var(--border))_1px,transparent_1px)] bg-[size:60px_60px] opacity-30" />
+      <div className="absolute inset-0 bg-[linear-gradient(to_right,hsl(var(--border))_1px,transparent_1px),linear-gradient(to_bottom,hsl(var(--border))_1px,transparent_1px)] bg-[size:60px_60px] opacity-20" />
+      
+      {/* Decorative Image */}
+      <div className="absolute top-0 right-0 w-1/3 h-full opacity-10">
+        <img src={classroomImage} alt="" className="w-full h-full object-cover" />
+        <div className="absolute inset-0 bg-gradient-to-l from-transparent to-background" />
+      </div>
       
       <div className="container mx-auto px-4 relative z-10">
         {/* Section Header */}
@@ -94,7 +104,7 @@ export function DemoPreviewSection() {
                   viewport={{ once: true }}
                   transition={{ duration: 0.5, delay: index * 0.1 }}
                 >
-                  <Card className="border-border/50 hover:shadow-lg transition-all duration-300 hover:-translate-y-1">
+                  <Card className="border-border/50 bg-card/80 backdrop-blur-sm hover:shadow-lg transition-all duration-300 hover:-translate-y-1">
                     <CardContent className="p-5">
                       <div className="flex items-center justify-between mb-3">
                         <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -125,7 +135,7 @@ export function DemoPreviewSection() {
                 viewport={{ once: true }}
                 transition={{ duration: 0.6 }}
               >
-                <Card className="border-border/50">
+                <Card className="border-border/50 bg-card/80 backdrop-blur-sm">
                   <CardHeader className="pb-2">
                     <div className="flex items-center justify-between">
                       <CardTitle className="text-base font-semibold">Weekly Attendance</CardTitle>
@@ -144,7 +154,7 @@ export function DemoPreviewSection() {
                           className="flex flex-col items-center gap-2"
                         >
                           <div 
-                            className="w-10 bg-gradient-to-t from-primary to-primary-light rounded-t-lg relative group"
+                            className="w-10 bg-gradient-to-t from-primary to-primary/60 rounded-t-lg relative group"
                             style={{ height: `${item.value}%` }}
                           >
                             <div className="absolute -top-8 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity bg-foreground text-background text-xs px-2 py-1 rounded">
@@ -170,7 +180,7 @@ export function DemoPreviewSection() {
                 viewport={{ once: true }}
                 transition={{ duration: 0.6 }}
               >
-                <Card className="border-border/50">
+                <Card className="border-border/50 bg-card/80 backdrop-blur-sm">
                   <CardHeader className="pb-2">
                     <div className="flex items-center justify-between">
                       <CardTitle className="text-base font-semibold">Subject Performance</CardTitle>
@@ -222,7 +232,7 @@ export function DemoPreviewSection() {
               viewport={{ once: true }}
               transition={{ duration: 0.6 }}
             >
-              <Card className="border-border/50">
+              <Card className="border-border/50 bg-card/80 backdrop-blur-sm">
                 <CardHeader className="pb-2">
                   <div className="flex items-center justify-between">
                     <CardTitle className="text-base font-semibold">Monthly Fee Collection</CardTitle>
@@ -259,7 +269,7 @@ export function DemoPreviewSection() {
                               style={{ height: `${outstanding}%` }} 
                             />
                             <div 
-                              className="bg-gradient-to-t from-primary to-primary-light flex-1" 
+                              className="bg-gradient-to-t from-primary to-primary/60 flex-1" 
                             />
                           </div>
                           <span className="text-xs text-muted-foreground">{month}</span>
@@ -364,77 +374,57 @@ export function DemoPreviewSection() {
               viewport={{ once: true }}
               transition={{ duration: 0.6, delay: 0.1 }}
             >
-              <Card className="border-border/50">
+              <Card className="border-border/50 bg-card/80 backdrop-blur-sm">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base font-semibold flex items-center gap-2">
                     <Bell className="w-4 h-4 text-primary" />
                     Recent Activity
                   </CardTitle>
                 </CardHeader>
-                <CardContent>
-                  <div className="space-y-3">
-                    {recentActivities.map((activity, index) => (
-                      <motion.div
-                        key={index}
-                        initial={{ opacity: 0, x: 20 }}
-                        whileInView={{ opacity: 1, x: 0 }}
-                        viewport={{ once: true }}
-                        transition={{ duration: 0.4, delay: 0.3 + index * 0.1 }}
-                        className="flex items-start gap-3 p-2 rounded-lg hover:bg-muted/50 transition-colors"
-                      >
-                        <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                          activity.type === "success" ? "bg-success/10" :
-                          activity.type === "info" ? "bg-info/10" :
-                          "bg-warning/10"
-                        }`}>
-                          <activity.icon className={`w-4 h-4 ${
-                            activity.type === "success" ? "text-success" :
-                            activity.type === "info" ? "text-info" :
-                            "text-warning"
-                          }`} />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm text-foreground truncate">{activity.text}</p>
-                          <p className="text-xs text-muted-foreground">{activity.time}</p>
-                        </div>
-                      </motion.div>
-                    ))}
-                  </div>
+                <CardContent className="space-y-3">
+                  {recentActivities.map((activity, index) => (
+                    <motion.div
+                      key={index}
+                      initial={{ opacity: 0, x: 10 }}
+                      whileInView={{ opacity: 1, x: 0 }}
+                      viewport={{ once: true }}
+                      transition={{ duration: 0.4, delay: 0.3 + index * 0.1 }}
+                      className="flex items-start gap-3 p-2 rounded-lg hover:bg-muted/50 transition-colors"
+                    >
+                      <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${
+                        activity.type === "success" ? "bg-success/10" :
+                        activity.type === "info" ? "bg-info/10" : "bg-warning/10"
+                      }`}>
+                        <activity.icon className={`w-4 h-4 ${
+                          activity.type === "success" ? "text-success" :
+                          activity.type === "info" ? "text-info" : "text-warning"
+                        }`} />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm text-foreground">{activity.text}</p>
+                        <p className="text-xs text-muted-foreground">{activity.time}</p>
+                      </div>
+                    </motion.div>
+                  ))}
                 </CardContent>
               </Card>
             </motion.div>
 
-            {/* System Health */}
+            {/* Security Badge */}
             <motion.div
-              initial={{ opacity: 0, x: 20 }}
-              whileInView={{ opacity: 1, x: 0 }}
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.6, delay: 0.2 }}
             >
-              <Card className="border-border/50 bg-gradient-to-br from-success/5 to-transparent">
-                <CardContent className="p-5">
-                  <div className="flex items-center gap-3 mb-4">
-                    <div className="w-10 h-10 rounded-full bg-success/10 flex items-center justify-center">
-                      <Shield className="w-5 h-5 text-success" />
-                    </div>
-                    <div>
-                      <div className="text-sm font-medium text-foreground">System Status</div>
-                      <div className="text-xs text-success">All systems operational</div>
-                    </div>
+              <Card className="border-primary/20 bg-primary/5">
+                <CardContent className="p-4 flex items-center gap-4">
+                  <div className="w-12 h-12 rounded-xl bg-primary/20 flex items-center justify-center">
+                    <Shield className="w-6 h-6 text-primary" />
                   </div>
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-muted-foreground">Database</span>
-                      <span className="text-success">Healthy</span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-muted-foreground">API Response</span>
-                      <span className="text-foreground">45ms</span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-muted-foreground">Uptime</span>
-                      <span className="text-foreground">99.99%</span>
-                    </div>
+                  <div>
+                    <div className="font-semibold text-foreground">POPIA Compliant</div>
+                    <div className="text-xs text-muted-foreground">Your data is secure and protected</div>
                   </div>
                 </CardContent>
               </Card>

@@ -9,6 +9,7 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import teacherStudentImage from "@/assets/teacher-student.jpg";
 
 const roles = [
   {
@@ -90,10 +91,16 @@ export function RoleDemoSection() {
   const currentRole = roles.find(r => r.id === activeRole) || roles[0];
 
   return (
-    <section className="py-24 bg-background relative overflow-hidden">
-      {/* Subtle background */}
-      <div className="absolute top-0 right-0 w-1/2 h-1/2 bg-primary/5 rounded-full blur-3xl" />
-      <div className="absolute bottom-0 left-0 w-1/2 h-1/2 bg-accent/5 rounded-full blur-3xl" />
+    <section id="roles" className="py-24 bg-background relative overflow-hidden">
+      {/* Background image accent */}
+      <div className="absolute bottom-0 left-0 w-1/3 h-2/3 opacity-5">
+        <img src={teacherStudentImage} alt="" className="w-full h-full object-cover" />
+        <div className="absolute inset-0 bg-gradient-to-r from-transparent to-background" />
+      </div>
+      
+      {/* Subtle decorative elements */}
+      <div className="absolute top-20 right-20 w-72 h-72 bg-primary/5 rounded-full blur-3xl" />
+      <div className="absolute bottom-20 left-20 w-96 h-96 bg-accent/5 rounded-full blur-3xl" />
       
       <div className="container mx-auto px-4 relative z-10">
         {/* Section Header */}
@@ -151,7 +158,7 @@ export function RoleDemoSection() {
         >
           <div className="grid lg:grid-cols-2 gap-8">
             {/* Left - Dashboard Preview */}
-            <Card className="border-border/50 overflow-hidden">
+            <Card className="border-border/50 overflow-hidden bg-card/80 backdrop-blur-sm">
               {/* Mock Browser Header */}
               <div className="bg-muted/50 px-4 py-3 border-b border-border flex items-center gap-2">
                 <div className="flex gap-1.5">

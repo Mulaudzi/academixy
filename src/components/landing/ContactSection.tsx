@@ -33,7 +33,9 @@ export function ContactSection() {
   };
 
   return (
-    <section id="contact" className="py-24 bg-background relative overflow-hidden">
+    <section id="contact" className="py-24 relative overflow-hidden">
+      {/* Light gradient background */}
+      <div className="absolute inset-0 bg-gradient-to-b from-muted/20 via-background to-primary/5" />
       <div className="container mx-auto px-4">
         <div className="grid lg:grid-cols-2 gap-16 max-w-6xl mx-auto">
           {/* Left Content */}
