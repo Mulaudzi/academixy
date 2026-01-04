@@ -8,7 +8,6 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -18,8 +17,12 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
 import { Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { FormField } from "@/components/ui/form-field";
+import { useFormValidation, emailPattern, phonePattern } from "@/hooks/useFormValidation";
+import { cn } from "@/lib/utils";
 
 interface Parent {
   id: string;
@@ -40,6 +43,15 @@ interface EditParentModalProps {
   onSave: (parent: Parent) => Promise<void>;
 }
 
+const validationRules = {
+  first_name: { required: true, minLength: 2, maxLength: 50 },
+  last_name: { required: true, minLength: 2, maxLength: 50 },
+  email: { required: true, pattern: emailPattern },
+  phone: { pattern: phonePattern },
+  occupation: { maxLength: 100 },
+  address: { maxLength: 500 },
+};
+
 export const EditParentModal = ({
   open,
   onOpenChange,
@@ -49,6 +61,8 @@ export const EditParentModal = ({
   const [formData, setFormData] = useState<Partial<Parent>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { toast } = useToast();
+  const { validateFieldOnChange, handleBlur, validateAll, clearErrors, getFieldError } = 
+    useFormValidation<Partial<Parent>>(validationRules);
 
   useEffect(() => {
     if (parent) {
@@ -63,16 +77,33 @@ export const EditParentModal = ({
         emergency_contact: parent.emergency_contact,
         status: parent.status,
       });
+      clearErrors();
     }
-  }, [parent]);
+  }, [parent, clearErrors]);
 
   const handleChange = (field: keyof Parent, value: string | boolean) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    if (typeof value === 'string') {
+      validateFieldOnChange(field, value);
+    }
+  };
+
+  const handleFieldBlur = (field: keyof Parent) => {
+    handleBlur(field, formData[field]);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!parent) return;
+
+    if (!validateAll(formData)) {
+      toast({
+        title: "Validation Error",
+        description: "Please fix the errors in the form before submitting.",
+        variant: "destructive",
+      });
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -108,52 +139,58 @@ export const EditParentModal = ({
         </DialogHeader>
         <form onSubmit={handleSubmit}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="first_name">First Name</Label>
+            <FormField label="First Name" htmlFor="first_name" error={getFieldError("first_name")} required>
               <Input
                 id="first_name"
                 value={formData.first_name || ""}
                 onChange={(e) => handleChange("first_name", e.target.value)}
-                required
+                onBlur={() => handleFieldBlur("first_name")}
+                className={cn(getFieldError("first_name") && "border-destructive focus-visible:ring-destructive")}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="last_name">Last Name</Label>
+            </FormField>
+
+            <FormField label="Last Name" htmlFor="last_name" error={getFieldError("last_name")} required>
               <Input
                 id="last_name"
                 value={formData.last_name || ""}
                 onChange={(e) => handleChange("last_name", e.target.value)}
-                required
+                onBlur={() => handleFieldBlur("last_name")}
+                className={cn(getFieldError("last_name") && "border-destructive focus-visible:ring-destructive")}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
+            </FormField>
+
+            <FormField label="Email" htmlFor="email" error={getFieldError("email")} required>
               <Input
                 id="email"
                 type="email"
                 value={formData.email || ""}
                 onChange={(e) => handleChange("email", e.target.value)}
-                required
+                onBlur={() => handleFieldBlur("email")}
+                className={cn(getFieldError("email") && "border-destructive focus-visible:ring-destructive")}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="phone">Phone</Label>
+            </FormField>
+
+            <FormField label="Phone" htmlFor="phone" error={getFieldError("phone")}>
               <Input
                 id="phone"
                 value={formData.phone || ""}
                 onChange={(e) => handleChange("phone", e.target.value)}
+                onBlur={() => handleFieldBlur("phone")}
+                className={cn(getFieldError("phone") && "border-destructive focus-visible:ring-destructive")}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="occupation">Occupation</Label>
+            </FormField>
+
+            <FormField label="Occupation" htmlFor="occupation" error={getFieldError("occupation")}>
               <Input
                 id="occupation"
                 value={formData.occupation || ""}
                 onChange={(e) => handleChange("occupation", e.target.value)}
+                onBlur={() => handleFieldBlur("occupation")}
+                className={cn(getFieldError("occupation") && "border-destructive focus-visible:ring-destructive")}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="status">Status</Label>
+            </FormField>
+
+            <FormField label="Status" htmlFor="status">
               <Select
                 value={formData.status || "active"}
                 onValueChange={(value) => handleChange("status", value)}
@@ -166,16 +203,19 @@ export const EditParentModal = ({
                   <SelectItem value="inactive">Inactive</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="address">Address</Label>
+            </FormField>
+
+            <FormField label="Address" htmlFor="address" error={getFieldError("address")} className="md:col-span-2">
               <Textarea
                 id="address"
                 value={formData.address || ""}
                 onChange={(e) => handleChange("address", e.target.value)}
+                onBlur={() => handleFieldBlur("address")}
                 rows={2}
+                className={cn(getFieldError("address") && "border-destructive focus-visible:ring-destructive")}
               />
-            </div>
+            </FormField>
+
             <div className="flex items-center justify-between md:col-span-2 p-3 border rounded-lg">
               <div>
                 <Label htmlFor="emergency_contact">Emergency Contact</Label>

@@ -8,7 +8,6 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -19,6 +18,9 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { FormField } from "@/components/ui/form-field";
+import { useFormValidation, emailPattern, phonePattern } from "@/hooks/useFormValidation";
+import { cn } from "@/lib/utils";
 
 interface Student {
   id: string;
@@ -41,6 +43,14 @@ interface EditStudentModalProps {
   onSave: (student: Student) => Promise<void>;
 }
 
+const validationRules = {
+  firstName: { required: true, minLength: 2, maxLength: 50 },
+  lastName: { required: true, minLength: 2, maxLength: 50 },
+  email: { required: true, pattern: emailPattern },
+  phone: { pattern: phonePattern },
+  grade: { required: true },
+};
+
 export const EditStudentModal = ({
   open,
   onOpenChange,
@@ -50,6 +60,8 @@ export const EditStudentModal = ({
   const [formData, setFormData] = useState<Partial<Student>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { toast } = useToast();
+  const { validateFieldOnChange, handleBlur, validateAll, clearErrors, getFieldError } = 
+    useFormValidation<Partial<Student>>(validationRules);
 
   useEffect(() => {
     if (student) {
@@ -66,16 +78,31 @@ export const EditStudentModal = ({
         parentName: student.parentName,
         address: student.address,
       });
+      clearErrors();
     }
-  }, [student]);
+  }, [student, clearErrors]);
 
   const handleChange = (field: keyof Student, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    validateFieldOnChange(field, value);
+  };
+
+  const handleFieldBlur = (field: keyof Student) => {
+    handleBlur(field, formData[field]);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!student) return;
+
+    if (!validateAll(formData)) {
+      toast({
+        title: "Validation Error",
+        description: "Please fix the errors in the form before submitting.",
+        variant: "destructive",
+      });
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -111,82 +138,77 @@ export const EditStudentModal = ({
         </DialogHeader>
         <form onSubmit={handleSubmit}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 py-4">
-            {/* Personal Information */}
-            <div className="space-y-2">
-              <Label htmlFor="firstName">First Name</Label>
+            <FormField label="First Name" htmlFor="firstName" error={getFieldError("firstName")} required>
               <Input
                 id="firstName"
                 value={formData.firstName || ""}
                 onChange={(e) => handleChange("firstName", e.target.value)}
-                required
+                onBlur={() => handleFieldBlur("firstName")}
+                className={cn(getFieldError("firstName") && "border-destructive focus-visible:ring-destructive")}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="lastName">Last Name</Label>
+            </FormField>
+
+            <FormField label="Last Name" htmlFor="lastName" error={getFieldError("lastName")} required>
               <Input
                 id="lastName"
                 value={formData.lastName || ""}
                 onChange={(e) => handleChange("lastName", e.target.value)}
-                required
+                onBlur={() => handleFieldBlur("lastName")}
+                className={cn(getFieldError("lastName") && "border-destructive focus-visible:ring-destructive")}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
+            </FormField>
+
+            <FormField label="Email" htmlFor="email" error={getFieldError("email")} required>
               <Input
                 id="email"
                 type="email"
                 value={formData.email || ""}
                 onChange={(e) => handleChange("email", e.target.value)}
-                required
+                onBlur={() => handleFieldBlur("email")}
+                className={cn(getFieldError("email") && "border-destructive focus-visible:ring-destructive")}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="phone">Phone</Label>
+            </FormField>
+
+            <FormField label="Phone" htmlFor="phone" error={getFieldError("phone")}>
               <Input
                 id="phone"
                 value={formData.phone || ""}
                 onChange={(e) => handleChange("phone", e.target.value)}
+                onBlur={() => handleFieldBlur("phone")}
+                className={cn(getFieldError("phone") && "border-destructive focus-visible:ring-destructive")}
               />
-            </div>
+            </FormField>
 
-            {/* Academic Information */}
-            <div className="space-y-2">
-              <Label htmlFor="grade">Grade</Label>
+            <FormField label="Grade" htmlFor="grade" error={getFieldError("grade")} required>
               <Select
                 value={formData.grade || ""}
                 onValueChange={(value) => handleChange("grade", value)}
               >
-                <SelectTrigger>
+                <SelectTrigger className={cn(getFieldError("grade") && "border-destructive focus-visible:ring-destructive")}>
                   <SelectValue placeholder="Select grade" />
                 </SelectTrigger>
                 <SelectContent>
-                  {["Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"].map(
-                    (grade) => (
-                      <SelectItem key={grade} value={grade}>
-                        {grade}
-                      </SelectItem>
-                    )
-                  )}
+                  {["Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"].map((grade) => (
+                    <SelectItem key={grade} value={grade}>
+                      {grade}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="class">Class</Label>
+            </FormField>
+
+            <FormField label="Class" htmlFor="class">
               <Input
                 id="class"
                 value={formData.class || ""}
                 onChange={(e) => handleChange("class", e.target.value)}
               />
-            </div>
+            </FormField>
 
-            {/* Status */}
-            <div className="space-y-2">
-              <Label htmlFor="status">Status</Label>
+            <FormField label="Status" htmlFor="status">
               <Select
                 value={formData.status || "active"}
-                onValueChange={(value) =>
-                  handleChange("status", value as Student["status"])
-                }
+                onValueChange={(value) => handleChange("status", value as Student["status"])}
               >
                 <SelectTrigger>
                   <SelectValue placeholder="Select status" />
@@ -197,37 +219,33 @@ export const EditStudentModal = ({
                   <SelectItem value="suspended">Suspended</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="admissionDate">Admission Date</Label>
+            </FormField>
+
+            <FormField label="Admission Date" htmlFor="admissionDate">
               <Input
                 id="admissionDate"
                 type="date"
                 value={formData.admissionDate || ""}
                 onChange={(e) => handleChange("admissionDate", e.target.value)}
               />
-            </div>
+            </FormField>
 
-            {/* Parent Information */}
-            <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="parentName">Parent/Guardian Name</Label>
+            <FormField label="Parent/Guardian Name" htmlFor="parentName" className="md:col-span-2">
               <Input
                 id="parentName"
                 value={formData.parentName || ""}
                 onChange={(e) => handleChange("parentName", e.target.value)}
               />
-            </div>
+            </FormField>
 
-            {/* Address */}
-            <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="address">Address</Label>
+            <FormField label="Address" htmlFor="address" className="md:col-span-2">
               <Textarea
                 id="address"
                 value={formData.address || ""}
                 onChange={(e) => handleChange("address", e.target.value)}
                 rows={2}
               />
-            </div>
+            </FormField>
           </div>
 
           <DialogFooter className="gap-2">
