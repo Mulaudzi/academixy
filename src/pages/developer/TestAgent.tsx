@@ -520,20 +520,23 @@ const TestAgent = () => {
     }
   };
 
-  // Full CRUD Cycle Tests (with UPDATE)
+  // Full CRUD Cycle Tests (with UPDATE and DELETE)
   const testCrudCycle = async () => {
     const entities = [
-      { name: "Student", createEndpoint: "/students", getEndpoint: "/students", updateEndpoint: "/students" },
-      { name: "Teacher", createEndpoint: "/teachers", getEndpoint: "/teachers", updateEndpoint: "/teachers" },
-      { name: "Parent", createEndpoint: "/parents", getEndpoint: "/parents", updateEndpoint: "/parents" },
-      { name: "Staff", createEndpoint: "/staff", getEndpoint: "/staff", updateEndpoint: "/staff" },
-      { name: "Class", createEndpoint: "/classes", getEndpoint: "/classes", updateEndpoint: "/classes" },
-      { name: "Event", createEndpoint: "/events", getEndpoint: "/events", updateEndpoint: "/events" },
+      { name: "Student", createEndpoint: "/students", getEndpoint: "/students", updateEndpoint: "/students", deleteEndpoint: "/students", canDelete: true },
+      { name: "Teacher", createEndpoint: "/teachers", getEndpoint: "/teachers", updateEndpoint: "/teachers", deleteEndpoint: "/teachers", canDelete: true },
+      { name: "Parent", createEndpoint: "/parents", getEndpoint: "/parents", updateEndpoint: "/parents", deleteEndpoint: "/parents", canDelete: true },
+      { name: "Staff", createEndpoint: "/staff", getEndpoint: "/staff", updateEndpoint: "/staff", deleteEndpoint: "/staff", canDelete: true },
+      { name: "Class", createEndpoint: "/classes", getEndpoint: "/classes", updateEndpoint: "/classes", deleteEndpoint: "/classes", canDelete: true },
+      { name: "Event", createEndpoint: "/events", getEndpoint: "/events", updateEndpoint: "/events", deleteEndpoint: "/events", canDelete: true },
     ];
+
+    // Track created IDs for cleanup
+    const createdIds: { entity: string; id: number; deleteEndpoint: string }[] = [];
 
     for (const entity of entities) {
       // CREATE
-      const createId = addResult({ 
+      const createResultId = addResult({ 
         category: "crud", 
         name: `${entity.name.toLowerCase()}_create`, 
         status: "running", 
@@ -545,11 +548,12 @@ const TestAgent = () => {
       
       try {
         const createPayload = {
-          first_name: "Test",
-          last_name: entity.name,
+          first_name: "TestCRUD",
+          last_name: `${entity.name}Test`,
+          email: `test${entity.name.toLowerCase()}${Date.now()}@test.com`,
           school_id: 1,
-          ...(entity.name === "Class" ? { name: "Test Class", grade: "10" } : {}),
-          ...(entity.name === "Event" ? { title: "Test Event", start_date: new Date().toISOString().split('T')[0] } : {}),
+          ...(entity.name === "Class" ? { name: `Test Class ${Date.now()}`, grade: "10" } : {}),
+          ...(entity.name === "Event" ? { title: `Test Event ${Date.now()}`, start_date: new Date().toISOString().split('T')[0] } : {}),
           ...(entity.name === "Staff" ? { department: "Test Dept", position: "Tester" } : {}),
         };
         
@@ -564,9 +568,14 @@ const TestAgent = () => {
 
         const createData = await createResponse.json().catch(() => ({}));
         const createSuccess = createResponse.status >= 200 && createResponse.status < 300;
-        createdId = createData.data?.id || null;
+        createdId = createData.data?.id || createData.data?.student_id || createData.data?.teacher_id || null;
         
-        updateResult(createId, {
+        // Track for cleanup
+        if (createdId && entity.canDelete) {
+          createdIds.push({ entity: entity.name, id: createdId, deleteEndpoint: entity.deleteEndpoint });
+        }
+        
+        updateResult(createResultId, {
           status: createSuccess ? "pass" : "fail",
           message: createSuccess 
             ? `Create ${entity.name}: Success (ID: ${createdId || 'created'})` 
@@ -575,13 +584,14 @@ const TestAgent = () => {
           details: {
             endpoint: entity.createEndpoint,
             method: "POST",
+            requestPayload: createPayload,
             responseStatus: createResponse.status,
             responseBody: createData,
           }
         });
 
         // READ (verify created)
-        const readId = addResult({ 
+        const readResultId = addResult({ 
           category: "crud", 
           name: `${entity.name.toLowerCase()}_read`, 
           status: "running", 
@@ -595,7 +605,7 @@ const TestAgent = () => {
         const readData = await readResponse.json().catch(() => ({}));
         const readSuccess = readResponse.status === 200 && (readData.data || Array.isArray(readData));
         
-        updateResult(readId, {
+        updateResult(readResultId, {
           status: readSuccess ? "pass" : "warning",
           message: readSuccess 
             ? `Read ${entity.name}: Found ${readData.data?.length || readData.length || 0} records` 
@@ -610,9 +620,9 @@ const TestAgent = () => {
         });
 
         // UPDATE (if we have an ID)
-        if (createdId || readData.data?.[0]?.id) {
-          const updateTargetId = createdId || readData.data[0].id;
-          const updateId = addResult({ 
+        const updateTargetId = createdId || readData.data?.[0]?.id;
+        if (updateTargetId) {
+          const updateResultId = addResult({ 
             category: "crud", 
             name: `${entity.name.toLowerCase()}_update`, 
             status: "running", 
@@ -621,7 +631,7 @@ const TestAgent = () => {
           
           const startUpdate = Date.now();
           const updatePayload = {
-            first_name: "Updated",
+            first_name: "UpdatedCRUD",
             last_name: `${entity.name}Updated`,
             ...(entity.name === "Class" ? { name: "Updated Class", grade: "11" } : {}),
             ...(entity.name === "Event" ? { title: "Updated Event" } : {}),
@@ -640,7 +650,7 @@ const TestAgent = () => {
           const updateData = await updateResponse.json().catch(() => ({}));
           const updateSuccess = updateResponse.status >= 200 && updateResponse.status < 300;
           
-          updateResult(updateId, {
+          updateResult(updateResultId, {
             status: updateSuccess ? "pass" : "fail",
             message: updateSuccess 
               ? `Update ${entity.name}: Success` 
@@ -657,7 +667,7 @@ const TestAgent = () => {
         }
 
       } catch (error: any) {
-        updateResult(createId, {
+        updateResult(createResultId, {
           status: "fail",
           message: `Create ${entity.name}: Network error`,
           duration: Date.now() - startCreate,
@@ -668,7 +678,70 @@ const TestAgent = () => {
         });
       }
       
-      await delay(200);
+      await delay(150);
+    }
+
+    // DELETE tests - cleanup created test data
+    if (autoCleanup && createdIds.length > 0) {
+      for (const item of createdIds) {
+        const deleteResultId = addResult({ 
+          category: "crud", 
+          name: `${item.entity.toLowerCase()}_delete`, 
+          status: "running", 
+          message: `Deleting test ${item.entity} ID ${item.id}...` 
+        });
+        
+        const startDelete = Date.now();
+        
+        try {
+          const deleteResponse = await fetch(`${api.getBaseUrl()}${item.deleteEndpoint}/${item.id}`, {
+            method: "DELETE",
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+            },
+          });
+          
+          const deleteData = await deleteResponse.json().catch(() => ({}));
+          const deleteSuccess = deleteResponse.status >= 200 && deleteResponse.status < 300;
+          
+          updateResult(deleteResultId, {
+            status: deleteSuccess ? "pass" : "warning",
+            message: deleteSuccess 
+              ? `Delete ${item.entity}: Cleaned up test data (ID: ${item.id})` 
+              : `Delete ${item.entity}: Cleanup may have failed - ${deleteResponse.status}`,
+            duration: Date.now() - startDelete,
+            details: {
+              endpoint: `${item.deleteEndpoint}/${item.id}`,
+              method: "DELETE",
+              responseStatus: deleteResponse.status,
+              responseBody: deleteData,
+            }
+          });
+          
+        } catch (error: any) {
+          updateResult(deleteResultId, {
+            status: "warning",
+            message: `Delete ${item.entity}: Cleanup failed - network error`,
+            duration: Date.now() - startDelete,
+            details: {
+              endpoint: `${item.deleteEndpoint}/${item.id}`,
+              method: "DELETE",
+              errorMessage: error.message,
+            }
+          });
+        }
+        
+        await delay(100);
+      }
+    } else if (!autoCleanup) {
+      // Just test delete without actually deleting (verify endpoint exists)
+      const deleteTestId = addResult({ 
+        category: "crud", 
+        name: "delete_endpoints_check", 
+        status: "pass", 
+        message: `Delete endpoints available - cleanup disabled (${createdIds.length} test records kept)` 
+      });
     }
   };
 

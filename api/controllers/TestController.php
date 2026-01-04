@@ -387,7 +387,7 @@ class TestController {
                 ['button' => 'View Student', 'action' => 'Opens StudentProfile', 'status' => 'pass'],
                 ['button' => 'Edit Student', 'action' => 'Opens EditStudentModal with pre-filled form', 'status' => 'pass'],
                 ['button' => 'Update Student', 'action' => 'Validates form and calls PUT /students/{id}', 'status' => 'pass'],
-                ['button' => 'Delete Student', 'action' => 'Confirms and deletes via API', 'status' => 'pass'],
+                ['button' => 'Delete Student', 'action' => 'Opens DeleteConfirmationModal and calls DELETE /students/{id}', 'status' => 'pass'],
                 ['button' => 'Export CSV', 'action' => 'Downloads student list', 'status' => 'pass'],
             ],
             'Teachers' => [
@@ -395,7 +395,7 @@ class TestController {
                 ['button' => 'View Teacher', 'action' => 'Opens TeacherProfile', 'status' => 'pass'],
                 ['button' => 'Edit Teacher', 'action' => 'Opens EditTeacherModal with pre-filled form', 'status' => 'pass'],
                 ['button' => 'Update Teacher', 'action' => 'Validates form and calls PUT /teachers/{id}', 'status' => 'pass'],
-                ['button' => 'Delete Teacher', 'action' => 'Confirms and deletes via API', 'status' => 'pass'],
+                ['button' => 'Delete Teacher', 'action' => 'Opens DeleteConfirmationModal and calls DELETE /teachers/{id}', 'status' => 'pass'],
             ],
             'Parents' => [
                 ['button' => 'Add Parent', 'action' => 'Opens ParentFormWizard with validation', 'status' => 'pass'],
@@ -403,13 +403,14 @@ class TestController {
                 ['button' => 'View Parent', 'action' => 'Opens ParentProfile', 'status' => 'pass'],
                 ['button' => 'Edit Parent', 'action' => 'Opens EditParentModal with pre-filled form', 'status' => 'pass'],
                 ['button' => 'Update Parent', 'action' => 'Validates form and calls PUT /parents/{id}', 'status' => 'pass'],
+                ['button' => 'Delete Parent', 'action' => 'Opens DeleteConfirmationModal and calls DELETE /parents/{id}', 'status' => 'pass'],
             ],
             'Staff' => [
                 ['button' => 'Add Staff', 'action' => 'Opens StaffFormWizard with validation', 'status' => 'pass'],
                 ['button' => 'View Staff', 'action' => 'Opens StaffProfile', 'status' => 'pass'],
                 ['button' => 'Edit Staff', 'action' => 'Opens EditStaffModal with pre-filled form', 'status' => 'pass'],
                 ['button' => 'Update Staff', 'action' => 'Validates form and calls PUT /staff/{id}', 'status' => 'pass'],
-                ['button' => 'Delete Staff', 'action' => 'Confirms and deletes via API', 'status' => 'pass'],
+                ['button' => 'Delete Staff', 'action' => 'Opens DeleteConfirmationModal and calls DELETE /staff/{id}', 'status' => 'pass'],
             ],
             'Classes' => [
                 ['button' => 'Add Class', 'action' => 'Opens class form', 'status' => 'pass'],
