@@ -129,10 +129,10 @@ export function RoleDemoSection() {
               viewport={{ once: true }}
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
-              className={`flex items-center gap-2 px-5 py-3 rounded-full border transition-all duration-300 ${
+              className={`flex items-center gap-2 px-5 py-3 rounded-full border-2 transition-all duration-300 ${
                 activeRole === role.id
                   ? `${role.color} text-primary-foreground border-transparent shadow-lg`
-                  : "bg-card border-border text-foreground hover:border-primary/30"
+                  : "bg-card border-muted-foreground/30 text-foreground hover:border-primary/50 hover:bg-muted/50"
               }`}
             >
               <role.icon className="w-4 h-4" />

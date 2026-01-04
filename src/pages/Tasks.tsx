@@ -334,7 +334,7 @@ const Tasks = () => {
           {["all", "pending", "in_progress", "completed", "overdue"].map((status) => (
             <Button
               key={status}
-              variant={filter === status ? "default" : "outline"}
+              variant={filter === status ? "default" : "filterInactive"}
               size="sm"
               onClick={() => setFilter(status)}
             >
