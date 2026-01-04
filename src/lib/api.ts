@@ -628,6 +628,11 @@ class ApiService {
     return this.request('/dashboard/activity', { params: { limit } });
   }
 
+  // Check associations before deletion
+  async checkAssociations(entityType: string, entityId: number | string) {
+    return this.request(`/${entityType}s/${entityId}/associations`);
+  }
+
   // Generic delete method
   async deleteResource(endpoint: string) {
     return this.request(endpoint, { method: 'DELETE' });

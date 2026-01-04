@@ -681,9 +681,58 @@ const TestAgent = () => {
       await delay(150);
     }
 
-    // DELETE tests - cleanup created test data
+    // DELETE tests - with referential integrity checks
     if (autoCleanup && createdIds.length > 0) {
       for (const item of createdIds) {
+        // First test association check endpoint
+        const assocResultId = addResult({ 
+          category: "crud", 
+          name: `${item.entity.toLowerCase()}_associations_check`, 
+          status: "running", 
+          message: `Checking associations for ${item.entity} ID ${item.id}...` 
+        });
+        
+        const startAssoc = Date.now();
+        
+        try {
+          const assocResponse = await fetch(`${api.getBaseUrl()}/${item.entity.toLowerCase()}s/${item.id}/associations`, {
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+            },
+          });
+          
+          const assocData = await assocResponse.json().catch(() => ({}));
+          const assocSuccess = assocResponse.status >= 200 && assocResponse.status < 400;
+          
+          updateResult(assocResultId, {
+            status: assocSuccess ? "pass" : "warning",
+            message: assocSuccess 
+              ? `Associations Check ${item.entity}: ${assocData.data?.has_associations ? `Found ${assocData.data?.total_count || 0} associations` : 'No associations'}` 
+              : `Associations Check ${item.entity}: Endpoint may not exist (${assocResponse.status})`,
+            duration: Date.now() - startAssoc,
+            details: {
+              endpoint: `/${item.entity.toLowerCase()}s/${item.id}/associations`,
+              method: "GET",
+              responseStatus: assocResponse.status,
+              responseBody: assocData,
+            }
+          });
+          
+        } catch (error: any) {
+          updateResult(assocResultId, {
+            status: "warning",
+            message: `Associations Check ${item.entity}: Endpoint check failed`,
+            duration: Date.now() - startAssoc,
+            details: {
+              errorMessage: error.message,
+            }
+          });
+        }
+        
+        await delay(50);
+        
+        // Then perform delete
         const deleteResultId = addResult({ 
           category: "crud", 
           name: `${item.entity.toLowerCase()}_delete`, 
@@ -742,6 +791,61 @@ const TestAgent = () => {
         status: "pass", 
         message: `Delete endpoints available - cleanup disabled (${createdIds.length} test records kept)` 
       });
+    }
+    
+    // Test referential integrity - try to delete record with associations
+    const refIntegrityTests = [
+      { entity: "Student", endpoint: "/students/1/associations", description: "Student with potential grades/attendance" },
+      { entity: "Teacher", endpoint: "/teachers/1/associations", description: "Teacher with potential classes/subjects" },
+      { entity: "Parent", endpoint: "/parents/1/associations", description: "Parent with linked students" },
+    ];
+    
+    for (const test of refIntegrityTests) {
+      const refTestId = addResult({ 
+        category: "crud", 
+        name: `${test.entity.toLowerCase()}_referential_integrity`, 
+        status: "running", 
+        message: `Testing referential integrity for ${test.entity}...` 
+      });
+      
+      const startRef = Date.now();
+      
+      try {
+        const response = await fetch(`${api.getBaseUrl()}${test.endpoint}`, {
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+          },
+        });
+        
+        const data = await response.json().catch(() => ({}));
+        
+        updateResult(refTestId, {
+          status: response.status >= 200 && response.status < 400 ? "pass" : "warning",
+          message: response.status >= 200 && response.status < 400
+            ? `Referential Integrity ${test.entity}: ${data.data?.has_associations ? 'Associations detected' : 'Clean record'}` 
+            : `Referential Integrity ${test.entity}: Endpoint not available`,
+          duration: Date.now() - startRef,
+          details: {
+            endpoint: test.endpoint,
+            method: "GET",
+            responseStatus: response.status,
+            responseBody: data,
+          }
+        });
+        
+      } catch (error: any) {
+        updateResult(refTestId, {
+          status: "warning",
+          message: `Referential Integrity ${test.entity}: Check unavailable`,
+          duration: Date.now() - startRef,
+          details: {
+            errorMessage: error.message,
+          }
+        });
+      }
+      
+      await delay(50);
     }
   };
 

@@ -50,6 +50,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { TeacherFormWizard } from "@/components/forms";
 import { useTeachers } from "@/hooks/useApi";
+import { useReferentialCheck, type AssociatedData } from "@/hooks/useReferentialCheck";
 import { PageSkeleton } from "@/components/ui/loading-skeleton";
 import { ErrorDisplay } from "@/components/ui/error-boundary";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
@@ -82,6 +83,10 @@ const Teachers = () => {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [teacherToDelete, setTeacherToDelete] = useState<Teacher | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteAssociations, setDeleteAssociations] = useState<AssociatedData[]>([]);
+  const [deleteWarnings, setDeleteWarnings] = useState<string[]>([]);
+  const [canDeleteTeacher, setCanDeleteTeacher] = useState(true);
+  const { isChecking: isCheckingAssociations, checkAssociations } = useReferentialCheck();
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [teacherToEdit, setTeacherToEdit] = useState<Teacher | null>(null);
   const { toast } = useToast();
@@ -148,9 +153,21 @@ const Teachers = () => {
     }
   };
 
-  const handleDeleteClick = (teacher: Teacher) => {
+  const handleDeleteClick = async (teacher: Teacher) => {
     setTeacherToDelete(teacher);
     setDeleteModalOpen(true);
+    setDeleteAssociations([]);
+    setDeleteWarnings([]);
+    setCanDeleteTeacher(true);
+    
+    // Check for associated data
+    const numericId = Number(teacher.id);
+    if (numericId > 0) {
+      const result = await checkAssociations('teacher', numericId);
+      setDeleteAssociations(result.associations);
+      setDeleteWarnings(result.warnings);
+      setCanDeleteTeacher(result.canDelete);
+    }
   };
 
   const handleEditClick = (teacher: Teacher) => {
@@ -520,6 +537,10 @@ const Teachers = () => {
           description={`Are you sure you want to delete ${teacherToDelete?.first_name} ${teacherToDelete?.last_name}? This action cannot be undone.`}
           onConfirm={handleDeleteConfirm}
           isLoading={isDeleting}
+          isCheckingAssociations={isCheckingAssociations}
+          associations={deleteAssociations}
+          warnings={deleteWarnings}
+          canDelete={canDeleteTeacher}
         />
 
         <EditTeacherModal

@@ -50,6 +50,7 @@ import {
 import { toast } from "sonner";
 import { StaffFormWizard } from "@/components/forms";
 import { useStaff } from "@/hooks/useApi";
+import { useReferentialCheck, type AssociatedData } from "@/hooks/useReferentialCheck";
 import { PageSkeleton } from "@/components/ui/loading-skeleton";
 import { ErrorDisplay } from "@/components/ui/error-boundary";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
@@ -82,6 +83,10 @@ const StaffPage = () => {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [staffToDelete, setStaffToDelete] = useState<Staff | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteAssociations, setDeleteAssociations] = useState<AssociatedData[]>([]);
+  const [deleteWarnings, setDeleteWarnings] = useState<string[]>([]);
+  const [canDeleteStaff, setCanDeleteStaff] = useState(true);
+  const { isChecking: isCheckingAssociations, checkAssociations } = useReferentialCheck();
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [staffToEdit, setStaffToEdit] = useState<Staff | null>(null);
 
@@ -137,9 +142,21 @@ const StaffPage = () => {
     }
   };
 
-  const handleDeleteClick = (member: Staff) => {
+  const handleDeleteClick = async (member: Staff) => {
     setStaffToDelete(member);
     setDeleteModalOpen(true);
+    setDeleteAssociations([]);
+    setDeleteWarnings([]);
+    setCanDeleteStaff(true);
+    
+    // Check for associated data
+    const numericId = Number(member.id);
+    if (numericId > 0) {
+      const result = await checkAssociations('staff', numericId);
+      setDeleteAssociations(result.associations);
+      setDeleteWarnings(result.warnings);
+      setCanDeleteStaff(result.canDelete);
+    }
   };
 
   const handleEditClick = (member: Staff) => {
@@ -432,6 +449,10 @@ const StaffPage = () => {
           description={`Are you sure you want to delete ${staffToDelete?.first_name} ${staffToDelete?.last_name}? This action cannot be undone.`}
           onConfirm={handleDeleteConfirm}
           isLoading={isDeleting}
+          isCheckingAssociations={isCheckingAssociations}
+          associations={deleteAssociations}
+          warnings={deleteWarnings}
+          canDelete={canDeleteStaff}
         />
 
         <EditStaffModal

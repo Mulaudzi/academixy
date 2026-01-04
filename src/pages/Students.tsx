@@ -45,6 +45,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { StudentFormWizard } from "@/components/forms";
 import { useStudents } from "@/hooks/useApi";
+import { useReferentialCheck, type AssociatedData } from "@/hooks/useReferentialCheck";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
 import { EditStudentModal, DeleteConfirmationModal } from "@/components/modals";
 
@@ -143,6 +144,10 @@ const Students = () => {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [studentToDelete, setStudentToDelete] = useState<Student | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteAssociations, setDeleteAssociations] = useState<AssociatedData[]>([]);
+  const [deleteWarnings, setDeleteWarnings] = useState<string[]>([]);
+  const [canDeleteStudent, setCanDeleteStudent] = useState(true);
+  const { isChecking: isCheckingAssociations, checkAssociations } = useReferentialCheck();
   const { toast } = useToast();
 
   // Fetch students from API on mount
@@ -219,9 +224,21 @@ const Students = () => {
     }
   };
 
-  const handleDeleteClick = (student: Student) => {
+  const handleDeleteClick = async (student: Student) => {
     setStudentToDelete(student);
     setDeleteModalOpen(true);
+    setDeleteAssociations([]);
+    setDeleteWarnings([]);
+    setCanDeleteStudent(true);
+    
+    // Check for associated data
+    const numericId = Number(student.id.replace(/\D/g, '')) || 0;
+    if (numericId > 0) {
+      const result = await checkAssociations('student', numericId);
+      setDeleteAssociations(result.associations);
+      setDeleteWarnings(result.warnings);
+      setCanDeleteStudent(result.canDelete);
+    }
   };
 
   const handleDeleteConfirm = async () => {
@@ -547,9 +564,13 @@ const Students = () => {
           open={deleteModalOpen}
           onOpenChange={setDeleteModalOpen}
           title="Delete Student"
-          description={`Are you sure you want to delete ${studentToDelete?.firstName} ${studentToDelete?.lastName}? This will remove all associated records including grades, attendance, and invoices. This action cannot be undone.`}
+          description={`Are you sure you want to delete ${studentToDelete?.firstName} ${studentToDelete?.lastName}? This action cannot be undone.`}
           onConfirm={handleDeleteConfirm}
           isLoading={isDeleting}
+          isCheckingAssociations={isCheckingAssociations}
+          associations={deleteAssociations}
+          warnings={deleteWarnings}
+          canDelete={canDeleteStudent}
         />
       </div>
     </DashboardLayout>
