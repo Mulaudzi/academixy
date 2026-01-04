@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   User,
@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -31,9 +30,12 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
+import { FormField } from "@/components/ui/form-field";
+import { useFormValidation, emailPattern, phonePattern } from "@/hooks/useFormValidation";
+import { cn } from "@/lib/utils";
+import { Label } from "@/components/ui/label";
 
 interface StudentFormData {
-  // Core Identity
   firstName: string;
   middleName: string;
   lastName: string;
@@ -47,8 +49,6 @@ interface StudentFormData {
   citizenshipStatus: string;
   race: string;
   religion: string;
-
-  // Identification
   identificationType: string;
   saIdNumber: string;
   passportNumber: string;
@@ -56,8 +56,6 @@ interface StudentFormData {
   birthCertificateNumber: string;
   identificationVerified: boolean;
   identificationNotes: string;
-
-  // Contact
   email: string;
   primaryPhone: string;
   secondaryPhone: string;
@@ -68,8 +66,6 @@ interface StudentFormData {
   provinceState: string;
   country: string;
   postalCode: string;
-
-  // Academic
   studentNumber: string;
   admissionDate: string;
   gradeLevel: string;
@@ -77,8 +73,6 @@ interface StudentFormData {
   academicYear: string;
   enrollmentStatus: string;
   previousSchool: string;
-
-  // Health & Safety
   medicalConditions: string;
   allergies: string;
   chronicIllnesses: string;
@@ -89,30 +83,22 @@ interface StudentFormData {
   medicalAidName: string;
   medicalAidNumber: string;
   emergencyNotes: string;
-
-  // Guardianship
   primaryGuardianId: string;
   secondaryGuardianId: string;
   custodyNotes: string;
   pickupPermissions: string;
   legalRestrictions: string;
-
-  // Transport & Boarding
   transportRequired: boolean;
   transportRouteId: string;
   hostelResident: boolean;
   hostelName: string;
   dormRoom: string;
   boardingStatus: string;
-
-  // Documents
   birthCertificateUploaded: boolean;
   idOrPassportUploaded: boolean;
   previousSchoolReportUploaded: boolean;
   transferLetterUploaded: boolean;
   medicalRecordsUploaded: boolean;
-
-  // System
   riskFlag: boolean;
   notes: string;
   flaggedForReview: boolean;
@@ -205,6 +191,27 @@ const steps = [
   { id: "documents", title: "Documents", icon: FileText, description: "Required documents" },
 ];
 
+// Step-specific validation rules
+const stepValidationRules: Record<string, Record<string, any>> = {
+  identity: {
+    firstName: { required: true, minLength: 2, maxLength: 50 },
+    lastName: { required: true, minLength: 2, maxLength: 50 },
+    dateOfBirth: { required: true },
+  },
+  identification: {},
+  contact: {
+    email: { pattern: emailPattern },
+    primaryPhone: { pattern: phonePattern },
+  },
+  academic: {
+    gradeLevel: { required: true },
+  },
+  health: {},
+  guardians: {},
+  transport: {},
+  documents: {},
+};
+
 export function StudentFormWizard({
   onSubmit,
   onCancel,
@@ -218,6 +225,11 @@ export function StudentFormWizard({
   });
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
   const [skippedSteps, setSkippedSteps] = useState<Set<number>>(new Set());
+  const [stepErrors, setStepErrors] = useState<Record<string, string | null>>({});
+
+  const currentStepId = steps[currentStep].id;
+  const { validateFieldOnChange, handleBlur, validateAll, clearErrors, getFieldError } = 
+    useFormValidation<Partial<StudentFormData>>(stepValidationRules[currentStepId] || {});
 
   const progress = ((currentStep + 1) / steps.length) * 100;
   const isFirstStep = currentStep === 0;
@@ -225,37 +237,85 @@ export function StudentFormWizard({
 
   const updateField = (field: keyof StudentFormData, value: any) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
-  };
-
-  const validateCurrentStep = (): boolean => {
-    switch (steps[currentStep].id) {
-      case "identity":
-        if (!formData.firstName || !formData.lastName || !formData.dateOfBirth) {
-          toast.error("Please fill in First Name, Last Name, and Date of Birth");
-          return false;
-        }
-        return true;
-      case "identification":
-        // ID is optional - can be skipped or use "None" option
-        if (formData.identificationType === "SA_ID" && !formData.saIdNumber) {
-          toast.error("Please enter SA ID Number or select a different ID type");
-          return false;
-        }
-        if (formData.identificationType === "Passport" && (!formData.passportNumber || !formData.passportCountry)) {
-          toast.error("Please enter Passport Number and Country");
-          return false;
-        }
-        return true;
-      case "academic":
-        if (!formData.gradeLevel) {
-          toast.error("Please select a Grade Level");
-          return false;
-        }
-        return true;
-      default:
-        return true; // Other steps are optional
+    validateFieldOnChange(field, value);
+    // Clear step error when user starts typing
+    if (stepErrors[field]) {
+      setStepErrors(prev => ({ ...prev, [field]: null }));
     }
   };
+
+  const handleFieldBlur = (field: keyof StudentFormData) => {
+    handleBlur(field, formData[field]);
+  };
+
+  const validateCurrentStep = useCallback((): boolean => {
+    const errors: Record<string, string | null> = {};
+    let isValid = true;
+
+    switch (steps[currentStep].id) {
+      case "identity":
+        if (!formData.firstName?.trim()) {
+          errors.firstName = "First name is required";
+          isValid = false;
+        } else if (formData.firstName.length < 2) {
+          errors.firstName = "First name must be at least 2 characters";
+          isValid = false;
+        }
+        if (!formData.lastName?.trim()) {
+          errors.lastName = "Last name is required";
+          isValid = false;
+        } else if (formData.lastName.length < 2) {
+          errors.lastName = "Last name must be at least 2 characters";
+          isValid = false;
+        }
+        if (!formData.dateOfBirth) {
+          errors.dateOfBirth = "Date of birth is required";
+          isValid = false;
+        }
+        break;
+      case "identification":
+        if (formData.identificationType === "SA_ID" && !formData.saIdNumber) {
+          errors.saIdNumber = "SA ID Number is required";
+          isValid = false;
+        } else if (formData.identificationType === "SA_ID" && formData.saIdNumber.length !== 13) {
+          errors.saIdNumber = "SA ID must be 13 digits";
+          isValid = false;
+        }
+        if (formData.identificationType === "Passport") {
+          if (!formData.passportNumber) {
+            errors.passportNumber = "Passport number is required";
+            isValid = false;
+          }
+          if (!formData.passportCountry) {
+            errors.passportCountry = "Passport country is required";
+            isValid = false;
+          }
+        }
+        break;
+      case "contact":
+        if (formData.email && !emailPattern.test(formData.email)) {
+          errors.email = "Invalid email address";
+          isValid = false;
+        }
+        if (formData.primaryPhone && !phonePattern.test(formData.primaryPhone)) {
+          errors.primaryPhone = "Invalid phone number";
+          isValid = false;
+        }
+        break;
+      case "academic":
+        if (!formData.gradeLevel) {
+          errors.gradeLevel = "Grade level is required";
+          isValid = false;
+        }
+        break;
+    }
+
+    setStepErrors(errors);
+    if (!isValid) {
+      toast.error("Please fix the errors before continuing");
+    }
+    return isValid;
+  }, [currentStep, formData]);
 
   const handleNext = () => {
     if (!validateCurrentStep()) {
@@ -263,8 +323,9 @@ export function StudentFormWizard({
     }
     
     setCompletedSteps((prev) => new Set(prev).add(currentStep));
+    clearErrors();
+    
     if (isLastStep) {
-      // Check for missing required fields and flag if needed
       const missingRequired = !formData.firstName || !formData.lastName || !formData.dateOfBirth;
       if (missingRequired) {
         setFormData((prev) => ({ ...prev, flaggedForReview: true }));
@@ -277,12 +338,16 @@ export function StudentFormWizard({
 
   const handleBack = () => {
     if (!isFirstStep) {
+      clearErrors();
+      setStepErrors({});
       setCurrentStep((prev) => prev - 1);
     }
   };
 
   const handleSkip = () => {
     setSkippedSteps((prev) => new Set(prev).add(currentStep));
+    clearErrors();
+    setStepErrors({});
     if (!isLastStep) {
       setCurrentStep((prev) => prev + 1);
     }
@@ -290,8 +355,14 @@ export function StudentFormWizard({
 
   const goToStep = (index: number) => {
     if (index <= currentStep || completedSteps.has(index - 1)) {
+      clearErrors();
+      setStepErrors({});
       setCurrentStep(index);
     }
+  };
+
+  const getError = (field: string): string | null => {
+    return stepErrors[field] || getFieldError(field);
   };
 
   const renderStepContent = () => {
@@ -300,42 +371,45 @@ export function StudentFormWizard({
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <Label>First Name *</Label>
+              <FormField label="First Name" htmlFor="firstName" error={getError("firstName")} required>
                 <Input
+                  id="firstName"
                   value={formData.firstName}
                   onChange={(e) => updateField("firstName", e.target.value)}
+                  onBlur={() => handleFieldBlur("firstName")}
+                  className={cn(getError("firstName") && "border-destructive")}
                   placeholder="First name"
                 />
-              </div>
-              <div>
-                <Label>Middle Name</Label>
+              </FormField>
+              <FormField label="Middle Name" htmlFor="middleName">
                 <Input
+                  id="middleName"
                   value={formData.middleName}
                   onChange={(e) => updateField("middleName", e.target.value)}
                   placeholder="Middle name"
                 />
-              </div>
-              <div>
-                <Label>Last Name *</Label>
+              </FormField>
+              <FormField label="Last Name" htmlFor="lastName" error={getError("lastName")} required>
                 <Input
+                  id="lastName"
                   value={formData.lastName}
                   onChange={(e) => updateField("lastName", e.target.value)}
+                  onBlur={() => handleFieldBlur("lastName")}
+                  className={cn(getError("lastName") && "border-destructive")}
                   placeholder="Last name"
                 />
-              </div>
+              </FormField>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Preferred Name</Label>
+              <FormField label="Preferred Name" htmlFor="preferredName">
                 <Input
+                  id="preferredName"
                   value={formData.preferredName}
                   onChange={(e) => updateField("preferredName", e.target.value)}
                   placeholder="Nickname or preferred name"
                 />
-              </div>
-              <div>
-                <Label>Gender *</Label>
+              </FormField>
+              <FormField label="Gender" htmlFor="gender">
                 <Select value={formData.gender} onValueChange={(v) => updateField("gender", v)}>
                   <SelectTrigger>
                     <SelectValue placeholder="Select gender" />
@@ -347,37 +421,38 @@ export function StudentFormWizard({
                     <SelectItem value="Prefer not to say">Prefer not to say</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
+              </FormField>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Date of Birth *</Label>
+              <FormField label="Date of Birth" htmlFor="dateOfBirth" error={getError("dateOfBirth")} required>
                 <Input
+                  id="dateOfBirth"
                   type="date"
                   value={formData.dateOfBirth}
                   onChange={(e) => updateField("dateOfBirth", e.target.value)}
+                  onBlur={() => handleFieldBlur("dateOfBirth")}
+                  className={cn(getError("dateOfBirth") && "border-destructive")}
                 />
-              </div>
-              <div>
-                <Label>Place of Birth</Label>
+              </FormField>
+              <FormField label="Place of Birth" htmlFor="placeOfBirth">
                 <Input
+                  id="placeOfBirth"
                   value={formData.placeOfBirth}
                   onChange={(e) => updateField("placeOfBirth", e.target.value)}
                   placeholder="City, Country"
                 />
-              </div>
+              </FormField>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Nationality</Label>
+              <FormField label="Nationality" htmlFor="nationality">
                 <Input
+                  id="nationality"
                   value={formData.nationality}
                   onChange={(e) => updateField("nationality", e.target.value)}
                   placeholder="Nationality"
                 />
-              </div>
-              <div>
-                <Label>Citizenship Status</Label>
+              </FormField>
+              <FormField label="Citizenship Status" htmlFor="citizenshipStatus">
                 <Select
                   value={formData.citizenshipStatus}
                   onValueChange={(v) => updateField("citizenshipStatus", v)}
@@ -393,11 +468,10 @@ export function StudentFormWizard({
                     <SelectItem value="Other">Other</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
+              </FormField>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Home Language</Label>
+              <FormField label="Home Language" htmlFor="homeLanguage">
                 <Select
                   value={formData.homeLanguage}
                   onValueChange={(v) => updateField("homeLanguage", v)}
@@ -416,15 +490,15 @@ export function StudentFormWizard({
                     <SelectItem value="Other">Other</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
-              <div>
-                <Label>Religion (Optional)</Label>
+              </FormField>
+              <FormField label="Religion (Optional)" htmlFor="religion">
                 <Input
+                  id="religion"
                   value={formData.religion}
                   onChange={(e) => updateField("religion", e.target.value)}
                   placeholder="Religion"
                 />
-              </div>
+              </FormField>
             </div>
           </div>
         );
@@ -432,8 +506,7 @@ export function StudentFormWizard({
       case "identification":
         return (
           <div className="space-y-4">
-            <div>
-              <Label>Identification Type *</Label>
+            <FormField label="Identification Type" htmlFor="identificationType">
               <Select
                 value={formData.identificationType}
                 onValueChange={(v) => updateField("identificationType", v)}
@@ -448,94 +521,79 @@ export function StudentFormWizard({
                   <SelectItem value="None">None (Generate System ID)</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+            </FormField>
 
             {formData.identificationType === "SA_ID" && (
-              <div>
-                <Label>SA ID Number *</Label>
+              <FormField label="SA ID Number" htmlFor="saIdNumber" error={getError("saIdNumber")} required>
                 <Input
+                  id="saIdNumber"
                   value={formData.saIdNumber}
                   onChange={(e) => updateField("saIdNumber", e.target.value)}
+                  onBlur={() => handleFieldBlur("saIdNumber")}
+                  className={cn(getError("saIdNumber") && "border-destructive")}
                   placeholder="13-digit SA ID number"
                   maxLength={13}
                 />
-              </div>
+              </FormField>
             )}
 
             {formData.identificationType === "Passport" && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <Label>Passport Number *</Label>
+                <FormField label="Passport Number" htmlFor="passportNumber" error={getError("passportNumber")} required>
                   <Input
+                    id="passportNumber"
                     value={formData.passportNumber}
                     onChange={(e) => updateField("passportNumber", e.target.value)}
+                    onBlur={() => handleFieldBlur("passportNumber")}
+                    className={cn(getError("passportNumber") && "border-destructive")}
                     placeholder="Passport number"
                   />
-                </div>
-                <div>
-                  <Label>Passport Country *</Label>
+                </FormField>
+                <FormField label="Passport Country" htmlFor="passportCountry" error={getError("passportCountry")} required>
                   <Input
+                    id="passportCountry"
                     value={formData.passportCountry}
                     onChange={(e) => updateField("passportCountry", e.target.value)}
+                    onBlur={() => handleFieldBlur("passportCountry")}
+                    className={cn(getError("passportCountry") && "border-destructive")}
                     placeholder="Issuing country"
                   />
-                </div>
+                </FormField>
               </div>
             )}
 
             {formData.identificationType === "Birth_Certificate" && (
-              <div>
-                <Label>Birth Certificate Number</Label>
+              <FormField label="Birth Certificate Number" htmlFor="birthCertificateNumber">
                 <Input
+                  id="birthCertificateNumber"
                   value={formData.birthCertificateNumber}
                   onChange={(e) => updateField("birthCertificateNumber", e.target.value)}
                   placeholder="Birth certificate number"
                 />
-              </div>
+              </FormField>
             )}
 
             {formData.identificationType === "None" && (
               <div className="bg-warning/10 border border-warning/20 rounded-lg p-4">
                 <div className="flex items-center gap-2 text-warning">
                   <AlertCircle className="w-5 h-5" />
-                  <span className="font-medium">No ID Document</span>
+                  <span className="font-medium">System ID will be generated</span>
                 </div>
-                <p className="text-sm text-muted-foreground mt-2">
-                  A temporary system ID will be generated. This student will be flagged for document
-                  follow-up.
+                <p className="text-sm text-muted-foreground mt-1">
+                  A unique system identifier will be created for this student.
                 </p>
               </div>
             )}
 
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="verified"
-                checked={formData.identificationVerified}
-                onCheckedChange={(c) => updateField("identificationVerified", c)}
-              />
-              <Label htmlFor="verified">ID document has been verified</Label>
-            </div>
-
-            <div>
-              <Label>ID Verification Notes</Label>
+            <FormField label="Identification Notes" htmlFor="identificationNotes">
               <Textarea
+                id="identificationNotes"
                 value={formData.identificationNotes}
                 onChange={(e) => updateField("identificationNotes", e.target.value)}
-                placeholder="Notes about ID verification..."
-                rows={3}
+                placeholder="Any notes about identification documents..."
+                rows={2}
               />
-            </div>
-
-            <div className="border rounded-lg p-4">
-              <Label className="mb-2 block">Upload ID Document</Label>
-              <div className="flex items-center gap-3">
-                <Button variant="outline" size="sm">
-                  <Upload className="w-4 h-4 mr-2" />
-                  Choose File
-                </Button>
-                <span className="text-sm text-muted-foreground">PDF, JPG, PNG (max 5MB)</span>
-              </div>
-            </div>
+            </FormField>
           </div>
         );
 
@@ -543,99 +601,74 @@ export function StudentFormWizard({
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Email Address</Label>
+              <FormField label="Email" htmlFor="email" error={getError("email")}>
                 <Input
+                  id="email"
                   type="email"
                   value={formData.email}
                   onChange={(e) => updateField("email", e.target.value)}
+                  onBlur={() => handleFieldBlur("email")}
+                  className={cn(getError("email") && "border-destructive")}
                   placeholder="student@email.com"
                 />
-              </div>
-              <div>
-                <Label>Primary Phone *</Label>
+              </FormField>
+              <FormField label="Primary Phone" htmlFor="primaryPhone" error={getError("primaryPhone")}>
                 <Input
+                  id="primaryPhone"
                   value={formData.primaryPhone}
                   onChange={(e) => updateField("primaryPhone", e.target.value)}
+                  onBlur={() => handleFieldBlur("primaryPhone")}
+                  className={cn(getError("primaryPhone") && "border-destructive")}
                   placeholder="+27 XX XXX XXXX"
                 />
-              </div>
+              </FormField>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Secondary Phone</Label>
+              <FormField label="Secondary Phone" htmlFor="secondaryPhone">
                 <Input
+                  id="secondaryPhone"
                   value={formData.secondaryPhone}
                   onChange={(e) => updateField("secondaryPhone", e.target.value)}
-                  placeholder="+27 XX XXX XXXX"
                 />
-              </div>
-              <div>
-                <Label>WhatsApp Number</Label>
+              </FormField>
+              <FormField label="WhatsApp Number" htmlFor="whatsappNumber">
                 <Input
+                  id="whatsappNumber"
                   value={formData.whatsappNumber}
                   onChange={(e) => updateField("whatsappNumber", e.target.value)}
-                  placeholder="+27 XX XXX XXXX"
                 />
-              </div>
+              </FormField>
             </div>
-            <div>
-              <Label>Physical Address *</Label>
+            <FormField label="Physical Address" htmlFor="physicalAddress">
               <Textarea
+                id="physicalAddress"
                 value={formData.physicalAddress}
                 onChange={(e) => updateField("physicalAddress", e.target.value)}
-                placeholder="Street address"
                 rows={2}
               />
-            </div>
+            </FormField>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <Label>City</Label>
+              <FormField label="City" htmlFor="city">
                 <Input
+                  id="city"
                   value={formData.city}
                   onChange={(e) => updateField("city", e.target.value)}
-                  placeholder="City"
                 />
-              </div>
-              <div>
-                <Label>Province/State</Label>
-                <Select
-                  value={formData.provinceState}
-                  onValueChange={(v) => updateField("provinceState", v)}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select province" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Eastern Cape">Eastern Cape</SelectItem>
-                    <SelectItem value="Free State">Free State</SelectItem>
-                    <SelectItem value="Gauteng">Gauteng</SelectItem>
-                    <SelectItem value="KwaZulu-Natal">KwaZulu-Natal</SelectItem>
-                    <SelectItem value="Limpopo">Limpopo</SelectItem>
-                    <SelectItem value="Mpumalanga">Mpumalanga</SelectItem>
-                    <SelectItem value="Northern Cape">Northern Cape</SelectItem>
-                    <SelectItem value="North West">North West</SelectItem>
-                    <SelectItem value="Western Cape">Western Cape</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label>Postal Code</Label>
+              </FormField>
+              <FormField label="Province/State" htmlFor="provinceState">
                 <Input
+                  id="provinceState"
+                  value={formData.provinceState}
+                  onChange={(e) => updateField("provinceState", e.target.value)}
+                />
+              </FormField>
+              <FormField label="Postal Code" htmlFor="postalCode">
+                <Input
+                  id="postalCode"
                   value={formData.postalCode}
                   onChange={(e) => updateField("postalCode", e.target.value)}
-                  placeholder="0000"
                 />
-              </div>
-            </div>
-            <div>
-              <Label>Postal Address (if different)</Label>
-              <Textarea
-                value={formData.postalAddress}
-                onChange={(e) => updateField("postalAddress", e.target.value)}
-                placeholder="PO Box or postal address"
-                rows={2}
-              />
+              </FormField>
             </div>
           </div>
         );
@@ -644,296 +677,200 @@ export function StudentFormWizard({
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Student Number</Label>
+              <FormField label="Student Number" htmlFor="studentNumber">
                 <Input
+                  id="studentNumber"
                   value={formData.studentNumber}
                   onChange={(e) => updateField("studentNumber", e.target.value)}
-                  placeholder="Auto-generated if blank"
+                  placeholder="Auto-generated if left blank"
                   disabled={isEditing}
                 />
-                <p className="text-xs text-muted-foreground mt-1">Leave blank to auto-generate</p>
-              </div>
-              <div>
-                <Label>Admission Date *</Label>
+              </FormField>
+              <FormField label="Admission Date" htmlFor="admissionDate">
                 <Input
+                  id="admissionDate"
                   type="date"
                   value={formData.admissionDate}
                   onChange={(e) => updateField("admissionDate", e.target.value)}
                 />
-              </div>
+              </FormField>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <Label>Grade Level *</Label>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <FormField label="Grade Level" htmlFor="gradeLevel" error={getError("gradeLevel")} required>
                 <Select
                   value={formData.gradeLevel}
                   onValueChange={(v) => updateField("gradeLevel", v)}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className={cn(getError("gradeLevel") && "border-destructive")}>
                     <SelectValue placeholder="Select grade" />
                   </SelectTrigger>
                   <SelectContent>
-                    {["Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"].map(
-                      (g) => (
-                        <SelectItem key={g} value={g}>
-                          {g}
-                        </SelectItem>
-                      )
-                    )}
+                    {["Grade R", "Grade 1", "Grade 2", "Grade 3", "Grade 4", "Grade 5", "Grade 6", "Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"].map((g) => (
+                      <SelectItem key={g} value={g}>{g}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
-              </div>
-              <div>
-                <Label>Class</Label>
-                <Select value={formData.classId} onValueChange={(v) => updateField("classId", v)}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select class" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="A">Class A</SelectItem>
-                    <SelectItem value="B">Class B</SelectItem>
-                    <SelectItem value="C">Class C</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label>Academic Year</Label>
-                <Input
-                  value={formData.academicYear}
-                  onChange={(e) => updateField("academicYear", e.target.value)}
-                  placeholder="2024"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Enrollment Status</Label>
+              </FormField>
+              <FormField label="Enrollment Status" htmlFor="enrollmentStatus">
                 <Select
                   value={formData.enrollmentStatus}
                   onValueChange={(v) => updateField("enrollmentStatus", v)}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Select status" />
+                    <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="Active">Active</SelectItem>
+                    <SelectItem value="Pending">Pending</SelectItem>
                     <SelectItem value="Withdrawn">Withdrawn</SelectItem>
                     <SelectItem value="Graduated">Graduated</SelectItem>
-                    <SelectItem value="Suspended">Suspended</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
-              <div>
-                <Label>Previous School</Label>
-                <Input
-                  value={formData.previousSchool}
-                  onChange={(e) => updateField("previousSchool", e.target.value)}
-                  placeholder="Name of previous school"
-                />
-              </div>
+              </FormField>
             </div>
+            <FormField label="Previous School" htmlFor="previousSchool">
+              <Input
+                id="previousSchool"
+                value={formData.previousSchool}
+                onChange={(e) => updateField("previousSchool", e.target.value)}
+                placeholder="Name of previous school"
+              />
+            </FormField>
           </div>
         );
 
       case "health":
         return (
           <div className="space-y-4">
-            <div className="bg-muted/50 rounded-lg p-4 mb-4">
-              <p className="text-sm text-muted-foreground">
-                Health information is kept confidential and shared only with authorized school health
-                staff.
-              </p>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Blood Type</Label>
-                <Select value={formData.bloodType} onValueChange={(v) => updateField("bloodType", v)}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select blood type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="A+">A+</SelectItem>
-                    <SelectItem value="A-">A-</SelectItem>
-                    <SelectItem value="B+">B+</SelectItem>
-                    <SelectItem value="B-">B-</SelectItem>
-                    <SelectItem value="AB+">AB+</SelectItem>
-                    <SelectItem value="AB-">AB-</SelectItem>
-                    <SelectItem value="O+">O+</SelectItem>
-                    <SelectItem value="O-">O-</SelectItem>
-                    <SelectItem value="Unknown">Unknown</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label>Medical Aid</Label>
-                <Input
-                  value={formData.medicalAidName}
-                  onChange={(e) => updateField("medicalAidName", e.target.value)}
-                  placeholder="Medical aid provider"
-                />
-              </div>
-            </div>
-            <div>
-              <Label>Medical Aid Number</Label>
-              <Input
-                value={formData.medicalAidNumber}
-                onChange={(e) => updateField("medicalAidNumber", e.target.value)}
-                placeholder="Membership number"
-              />
-            </div>
-            <div>
-              <Label>Medical Conditions</Label>
+            <FormField label="Medical Conditions" htmlFor="medicalConditions">
               <Textarea
+                id="medicalConditions"
                 value={formData.medicalConditions}
                 onChange={(e) => updateField("medicalConditions", e.target.value)}
-                placeholder="List any medical conditions (e.g., asthma, epilepsy, diabetes)..."
-                rows={3}
-              />
-            </div>
-            <div>
-              <Label>Allergies</Label>
-              <Textarea
-                value={formData.allergies}
-                onChange={(e) => updateField("allergies", e.target.value)}
-                placeholder="List any allergies (food, medication, environmental)..."
+                placeholder="List any medical conditions..."
                 rows={2}
               />
-            </div>
-            <div>
-              <Label>Chronic Illnesses</Label>
-              <Textarea
-                value={formData.chronicIllnesses}
-                onChange={(e) => updateField("chronicIllnesses", e.target.value)}
-                placeholder="Any chronic conditions requiring ongoing treatment..."
-                rows={2}
-              />
-            </div>
-            <div>
-              <Label>Medication Required</Label>
-              <Textarea
-                value={formData.medicationRequired}
-                onChange={(e) => updateField("medicationRequired", e.target.value)}
-                placeholder="List any regular medications..."
-                rows={2}
-              />
+            </FormField>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <FormField label="Allergies" htmlFor="allergies">
+                <Input
+                  id="allergies"
+                  value={formData.allergies}
+                  onChange={(e) => updateField("allergies", e.target.value)}
+                  placeholder="Food, medication, environmental..."
+                />
+              </FormField>
+              <FormField label="Blood Type" htmlFor="bloodType">
+                <Select
+                  value={formData.bloodType}
+                  onValueChange={(v) => updateField("bloodType", v)}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-", "Unknown"].map((bt) => (
+                      <SelectItem key={bt} value={bt}>{bt}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FormField>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Doctor Name</Label>
+              <FormField label="Doctor Name" htmlFor="doctorName">
                 <Input
+                  id="doctorName"
                   value={formData.doctorName}
                   onChange={(e) => updateField("doctorName", e.target.value)}
-                  placeholder="Family doctor"
                 />
-              </div>
-              <div>
-                <Label>Doctor Contact</Label>
+              </FormField>
+              <FormField label="Doctor Contact" htmlFor="doctorContact">
                 <Input
+                  id="doctorContact"
                   value={formData.doctorContact}
                   onChange={(e) => updateField("doctorContact", e.target.value)}
-                  placeholder="+27 XX XXX XXXX"
                 />
-              </div>
+              </FormField>
             </div>
-            <div>
-              <Label>Emergency Medical Notes</Label>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <FormField label="Medical Aid Name" htmlFor="medicalAidName">
+                <Input
+                  id="medicalAidName"
+                  value={formData.medicalAidName}
+                  onChange={(e) => updateField("medicalAidName", e.target.value)}
+                />
+              </FormField>
+              <FormField label="Medical Aid Number" htmlFor="medicalAidNumber">
+                <Input
+                  id="medicalAidNumber"
+                  value={formData.medicalAidNumber}
+                  onChange={(e) => updateField("medicalAidNumber", e.target.value)}
+                />
+              </FormField>
+            </div>
+            <FormField label="Emergency Notes" htmlFor="emergencyNotes">
               <Textarea
+                id="emergencyNotes"
                 value={formData.emergencyNotes}
                 onChange={(e) => updateField("emergencyNotes", e.target.value)}
-                placeholder="Any critical information for emergencies..."
+                placeholder="Special instructions for emergencies..."
                 rows={2}
               />
-            </div>
+            </FormField>
           </div>
         );
 
       case "guardians":
         return (
           <div className="space-y-4">
-            <div className="bg-muted/50 rounded-lg p-4 mb-4">
+            <div className="bg-muted/50 rounded-lg p-4">
               <p className="text-sm text-muted-foreground">
-                Link parents/guardians to this student. You can add multiple guardians with different
-                relationships.
+                Link parents/guardians after creating the student record. You can add guardians from the Parents module.
               </p>
             </div>
-            <div>
-              <Label>Primary Guardian</Label>
-              <Select
-                value={formData.primaryGuardianId}
-                onValueChange={(v) => updateField("primaryGuardianId", v)}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select primary guardian" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="P001">Mary Johnson (Mother)</SelectItem>
-                  <SelectItem value="P002">Robert Johnson (Father)</SelectItem>
-                  <SelectItem value="new">+ Add New Guardian</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label>Secondary Guardian</Label>
-              <Select
-                value={formData.secondaryGuardianId}
-                onValueChange={(v) => updateField("secondaryGuardianId", v)}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select secondary guardian (optional)" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="P001">Mary Johnson (Mother)</SelectItem>
-                  <SelectItem value="P002">Robert Johnson (Father)</SelectItem>
-                  <SelectItem value="new">+ Add New Guardian</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label>Custody Notes</Label>
+            <FormField label="Custody Notes" htmlFor="custodyNotes">
               <Textarea
+                id="custodyNotes"
                 value={formData.custodyNotes}
                 onChange={(e) => updateField("custodyNotes", e.target.value)}
                 placeholder="Any custody arrangements or notes..."
                 rows={2}
               />
-            </div>
-            <div>
-              <Label>Pickup Permissions</Label>
+            </FormField>
+            <FormField label="Pickup Permissions" htmlFor="pickupPermissions">
               <Textarea
+                id="pickupPermissions"
                 value={formData.pickupPermissions}
                 onChange={(e) => updateField("pickupPermissions", e.target.value)}
-                placeholder="Who is authorized to pick up the student..."
+                placeholder="Who is authorized to pick up this student..."
                 rows={2}
               />
-            </div>
-            <div>
-              <Label>Legal Restrictions</Label>
+            </FormField>
+            <FormField label="Legal Restrictions" htmlFor="legalRestrictions">
               <Textarea
+                id="legalRestrictions"
                 value={formData.legalRestrictions}
                 onChange={(e) => updateField("legalRestrictions", e.target.value)}
-                placeholder="Any legal restrictions regarding custody or contact..."
+                placeholder="Any legal restrictions or court orders..."
                 rows={2}
               />
-            </div>
+            </FormField>
           </div>
         );
 
       case "transport":
         return (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 mb-4">
+            <div className="flex items-center gap-3 p-4 border rounded-lg">
               <Checkbox
-                id="transport"
+                id="transportRequired"
                 checked={formData.transportRequired}
                 onCheckedChange={(c) => updateField("transportRequired", c)}
               />
-              <Label htmlFor="transport">Student requires school transport</Label>
+              <Label htmlFor="transportRequired">Requires school transport</Label>
             </div>
-
             {formData.transportRequired && (
-              <div>
-                <Label>Transport Route</Label>
+              <FormField label="Transport Route" htmlFor="transportRouteId">
                 <Select
                   value={formData.transportRouteId}
                   onValueChange={(v) => updateField("transportRouteId", v)}
@@ -942,117 +879,75 @@ export function StudentFormWizard({
                     <SelectValue placeholder="Select route" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="R001">Route 1 - Northern Suburbs</SelectItem>
-                    <SelectItem value="R002">Route 2 - Southern Suburbs</SelectItem>
-                    <SelectItem value="R003">Route 3 - City Center</SelectItem>
+                    <SelectItem value="route1">Route 1 - Northern Suburbs</SelectItem>
+                    <SelectItem value="route2">Route 2 - Southern Areas</SelectItem>
+                    <SelectItem value="route3">Route 3 - Eastern Districts</SelectItem>
                   </SelectContent>
                 </Select>
+              </FormField>
+            )}
+            <div className="flex items-center gap-3 p-4 border rounded-lg">
+              <Checkbox
+                id="hostelResident"
+                checked={formData.hostelResident}
+                onCheckedChange={(c) => updateField("hostelResident", c)}
+              />
+              <Label htmlFor="hostelResident">Hostel/Boarding resident</Label>
+            </div>
+            {formData.hostelResident && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <FormField label="Hostel Name" htmlFor="hostelName">
+                  <Input
+                    id="hostelName"
+                    value={formData.hostelName}
+                    onChange={(e) => updateField("hostelName", e.target.value)}
+                  />
+                </FormField>
+                <FormField label="Dorm/Room" htmlFor="dormRoom">
+                  <Input
+                    id="dormRoom"
+                    value={formData.dormRoom}
+                    onChange={(e) => updateField("dormRoom", e.target.value)}
+                  />
+                </FormField>
               </div>
             )}
-
-            <div className="border-t pt-4 mt-4">
-              <div className="flex items-center gap-2 mb-4">
-                <Checkbox
-                  id="hostel"
-                  checked={formData.hostelResident}
-                  onCheckedChange={(c) => updateField("hostelResident", c)}
-                />
-                <Label htmlFor="hostel">Student is a hostel/boarding resident</Label>
-              </div>
-
-              {formData.hostelResident && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <Label>Hostel Name</Label>
-                      <Input
-                        value={formData.hostelName}
-                        onChange={(e) => updateField("hostelName", e.target.value)}
-                        placeholder="Hostel name"
-                      />
-                    </div>
-                    <div>
-                      <Label>Dorm/Room</Label>
-                      <Input
-                        value={formData.dormRoom}
-                        onChange={(e) => updateField("dormRoom", e.target.value)}
-                        placeholder="Room number"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <Label>Boarding Status</Label>
-                    <Select
-                      value={formData.boardingStatus}
-                      onValueChange={(v) => updateField("boardingStatus", v)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select status" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Full Boarding">Full Boarding (7 days)</SelectItem>
-                        <SelectItem value="Weekly Boarding">Weekly Boarding (Mon-Fri)</SelectItem>
-                        <SelectItem value="Occasional">Occasional Boarding</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-              )}
-            </div>
           </div>
         );
 
       case "documents":
         return (
           <div className="space-y-4">
-            <div className="bg-muted/50 rounded-lg p-4 mb-4">
-              <p className="text-sm text-muted-foreground">
-                Upload required documents. Missing documents will flag the student for follow-up.
-              </p>
-            </div>
-
             {[
               { key: "birthCertificateUploaded", label: "Birth Certificate", required: true },
-              { key: "idOrPassportUploaded", label: "ID or Passport Copy", required: true },
+              { key: "idOrPassportUploaded", label: "ID / Passport", required: false },
               { key: "previousSchoolReportUploaded", label: "Previous School Report", required: false },
               { key: "transferLetterUploaded", label: "Transfer Letter", required: false },
               { key: "medicalRecordsUploaded", label: "Medical Records", required: false },
             ].map((doc) => (
-              <div
-                key={doc.key}
-                className="flex items-center justify-between p-4 border rounded-lg"
-              >
+              <div key={doc.key} className="flex items-center justify-between p-4 border rounded-lg">
                 <div className="flex items-center gap-3">
                   <FileText className="w-5 h-5 text-muted-foreground" />
                   <div>
-                    <span className="font-medium">{doc.label}</span>
-                    {doc.required && <span className="text-destructive ml-1">*</span>}
+                    <span>{doc.label}</span>
+                    {doc.required && <Badge variant="outline" className="ml-2 text-xs">Required</Badge>}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  {formData[doc.key as keyof StudentFormData] ? (
-                    <Badge className="bg-success/10 text-success">Uploaded</Badge>
-                  ) : (
-                    <Button variant="outline" size="sm">
-                      <Upload className="w-4 h-4 mr-2" />
-                      Upload
-                    </Button>
-                  )}
-                </div>
+                <Button variant="outline" size="sm">
+                  <Upload className="w-4 h-4 mr-2" />
+                  Upload
+                </Button>
               </div>
             ))}
-
-            <div className="border-t pt-4 mt-4">
-              <div>
-                <Label>Additional Notes</Label>
-                <Textarea
-                  value={formData.notes}
-                  onChange={(e) => updateField("notes", e.target.value)}
-                  placeholder="Any additional notes about this student..."
-                  rows={3}
-                />
-              </div>
-            </div>
+            <FormField label="Additional Notes" htmlFor="notes">
+              <Textarea
+                id="notes"
+                value={formData.notes}
+                onChange={(e) => updateField("notes", e.target.value)}
+                placeholder="Any additional notes about this student..."
+                rows={3}
+              />
+            </FormField>
           </div>
         );
 
@@ -1066,7 +961,7 @@ export function StudentFormWizard({
       <CardContent className="p-6 space-y-6">
         {/* Progress */}
         <div className="space-y-2">
-          <div className="flex items-center justify-between text-sm">
+          <div className="flex justify-between text-sm">
             <span className="text-muted-foreground">
               Step {currentStep + 1} of {steps.length}
             </span>
@@ -1075,28 +970,29 @@ export function StudentFormWizard({
           <Progress value={progress} className="h-2" />
         </div>
 
-        {/* Step Indicators */}
-        <div className="flex items-center justify-between overflow-x-auto pb-2">
+        {/* Step indicators */}
+        <div className="flex justify-between overflow-x-auto pb-2">
           {steps.map((step, index) => {
+            const isCurrent = index === currentStep;
             const isCompleted = completedSteps.has(index);
             const isSkipped = skippedSteps.has(index);
-            const isCurrent = index === currentStep;
             const StepIcon = step.icon;
 
             return (
               <button
                 key={step.id}
                 onClick={() => goToStep(index)}
-                className="flex flex-col items-center gap-1 px-2 min-w-[60px] transition-all"
+                className="flex flex-col items-center gap-1 px-2 min-w-[60px]"
+                disabled={index > currentStep && !completedSteps.has(index - 1)}
               >
                 <div
-                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
+                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
                     isCurrent
                       ? "bg-primary text-primary-foreground ring-2 ring-primary ring-offset-2"
                       : isCompleted
                       ? "bg-success text-success-foreground"
                       : isSkipped
-                      ? "bg-warning/20 text-warning border border-warning"
+                      ? "bg-warning/20 text-warning"
                       : "bg-muted text-muted-foreground"
                   }`}
                 >
@@ -1107,8 +1003,8 @@ export function StudentFormWizard({
                   )}
                 </div>
                 <span
-                  className={`text-xs text-center line-clamp-1 ${
-                    isCurrent ? "text-foreground font-medium" : "text-muted-foreground"
+                  className={`text-xs ${
+                    isCurrent ? "font-medium" : "text-muted-foreground"
                   }`}
                 >
                   {step.title}
@@ -1118,26 +1014,13 @@ export function StudentFormWizard({
           })}
         </div>
 
-        {/* Step Header */}
-        <div className="border-b pb-4">
-          <h3 className="text-lg font-semibold flex items-center gap-2">
-            {(() => {
-              const StepIcon = steps[currentStep].icon;
-              return <StepIcon className="w-5 h-5" />;
-            })()}
-            {steps[currentStep].title}
-          </h3>
-          <p className="text-sm text-muted-foreground">{steps[currentStep].description}</p>
-        </div>
-
-        {/* Step Content */}
+        {/* Step content */}
         <AnimatePresence mode="wait">
           <motion.div
             key={currentStep}
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
-            transition={{ duration: 0.2 }}
             className="min-h-[300px]"
           >
             {renderStepContent()}
@@ -1145,7 +1028,7 @@ export function StudentFormWizard({
         </AnimatePresence>
 
         {/* Navigation */}
-        <div className="flex items-center justify-between pt-4 border-t">
+        <div className="flex justify-between pt-4 border-t">
           <div className="flex gap-2">
             {onCancel && (
               <Button variant="ghost" onClick={onCancel}>
@@ -1157,9 +1040,8 @@ export function StudentFormWizard({
               Back
             </Button>
           </div>
-
           <div className="flex gap-2">
-            {!isLastStep && (
+            {!["identity", "academic"].includes(steps[currentStep].id) && !isLastStep && (
               <Button variant="ghost" onClick={handleSkip}>
                 Skip
               </Button>
@@ -1168,7 +1050,7 @@ export function StudentFormWizard({
               {isLastStep ? (
                 <>
                   <Check className="w-4 h-4 mr-1" />
-                  {isEditing ? "Save Changes" : "Enroll Student"}
+                  {isEditing ? "Save Changes" : "Add Student"}
                 </>
               ) : (
                 <>
@@ -1183,5 +1065,3 @@ export function StudentFormWizard({
     </Card>
   );
 }
-
-export default StudentFormWizard;

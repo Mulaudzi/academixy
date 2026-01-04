@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   User,
@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { Card, CardContent } from "@/components/ui/card";
@@ -26,6 +25,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
+import { toast } from "sonner";
+import { FormField } from "@/components/ui/form-field";
+import { emailPattern, phonePattern } from "@/hooks/useFormValidation";
+import { cn } from "@/lib/utils";
 
 interface StaffFormData {
   firstName: string;
@@ -130,6 +134,7 @@ export function StaffFormWizard({ onSubmit, onCancel, initialData, isEditing = f
   const [currentStep, setCurrentStep] = useState(0);
   const [formData, setFormData] = useState<StaffFormData>({ ...initialFormData, ...initialData });
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
+  const [stepErrors, setStepErrors] = useState<Record<string, string | null>>({});
 
   const progress = ((currentStep + 1) / steps.length) * 100;
   const isFirstStep = currentStep === 0;
@@ -137,15 +142,111 @@ export function StaffFormWizard({ onSubmit, onCancel, initialData, isEditing = f
 
   const updateField = (field: keyof StaffFormData, value: any) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    if (stepErrors[field]) {
+      setStepErrors(prev => ({ ...prev, [field]: null }));
+    }
   };
 
+  const validateCurrentStep = useCallback((): boolean => {
+    const errors: Record<string, string | null> = {};
+    let isValid = true;
+
+    switch (steps[currentStep].id) {
+      case "identity":
+        if (!formData.firstName?.trim()) {
+          errors.firstName = "First name is required";
+          isValid = false;
+        } else if (formData.firstName.length < 2) {
+          errors.firstName = "First name must be at least 2 characters";
+          isValid = false;
+        }
+        if (!formData.lastName?.trim()) {
+          errors.lastName = "Last name is required";
+          isValid = false;
+        }
+        break;
+      case "identification":
+        if (formData.identificationType === "SA_ID" && !formData.saIdNumber) {
+          errors.saIdNumber = "SA ID Number is required";
+          isValid = false;
+        } else if (formData.identificationType === "SA_ID" && formData.saIdNumber.length !== 13) {
+          errors.saIdNumber = "SA ID must be 13 digits";
+          isValid = false;
+        }
+        if (formData.identificationType === "Passport") {
+          if (!formData.passportNumber) {
+            errors.passportNumber = "Passport number is required";
+            isValid = false;
+          }
+          if (!formData.passportCountry) {
+            errors.passportCountry = "Passport country is required";
+            isValid = false;
+          }
+        }
+        break;
+      case "contact":
+        if (!formData.email?.trim()) {
+          errors.email = "Email is required";
+          isValid = false;
+        } else if (!emailPattern.test(formData.email)) {
+          errors.email = "Invalid email address";
+          isValid = false;
+        }
+        if (!formData.primaryPhone?.trim()) {
+          errors.primaryPhone = "Primary phone is required";
+          isValid = false;
+        } else if (!phonePattern.test(formData.primaryPhone)) {
+          errors.primaryPhone = "Invalid phone number";
+          isValid = false;
+        }
+        break;
+      case "role":
+        if (!formData.role?.trim()) {
+          errors.role = "Role is required";
+          isValid = false;
+        }
+        if (!formData.department) {
+          errors.department = "Department is required";
+          isValid = false;
+        }
+        if (!formData.employmentStartDate) {
+          errors.employmentStartDate = "Start date is required";
+          isValid = false;
+        }
+        break;
+      case "payroll":
+        if (formData.baseSalary < 0) {
+          errors.baseSalary = "Salary cannot be negative";
+          isValid = false;
+        }
+        break;
+    }
+
+    setStepErrors(errors);
+    if (!isValid) {
+      toast.error("Please fix the errors before continuing");
+    }
+    return isValid;
+  }, [currentStep, formData]);
+
   const handleNext = () => {
+    if (!validateCurrentStep()) return;
+    
     setCompletedSteps((prev) => new Set(prev).add(currentStep));
+    setStepErrors({});
+    
     if (isLastStep) onSubmit(formData);
     else setCurrentStep((prev) => prev + 1);
   };
 
-  const handleBack = () => { if (!isFirstStep) setCurrentStep((prev) => prev - 1); };
+  const handleBack = () => {
+    if (!isFirstStep) {
+      setStepErrors({});
+      setCurrentStep((prev) => prev - 1);
+    }
+  };
+
+  const getError = (field: string): string | null => stepErrors[field] || null;
 
   const renderStepContent = () => {
     switch (steps[currentStep].id) {
@@ -153,13 +254,26 @@ export function StaffFormWizard({ onSubmit, onCancel, initialData, isEditing = f
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div><Label>First Name *</Label><Input value={formData.firstName} onChange={(e) => updateField("firstName", e.target.value)} /></div>
-              <div><Label>Middle Name</Label><Input value={formData.middleName} onChange={(e) => updateField("middleName", e.target.value)} /></div>
-              <div><Label>Last Name *</Label><Input value={formData.lastName} onChange={(e) => updateField("lastName", e.target.value)} /></div>
+              <FormField label="First Name" htmlFor="firstName" error={getError("firstName")} required>
+                <Input
+                  value={formData.firstName}
+                  onChange={(e) => updateField("firstName", e.target.value)}
+                  className={cn(getError("firstName") && "border-destructive")}
+                />
+              </FormField>
+              <FormField label="Middle Name" htmlFor="middleName">
+                <Input value={formData.middleName} onChange={(e) => updateField("middleName", e.target.value)} />
+              </FormField>
+              <FormField label="Last Name" htmlFor="lastName" error={getError("lastName")} required>
+                <Input
+                  value={formData.lastName}
+                  onChange={(e) => updateField("lastName", e.target.value)}
+                  className={cn(getError("lastName") && "border-destructive")}
+                />
+              </FormField>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Gender</Label>
+              <FormField label="Gender" htmlFor="gender">
                 <Select value={formData.gender} onValueChange={(v) => updateField("gender", v)}>
                   <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
                   <SelectContent>
@@ -168,13 +282,16 @@ export function StaffFormWizard({ onSubmit, onCancel, initialData, isEditing = f
                     <SelectItem value="Other">Other</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
-              <div><Label>Date of Birth</Label><Input type="date" value={formData.dateOfBirth} onChange={(e) => updateField("dateOfBirth", e.target.value)} /></div>
+              </FormField>
+              <FormField label="Date of Birth" htmlFor="dateOfBirth">
+                <Input type="date" value={formData.dateOfBirth} onChange={(e) => updateField("dateOfBirth", e.target.value)} />
+              </FormField>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div><Label>Nationality</Label><Input value={formData.nationality} onChange={(e) => updateField("nationality", e.target.value)} /></div>
-              <div>
-                <Label>Home Language</Label>
+              <FormField label="Nationality" htmlFor="nationality">
+                <Input value={formData.nationality} onChange={(e) => updateField("nationality", e.target.value)} />
+              </FormField>
+              <FormField label="Home Language" htmlFor="homeLanguage">
                 <Select value={formData.homeLanguage} onValueChange={(v) => updateField("homeLanguage", v)}>
                   <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
                   <SelectContent>
@@ -184,7 +301,7 @@ export function StaffFormWizard({ onSubmit, onCancel, initialData, isEditing = f
                     <SelectItem value="Other">Other</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
+              </FormField>
             </div>
           </div>
         );
@@ -192,8 +309,7 @@ export function StaffFormWizard({ onSubmit, onCancel, initialData, isEditing = f
       case "identification":
         return (
           <div className="space-y-4">
-            <div>
-              <Label>ID Type *</Label>
+            <FormField label="ID Type" htmlFor="identificationType" required>
               <Select value={formData.identificationType} onValueChange={(v) => updateField("identificationType", v)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -201,17 +317,38 @@ export function StaffFormWizard({ onSubmit, onCancel, initialData, isEditing = f
                   <SelectItem value="Passport">Passport</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+            </FormField>
             {formData.identificationType === "SA_ID" && (
-              <div><Label>SA ID Number *</Label><Input value={formData.saIdNumber} onChange={(e) => updateField("saIdNumber", e.target.value)} maxLength={13} /></div>
+              <FormField label="SA ID Number" htmlFor="saIdNumber" error={getError("saIdNumber")} required>
+                <Input
+                  value={formData.saIdNumber}
+                  onChange={(e) => updateField("saIdNumber", e.target.value)}
+                  className={cn(getError("saIdNumber") && "border-destructive")}
+                  maxLength={13}
+                />
+              </FormField>
             )}
             {formData.identificationType === "Passport" && (
               <div className="grid grid-cols-2 gap-4">
-                <div><Label>Passport Number *</Label><Input value={formData.passportNumber} onChange={(e) => updateField("passportNumber", e.target.value)} /></div>
-                <div><Label>Country *</Label><Input value={formData.passportCountry} onChange={(e) => updateField("passportCountry", e.target.value)} /></div>
+                <FormField label="Passport Number" htmlFor="passportNumber" error={getError("passportNumber")} required>
+                  <Input
+                    value={formData.passportNumber}
+                    onChange={(e) => updateField("passportNumber", e.target.value)}
+                    className={cn(getError("passportNumber") && "border-destructive")}
+                  />
+                </FormField>
+                <FormField label="Country" htmlFor="passportCountry" error={getError("passportCountry")} required>
+                  <Input
+                    value={formData.passportCountry}
+                    onChange={(e) => updateField("passportCountry", e.target.value)}
+                    className={cn(getError("passportCountry") && "border-destructive")}
+                  />
+                </FormField>
               </div>
             )}
-            <div><Label>Tax Number</Label><Input value={formData.taxNumber} onChange={(e) => updateField("taxNumber", e.target.value)} /></div>
+            <FormField label="Tax Number" htmlFor="taxNumber">
+              <Input value={formData.taxNumber} onChange={(e) => updateField("taxNumber", e.target.value)} />
+            </FormField>
           </div>
         );
 
@@ -219,15 +356,38 @@ export function StaffFormWizard({ onSubmit, onCancel, initialData, isEditing = f
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div><Label>Email *</Label><Input type="email" value={formData.email} onChange={(e) => updateField("email", e.target.value)} /></div>
-              <div><Label>Primary Phone *</Label><Input value={formData.primaryPhone} onChange={(e) => updateField("primaryPhone", e.target.value)} /></div>
+              <FormField label="Email" htmlFor="email" error={getError("email")} required>
+                <Input
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => updateField("email", e.target.value)}
+                  className={cn(getError("email") && "border-destructive")}
+                />
+              </FormField>
+              <FormField label="Primary Phone" htmlFor="primaryPhone" error={getError("primaryPhone")} required>
+                <Input
+                  value={formData.primaryPhone}
+                  onChange={(e) => updateField("primaryPhone", e.target.value)}
+                  className={cn(getError("primaryPhone") && "border-destructive")}
+                />
+              </FormField>
             </div>
-            <div><Label>Secondary Phone</Label><Input value={formData.secondaryPhone} onChange={(e) => updateField("secondaryPhone", e.target.value)} /></div>
-            <div><Label>Physical Address</Label><Textarea value={formData.physicalAddress} onChange={(e) => updateField("physicalAddress", e.target.value)} rows={2} /></div>
+            <FormField label="Secondary Phone" htmlFor="secondaryPhone">
+              <Input value={formData.secondaryPhone} onChange={(e) => updateField("secondaryPhone", e.target.value)} />
+            </FormField>
+            <FormField label="Physical Address" htmlFor="physicalAddress">
+              <Textarea value={formData.physicalAddress} onChange={(e) => updateField("physicalAddress", e.target.value)} rows={2} />
+            </FormField>
             <div className="grid grid-cols-3 gap-4">
-              <div><Label>City</Label><Input value={formData.city} onChange={(e) => updateField("city", e.target.value)} /></div>
-              <div><Label>Province</Label><Input value={formData.provinceState} onChange={(e) => updateField("provinceState", e.target.value)} /></div>
-              <div><Label>Postal Code</Label><Input value={formData.postalCode} onChange={(e) => updateField("postalCode", e.target.value)} /></div>
+              <FormField label="City" htmlFor="city">
+                <Input value={formData.city} onChange={(e) => updateField("city", e.target.value)} />
+              </FormField>
+              <FormField label="Province" htmlFor="provinceState">
+                <Input value={formData.provinceState} onChange={(e) => updateField("provinceState", e.target.value)} />
+              </FormField>
+              <FormField label="Postal Code" htmlFor="postalCode">
+                <Input value={formData.postalCode} onChange={(e) => updateField("postalCode", e.target.value)} />
+              </FormField>
             </div>
           </div>
         );
@@ -236,21 +396,30 @@ export function StaffFormWizard({ onSubmit, onCancel, initialData, isEditing = f
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div><Label>Employee Number</Label><Input value={formData.employeeNumber} disabled={isEditing} placeholder="Auto-generated" /></div>
-              <div><Label>Role/Position *</Label><Input value={formData.role} onChange={(e) => updateField("role", e.target.value)} placeholder="e.g., Administrator, Receptionist" /></div>
+              <FormField label="Employee Number" htmlFor="employeeNumber">
+                <Input value={formData.employeeNumber} disabled={isEditing} placeholder="Auto-generated" />
+              </FormField>
+              <FormField label="Role/Position" htmlFor="role" error={getError("role")} required>
+                <Input
+                  value={formData.role}
+                  onChange={(e) => updateField("role", e.target.value)}
+                  className={cn(getError("role") && "border-destructive")}
+                  placeholder="e.g., Administrator, Receptionist"
+                />
+              </FormField>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Department *</Label>
+              <FormField label="Department" htmlFor="department" error={getError("department")} required>
                 <Select value={formData.department} onValueChange={(v) => updateField("department", v)}>
-                  <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
+                  <SelectTrigger className={cn(getError("department") && "border-destructive")}>
+                    <SelectValue placeholder="Select" />
+                  </SelectTrigger>
                   <SelectContent>
                     {departments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
                   </SelectContent>
                 </Select>
-              </div>
-              <div>
-                <Label>Staff Type *</Label>
+              </FormField>
+              <FormField label="Staff Type" htmlFor="staffType" required>
                 <Select value={formData.staffType} onValueChange={(v) => updateField("staffType", v)}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -260,11 +429,20 @@ export function StaffFormWizard({ onSubmit, onCancel, initialData, isEditing = f
                     <SelectItem value="Temporary">Temporary</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
+              </FormField>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div><Label>Start Date *</Label><Input type="date" value={formData.employmentStartDate} onChange={(e) => updateField("employmentStartDate", e.target.value)} /></div>
-              <div><Label>End Date</Label><Input type="date" value={formData.employmentEndDate} onChange={(e) => updateField("employmentEndDate", e.target.value)} /></div>
+              <FormField label="Start Date" htmlFor="employmentStartDate" error={getError("employmentStartDate")} required>
+                <Input
+                  type="date"
+                  value={formData.employmentStartDate}
+                  onChange={(e) => updateField("employmentStartDate", e.target.value)}
+                  className={cn(getError("employmentStartDate") && "border-destructive")}
+                />
+              </FormField>
+              <FormField label="End Date" htmlFor="employmentEndDate">
+                <Input type="date" value={formData.employmentEndDate} onChange={(e) => updateField("employmentEndDate", e.target.value)} />
+              </FormField>
             </div>
           </div>
         );
@@ -273,8 +451,7 @@ export function StaffFormWizard({ onSubmit, onCancel, initialData, isEditing = f
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Salary Type</Label>
+              <FormField label="Salary Type" htmlFor="salaryType">
                 <Select value={formData.salaryType} onValueChange={(v) => updateField("salaryType", v)}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -283,13 +460,26 @@ export function StaffFormWizard({ onSubmit, onCancel, initialData, isEditing = f
                     <SelectItem value="Weekly">Weekly</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
-              <div><Label>Base Salary (R)</Label><Input type="number" value={formData.baseSalary} onChange={(e) => updateField("baseSalary", Number(e.target.value))} /></div>
+              </FormField>
+              <FormField label="Base Salary (R)" htmlFor="baseSalary" error={getError("baseSalary")}>
+                <Input
+                  type="number"
+                  value={formData.baseSalary}
+                  onChange={(e) => updateField("baseSalary", Number(e.target.value))}
+                  className={cn(getError("baseSalary") && "border-destructive")}
+                />
+              </FormField>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div><Label>Bank Name</Label><Input value={formData.bankName} onChange={(e) => updateField("bankName", e.target.value)} /></div>
-              <div><Label>Account Number</Label><Input value={formData.accountNumber} onChange={(e) => updateField("accountNumber", e.target.value)} /></div>
-              <div><Label>Branch Code</Label><Input value={formData.branchCode} onChange={(e) => updateField("branchCode", e.target.value)} /></div>
+              <FormField label="Bank Name" htmlFor="bankName">
+                <Input value={formData.bankName} onChange={(e) => updateField("bankName", e.target.value)} />
+              </FormField>
+              <FormField label="Account Number" htmlFor="accountNumber">
+                <Input value={formData.accountNumber} onChange={(e) => updateField("accountNumber", e.target.value)} />
+              </FormField>
+              <FormField label="Branch Code" htmlFor="branchCode">
+                <Input value={formData.branchCode} onChange={(e) => updateField("branchCode", e.target.value)} />
+              </FormField>
             </div>
           </div>
         );
@@ -297,8 +487,7 @@ export function StaffFormWizard({ onSubmit, onCancel, initialData, isEditing = f
       case "permissions":
         return (
           <div className="space-y-4">
-            <div>
-              <Label>Admin Level</Label>
+            <FormField label="Admin Level" htmlFor="adminLevel">
               <Select value={formData.adminLevel} onValueChange={(v) => updateField("adminLevel", v)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -308,7 +497,7 @@ export function StaffFormWizard({ onSubmit, onCancel, initialData, isEditing = f
                   <SelectItem value="System">System Admin</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+            </FormField>
             <div className="bg-muted/50 rounded-lg p-4">
               <p className="text-sm text-muted-foreground">
                 Detailed permissions can be configured in Settings → User Management after the staff member is created.
@@ -329,12 +518,17 @@ export function StaffFormWizard({ onSubmit, onCancel, initialData, isEditing = f
               <div key={doc.key} className="flex items-center justify-between p-4 border rounded-lg">
                 <div className="flex items-center gap-3">
                   <FileText className="w-5 h-5 text-muted-foreground" />
-                  <span>{doc.label}{doc.required && <span className="text-destructive ml-1">*</span>}</span>
+                  <div>
+                    <span>{doc.label}</span>
+                    {doc.required && <Badge variant="outline" className="ml-2 text-xs">Required</Badge>}
+                  </div>
                 </div>
                 <Button variant="outline" size="sm"><Upload className="w-4 h-4 mr-2" />Upload</Button>
               </div>
             ))}
-            <div><Label>Notes</Label><Textarea value={formData.notes} onChange={(e) => updateField("notes", e.target.value)} rows={3} /></div>
+            <FormField label="Notes" htmlFor="notes">
+              <Textarea value={formData.notes} onChange={(e) => updateField("notes", e.target.value)} rows={3} />
+            </FormField>
           </div>
         );
 

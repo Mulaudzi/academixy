@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   User,
@@ -28,9 +28,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { toast } from "sonner";
+import { FormField } from "@/components/ui/form-field";
+import { emailPattern, phonePattern } from "@/hooks/useFormValidation";
+import { cn } from "@/lib/utils";
 
 interface ParentFormData {
-  // Core Identity
   firstName: string;
   middleName: string;
   lastName: string;
@@ -39,14 +42,10 @@ interface ParentFormData {
   dateOfBirth: string;
   nationality: string;
   homeLanguage: string;
-
-  // Identification
   identificationType: string;
   saIdNumber: string;
   passportNumber: string;
   passportCountry: string;
-
-  // Contact
   email: string;
   primaryPhone: string;
   secondaryPhone: string;
@@ -56,29 +55,20 @@ interface ParentFormData {
   city: string;
   provinceState: string;
   postalCode: string;
-
-  // Relationship
   relationshipToStudent: string;
   custodyStatus: string;
   primaryContact: boolean;
-
-  // Employment
   employerName: string;
   occupation: string;
   workPhone: string;
   incomeBracket: string;
   feeResponsibilityPercentage: number;
-
-  // Communication
   preferredContactMethod: string;
   receivesAcademicReports: boolean;
   receivesFinancialNotifications: boolean;
   portalEnabled: boolean;
-
-  // Documents
   idUploaded: boolean;
   proofOfAddressUploaded: boolean;
-
   notes: string;
 }
 
@@ -142,6 +132,7 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
   const [currentStep, setCurrentStep] = useState(0);
   const [formData, setFormData] = useState<ParentFormData>({ ...initialFormData, ...initialData });
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
+  const [stepErrors, setStepErrors] = useState<Record<string, string | null>>({});
 
   const progress = ((currentStep + 1) / steps.length) * 100;
   const isFirstStep = currentStep === 0;
@@ -149,15 +140,97 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
 
   const updateField = (field: keyof ParentFormData, value: any) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    if (stepErrors[field]) {
+      setStepErrors(prev => ({ ...prev, [field]: null }));
+    }
   };
 
+  const validateCurrentStep = useCallback((): boolean => {
+    const errors: Record<string, string | null> = {};
+    let isValid = true;
+
+    switch (steps[currentStep].id) {
+      case "identity":
+        if (!formData.firstName?.trim()) {
+          errors.firstName = "First name is required";
+          isValid = false;
+        } else if (formData.firstName.length < 2) {
+          errors.firstName = "First name must be at least 2 characters";
+          isValid = false;
+        }
+        if (!formData.lastName?.trim()) {
+          errors.lastName = "Last name is required";
+          isValid = false;
+        }
+        break;
+      case "identification":
+        if (formData.identificationType === "SA_ID" && !formData.saIdNumber) {
+          errors.saIdNumber = "SA ID Number is required";
+          isValid = false;
+        } else if (formData.identificationType === "SA_ID" && formData.saIdNumber.length !== 13) {
+          errors.saIdNumber = "SA ID must be 13 digits";
+          isValid = false;
+        }
+        if (formData.identificationType === "Passport") {
+          if (!formData.passportNumber) {
+            errors.passportNumber = "Passport number is required";
+            isValid = false;
+          }
+          if (!formData.passportCountry) {
+            errors.passportCountry = "Passport country is required";
+            isValid = false;
+          }
+        }
+        break;
+      case "contact":
+        if (!formData.email?.trim()) {
+          errors.email = "Email is required";
+          isValid = false;
+        } else if (!emailPattern.test(formData.email)) {
+          errors.email = "Invalid email address";
+          isValid = false;
+        }
+        if (!formData.primaryPhone?.trim()) {
+          errors.primaryPhone = "Primary phone is required";
+          isValid = false;
+        } else if (!phonePattern.test(formData.primaryPhone)) {
+          errors.primaryPhone = "Invalid phone number";
+          isValid = false;
+        }
+        break;
+      case "relationship":
+        if (!formData.relationshipToStudent) {
+          errors.relationshipToStudent = "Relationship is required";
+          isValid = false;
+        }
+        break;
+    }
+
+    setStepErrors(errors);
+    if (!isValid) {
+      toast.error("Please fix the errors before continuing");
+    }
+    return isValid;
+  }, [currentStep, formData]);
+
   const handleNext = () => {
+    if (!validateCurrentStep()) return;
+    
     setCompletedSteps((prev) => new Set(prev).add(currentStep));
+    setStepErrors({});
+    
     if (isLastStep) onSubmit(formData);
     else setCurrentStep((prev) => prev + 1);
   };
 
-  const handleBack = () => { if (!isFirstStep) setCurrentStep((prev) => prev - 1); };
+  const handleBack = () => {
+    if (!isFirstStep) {
+      setStepErrors({});
+      setCurrentStep((prev) => prev - 1);
+    }
+  };
+
+  const getError = (field: string): string | null => stepErrors[field] || null;
 
   const renderStepContent = () => {
     switch (steps[currentStep].id) {
@@ -165,13 +238,26 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div><Label>First Name *</Label><Input value={formData.firstName} onChange={(e) => updateField("firstName", e.target.value)} /></div>
-              <div><Label>Middle Name</Label><Input value={formData.middleName} onChange={(e) => updateField("middleName", e.target.value)} /></div>
-              <div><Label>Last Name *</Label><Input value={formData.lastName} onChange={(e) => updateField("lastName", e.target.value)} /></div>
+              <FormField label="First Name" htmlFor="firstName" error={getError("firstName")} required>
+                <Input
+                  value={formData.firstName}
+                  onChange={(e) => updateField("firstName", e.target.value)}
+                  className={cn(getError("firstName") && "border-destructive")}
+                />
+              </FormField>
+              <FormField label="Middle Name" htmlFor="middleName">
+                <Input value={formData.middleName} onChange={(e) => updateField("middleName", e.target.value)} />
+              </FormField>
+              <FormField label="Last Name" htmlFor="lastName" error={getError("lastName")} required>
+                <Input
+                  value={formData.lastName}
+                  onChange={(e) => updateField("lastName", e.target.value)}
+                  className={cn(getError("lastName") && "border-destructive")}
+                />
+              </FormField>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Gender</Label>
+              <FormField label="Gender" htmlFor="gender">
                 <Select value={formData.gender} onValueChange={(v) => updateField("gender", v)}>
                   <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
                   <SelectContent>
@@ -180,13 +266,16 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
                     <SelectItem value="Other">Other</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
-              <div><Label>Date of Birth</Label><Input type="date" value={formData.dateOfBirth} onChange={(e) => updateField("dateOfBirth", e.target.value)} /></div>
+              </FormField>
+              <FormField label="Date of Birth" htmlFor="dateOfBirth">
+                <Input type="date" value={formData.dateOfBirth} onChange={(e) => updateField("dateOfBirth", e.target.value)} />
+              </FormField>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div><Label>Nationality</Label><Input value={formData.nationality} onChange={(e) => updateField("nationality", e.target.value)} /></div>
-              <div>
-                <Label>Home Language</Label>
+              <FormField label="Nationality" htmlFor="nationality">
+                <Input value={formData.nationality} onChange={(e) => updateField("nationality", e.target.value)} />
+              </FormField>
+              <FormField label="Home Language" htmlFor="homeLanguage">
                 <Select value={formData.homeLanguage} onValueChange={(v) => updateField("homeLanguage", v)}>
                   <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
                   <SelectContent>
@@ -196,7 +285,7 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
                     <SelectItem value="Other">Other</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
+              </FormField>
             </div>
           </div>
         );
@@ -204,8 +293,7 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
       case "identification":
         return (
           <div className="space-y-4">
-            <div>
-              <Label>ID Type *</Label>
+            <FormField label="ID Type" htmlFor="identificationType" required>
               <Select value={formData.identificationType} onValueChange={(v) => updateField("identificationType", v)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -213,14 +301,33 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
                   <SelectItem value="Passport">Passport</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+            </FormField>
             {formData.identificationType === "SA_ID" && (
-              <div><Label>SA ID Number *</Label><Input value={formData.saIdNumber} onChange={(e) => updateField("saIdNumber", e.target.value)} maxLength={13} /></div>
+              <FormField label="SA ID Number" htmlFor="saIdNumber" error={getError("saIdNumber")} required>
+                <Input
+                  value={formData.saIdNumber}
+                  onChange={(e) => updateField("saIdNumber", e.target.value)}
+                  className={cn(getError("saIdNumber") && "border-destructive")}
+                  maxLength={13}
+                />
+              </FormField>
             )}
             {formData.identificationType === "Passport" && (
               <div className="grid grid-cols-2 gap-4">
-                <div><Label>Passport Number *</Label><Input value={formData.passportNumber} onChange={(e) => updateField("passportNumber", e.target.value)} /></div>
-                <div><Label>Country *</Label><Input value={formData.passportCountry} onChange={(e) => updateField("passportCountry", e.target.value)} /></div>
+                <FormField label="Passport Number" htmlFor="passportNumber" error={getError("passportNumber")} required>
+                  <Input
+                    value={formData.passportNumber}
+                    onChange={(e) => updateField("passportNumber", e.target.value)}
+                    className={cn(getError("passportNumber") && "border-destructive")}
+                  />
+                </FormField>
+                <FormField label="Country" htmlFor="passportCountry" error={getError("passportCountry")} required>
+                  <Input
+                    value={formData.passportCountry}
+                    onChange={(e) => updateField("passportCountry", e.target.value)}
+                    className={cn(getError("passportCountry") && "border-destructive")}
+                  />
+                </FormField>
               </div>
             )}
           </div>
@@ -230,18 +337,43 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div><Label>Email *</Label><Input type="email" value={formData.email} onChange={(e) => updateField("email", e.target.value)} /></div>
-              <div><Label>Primary Phone *</Label><Input value={formData.primaryPhone} onChange={(e) => updateField("primaryPhone", e.target.value)} /></div>
+              <FormField label="Email" htmlFor="email" error={getError("email")} required>
+                <Input
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => updateField("email", e.target.value)}
+                  className={cn(getError("email") && "border-destructive")}
+                />
+              </FormField>
+              <FormField label="Primary Phone" htmlFor="primaryPhone" error={getError("primaryPhone")} required>
+                <Input
+                  value={formData.primaryPhone}
+                  onChange={(e) => updateField("primaryPhone", e.target.value)}
+                  className={cn(getError("primaryPhone") && "border-destructive")}
+                />
+              </FormField>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div><Label>Secondary Phone</Label><Input value={formData.secondaryPhone} onChange={(e) => updateField("secondaryPhone", e.target.value)} /></div>
-              <div><Label>WhatsApp</Label><Input value={formData.whatsappNumber} onChange={(e) => updateField("whatsappNumber", e.target.value)} /></div>
+              <FormField label="Secondary Phone" htmlFor="secondaryPhone">
+                <Input value={formData.secondaryPhone} onChange={(e) => updateField("secondaryPhone", e.target.value)} />
+              </FormField>
+              <FormField label="WhatsApp" htmlFor="whatsappNumber">
+                <Input value={formData.whatsappNumber} onChange={(e) => updateField("whatsappNumber", e.target.value)} />
+              </FormField>
             </div>
-            <div><Label>Physical Address</Label><Textarea value={formData.physicalAddress} onChange={(e) => updateField("physicalAddress", e.target.value)} rows={2} /></div>
+            <FormField label="Physical Address" htmlFor="physicalAddress">
+              <Textarea value={formData.physicalAddress} onChange={(e) => updateField("physicalAddress", e.target.value)} rows={2} />
+            </FormField>
             <div className="grid grid-cols-3 gap-4">
-              <div><Label>City</Label><Input value={formData.city} onChange={(e) => updateField("city", e.target.value)} /></div>
-              <div><Label>Province</Label><Input value={formData.provinceState} onChange={(e) => updateField("provinceState", e.target.value)} /></div>
-              <div><Label>Postal Code</Label><Input value={formData.postalCode} onChange={(e) => updateField("postalCode", e.target.value)} /></div>
+              <FormField label="City" htmlFor="city">
+                <Input value={formData.city} onChange={(e) => updateField("city", e.target.value)} />
+              </FormField>
+              <FormField label="Province" htmlFor="provinceState">
+                <Input value={formData.provinceState} onChange={(e) => updateField("provinceState", e.target.value)} />
+              </FormField>
+              <FormField label="Postal Code" htmlFor="postalCode">
+                <Input value={formData.postalCode} onChange={(e) => updateField("postalCode", e.target.value)} />
+              </FormField>
             </div>
           </div>
         );
@@ -249,10 +381,11 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
       case "relationship":
         return (
           <div className="space-y-4">
-            <div>
-              <Label>Relationship to Student *</Label>
+            <FormField label="Relationship to Student" htmlFor="relationshipToStudent" error={getError("relationshipToStudent")} required>
               <Select value={formData.relationshipToStudent} onValueChange={(v) => updateField("relationshipToStudent", v)}>
-                <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
+                <SelectTrigger className={cn(getError("relationshipToStudent") && "border-destructive")}>
+                  <SelectValue placeholder="Select" />
+                </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="Mother">Mother</SelectItem>
                   <SelectItem value="Father">Father</SelectItem>
@@ -263,9 +396,8 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
                   <SelectItem value="Other">Other</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
-            <div>
-              <Label>Custody Status</Label>
+            </FormField>
+            <FormField label="Custody Status" htmlFor="custodyStatus">
               <Select value={formData.custodyStatus} onValueChange={(v) => updateField("custodyStatus", v)}>
                 <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
                 <SelectContent>
@@ -275,7 +407,7 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
                   <SelectItem value="None">No Custody</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+            </FormField>
             <div className="flex items-center gap-2">
               <Checkbox id="primary" checked={formData.primaryContact} onCheckedChange={(c) => updateField("primaryContact", c)} />
               <Label htmlFor="primary">Primary contact for this student</Label>
@@ -287,12 +419,17 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div><Label>Employer</Label><Input value={formData.employerName} onChange={(e) => updateField("employerName", e.target.value)} /></div>
-              <div><Label>Occupation</Label><Input value={formData.occupation} onChange={(e) => updateField("occupation", e.target.value)} /></div>
+              <FormField label="Employer" htmlFor="employerName">
+                <Input value={formData.employerName} onChange={(e) => updateField("employerName", e.target.value)} />
+              </FormField>
+              <FormField label="Occupation" htmlFor="occupation">
+                <Input value={formData.occupation} onChange={(e) => updateField("occupation", e.target.value)} />
+              </FormField>
             </div>
-            <div><Label>Work Phone</Label><Input value={formData.workPhone} onChange={(e) => updateField("workPhone", e.target.value)} /></div>
-            <div>
-              <Label>Income Bracket (Optional)</Label>
+            <FormField label="Work Phone" htmlFor="workPhone">
+              <Input value={formData.workPhone} onChange={(e) => updateField("workPhone", e.target.value)} />
+            </FormField>
+            <FormField label="Income Bracket (Optional)" htmlFor="incomeBracket">
               <Select value={formData.incomeBracket} onValueChange={(v) => updateField("incomeBracket", v)}>
                 <SelectTrigger><SelectValue placeholder="Prefer not to say" /></SelectTrigger>
                 <SelectContent>
@@ -303,16 +440,17 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
                   <SelectItem value="prefer-not">Prefer not to say</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
-            <div><Label>Fee Responsibility (%)</Label><Input type="number" value={formData.feeResponsibilityPercentage} onChange={(e) => updateField("feeResponsibilityPercentage", Number(e.target.value))} min={0} max={100} /></div>
+            </FormField>
+            <FormField label="Fee Responsibility (%)" htmlFor="feeResponsibilityPercentage">
+              <Input type="number" value={formData.feeResponsibilityPercentage} onChange={(e) => updateField("feeResponsibilityPercentage", Number(e.target.value))} min={0} max={100} />
+            </FormField>
           </div>
         );
 
       case "communication":
         return (
           <div className="space-y-4">
-            <div>
-              <Label>Preferred Contact Method</Label>
+            <FormField label="Preferred Contact Method" htmlFor="preferredContactMethod">
               <Select value={formData.preferredContactMethod} onValueChange={(v) => updateField("preferredContactMethod", v)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -323,7 +461,7 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
                   <SelectItem value="Phone">Phone Call</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+            </FormField>
             <div className="space-y-3">
               <div className="flex items-center gap-2">
                 <Checkbox id="academic" checked={formData.receivesAcademicReports} onCheckedChange={(c) => updateField("receivesAcademicReports", c)} />
@@ -351,12 +489,17 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
               <div key={doc.key} className="flex items-center justify-between p-4 border rounded-lg">
                 <div className="flex items-center gap-3">
                   <FileText className="w-5 h-5 text-muted-foreground" />
-                  <span>{doc.label}{doc.required && <span className="text-destructive ml-1">*</span>}</span>
+                  <div>
+                    <span>{doc.label}</span>
+                    {doc.required && <Badge variant="outline" className="ml-2 text-xs">Required</Badge>}
+                  </div>
                 </div>
                 <Button variant="outline" size="sm"><Upload className="w-4 h-4 mr-2" />Upload</Button>
               </div>
             ))}
-            <div><Label>Notes</Label><Textarea value={formData.notes} onChange={(e) => updateField("notes", e.target.value)} rows={3} /></div>
+            <FormField label="Notes" htmlFor="notes">
+              <Textarea value={formData.notes} onChange={(e) => updateField("notes", e.target.value)} rows={3} />
+            </FormField>
           </div>
         );
 
@@ -411,5 +554,3 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
     </Card>
   );
 }
-
-export default ParentFormWizard;
