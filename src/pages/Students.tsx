@@ -46,6 +46,7 @@ import { useToast } from "@/hooks/use-toast";
 import { StudentFormWizard } from "@/components/forms";
 import { useStudents } from "@/hooks/useApi";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
+import { EditStudentModal } from "@/components/modals/EditStudentModal";
 
 interface Student {
   id: string;
@@ -130,12 +131,14 @@ const initialStudents: Student[] = [
 ];
 
 const Students = () => {
-  const { students: apiStudents, loading, error, fetchStudents, createStudent, deleteStudent } = useStudents();
+  const { students: apiStudents, loading, error, fetchStudents, createStudent, updateStudent, deleteStudent } = useStudents();
   const [localStudents, setLocalStudents] = useState<Student[]>(initialStudents);
   const [searchQuery, setSearchQuery] = useState("");
   const [gradeFilter, setGradeFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { toast } = useToast();
 
@@ -233,6 +236,38 @@ const Students = () => {
       }
     } catch (err) {
       setLocalStudents(localStudents.filter((s) => s.id !== id));
+    }
+  };
+
+  const handleEditStudent = (student: Student) => {
+    setSelectedStudent(student);
+    setIsEditModalOpen(true);
+  };
+
+  const handleSaveStudent = async (updatedStudent: Student) => {
+    try {
+      const result = await updateStudent(Number(updatedStudent.id.replace(/\D/g, '')) || 0, {
+        first_name: updatedStudent.firstName,
+        last_name: updatedStudent.lastName,
+        email: updatedStudent.email,
+        phone: updatedStudent.phone,
+        grade: updatedStudent.grade,
+        class_id: updatedStudent.class,
+        status: updatedStudent.status,
+        address: updatedStudent.address,
+      });
+      
+      if (!result.success) {
+        // Fallback to local update
+        setLocalStudents(localStudents.map(s => 
+          s.id === updatedStudent.id ? updatedStudent : s
+        ));
+      }
+    } catch (err) {
+      // Fallback to local update
+      setLocalStudents(localStudents.map(s => 
+        s.id === updatedStudent.id ? updatedStudent : s
+      ));
     }
   };
 
@@ -459,7 +494,7 @@ const Students = () => {
                               View Profile
                             </Link>
                           </DropdownMenuItem>
-                          <DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleEditStudent(student)}>
                             <Edit className="w-4 h-4 mr-2" />
                             Edit
                           </DropdownMenuItem>
@@ -479,6 +514,14 @@ const Students = () => {
             </Table>
           </CardContent>
         </Card>
+
+        {/* Edit Student Modal */}
+        <EditStudentModal
+          open={isEditModalOpen}
+          onOpenChange={setIsEditModalOpen}
+          student={selectedStudent}
+          onSave={handleSaveStudent}
+        />
       </div>
     </DashboardLayout>
   );

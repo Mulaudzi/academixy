@@ -51,6 +51,7 @@ import SeedDatabase from "./pages/developer/SeedDatabase";
 import Schools from "./pages/Schools";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
+import HelpCenter from "./pages/HelpCenter";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -120,7 +121,7 @@ const App = () => (
             <Route path="/dashboard/developer/seed" element={<SeedDatabase />} />
             <Route path="/dashboard/developer/backups" element={<Settings />} />
             <Route path="/dashboard/schools" element={<Schools />} />
-            <Route path="/dashboard/help" element={<Settings />} />
+            <Route path="/dashboard/help" element={<HelpCenter />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>

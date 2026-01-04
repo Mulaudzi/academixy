@@ -72,6 +72,19 @@ export function useStudents() {
     }
   }, [fetchStudents]);
 
+  const updateStudent = useCallback(async (id: number, data: any) => {
+    try {
+      const response = await api.updateStudent(id, data);
+      if (response.success) {
+        await fetchStudents();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to update student' };
+    }
+  }, [fetchStudents]);
+
   const deleteStudent = useCallback(async (id: number) => {
     try {
       const response = await api.deleteStudent(id);
@@ -85,7 +98,7 @@ export function useStudents() {
     }
   }, [fetchStudents]);
 
-  return { students, loading, error, fetchStudents, createStudent, deleteStudent };
+  return { students, loading, error, fetchStudents, createStudent, updateStudent, deleteStudent };
 }
 
 export function useTeachers() {

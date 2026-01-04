@@ -18,32 +18,61 @@ class ReportController {
         $this->rbac = new RBACMiddleware();
     }
 
+    // Index method - returns list of available reports
+    public function index() {
+        $payload = $this->auth->authenticate();
+        $schoolId = $payload['school_id'] ?? 1;
+        
+        // Get saved reports
+        $stmt = $this->db->prepare("
+            SELECT r.*, u.email as generated_by_email
+            FROM reports r
+            LEFT JOIN users u ON r.generated_by = u.id
+            WHERE r.school_id = ?
+            ORDER BY r.created_at DESC
+            LIMIT 50
+        ");
+        $stmt->execute([$schoolId]);
+        $reports = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        
+        // Return available report types and saved reports
+        return $this->success([
+            'available_types' => [
+                ['id' => 'attendance', 'name' => 'Attendance Report', 'description' => 'Student attendance summary by date range'],
+                ['id' => 'financial', 'name' => 'Financial Report', 'description' => 'Income, expenses, and outstanding fees'],
+                ['id' => 'academic', 'name' => 'Academic Report', 'description' => 'Grade distributions and subject performance'],
+                ['id' => 'dashboard', 'name' => 'Dashboard Stats', 'description' => 'Overview statistics for the school']
+            ],
+            'saved_reports' => $reports
+        ]);
+    }
+
     public function getDashboardStats($schoolId) {
         $stats = [];
 
         // Students
         $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM students WHERE school_id = ? AND status = 'active'");
-        $stmt->bind_param("i", $schoolId);
-        $stmt->execute();
-        $stats['total_students'] = $stmt->get_result()->fetch_assoc()['count'];
+        $stmt->execute([$schoolId]);
+        $result = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $stats['total_students'] = $result['count'];
 
         // Teachers
         $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM teachers WHERE school_id = ? AND status = 'active'");
-        $stmt->bind_param("i", $schoolId);
-        $stmt->execute();
-        $stats['total_teachers'] = $stmt->get_result()->fetch_assoc()['count'];
+        $stmt->execute([$schoolId]);
+        $result = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $stats['total_teachers'] = $result['count'];
 
         // Parents
         $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM parents WHERE school_id = ? AND status = 'active'");
-        $stmt->bind_param("i", $schoolId);
-        $stmt->execute();
-        $stats['total_parents'] = $stmt->get_result()->fetch_assoc()['count'];
+        $stmt->execute([$schoolId]);
+        $result = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $stats['total_parents'] = $result['count'];
 
         // Classes
         $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM classes WHERE school_id = ? AND status = 'active'");
-        $stmt->bind_param("i", $schoolId);
-        $stmt->execute();
-        $stats['total_classes'] = $stmt->get_result()->fetch_assoc()['count'];
+        $stmt->execute([$schoolId]);
+        $result = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $stats['total_classes'] = $result['count'];
 
         // Today's attendance
         $stmt = $this->db->prepare("SELECT 
@@ -51,9 +80,8 @@ class ReportController {
             COUNT(CASE WHEN status = 'absent' THEN 1 END) as absent,
             COUNT(CASE WHEN status = 'late' THEN 1 END) as late
             FROM attendance WHERE school_id = ? AND date = CURDATE()");
-        $stmt->bind_param("i", $schoolId);
-        $stmt->execute();
-        $stats['attendance_today'] = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$schoolId]);
+        $stats['attendance_today'] = $stmt->fetch(\PDO::FETCH_ASSOC);
 
         // Financial summary
         $stmt = $this->db->prepare("SELECT 
@@ -61,15 +89,14 @@ class ReportController {
             SUM(CASE WHEN status IN ('issued', 'partial', 'overdue') THEN balance ELSE 0 END) as outstanding,
             COUNT(CASE WHEN status = 'overdue' THEN 1 END) as overdue_count
             FROM invoices WHERE school_id = ?");
-        $stmt->bind_param("i", $schoolId);
-        $stmt->execute();
-        $stats['finance'] = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$schoolId]);
+        $stats['finance'] = $stmt->fetch(\PDO::FETCH_ASSOC);
 
         // Upcoming events
         $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM events WHERE school_id = ? AND start_date >= CURDATE() AND start_date <= DATE_ADD(CURDATE(), INTERVAL 7 DAY)");
-        $stmt->bind_param("i", $schoolId);
-        $stmt->execute();
-        $stats['upcoming_events'] = $stmt->get_result()->fetch_assoc()['count'];
+        $stmt->execute([$schoolId]);
+        $result = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $stats['upcoming_events'] = $result['count'];
 
         return $this->success($stats);
     }
@@ -82,16 +109,6 @@ class ReportController {
         $endDate = $params['end_date'] ?? date('Y-m-d');
         $classId = isset($params['class_id']) ? (int)$params['class_id'] : null;
 
-        $where = "WHERE a.school_id = ? AND a.date BETWEEN ? AND ?";
-        $bindParams = [$schoolId, $startDate, $endDate];
-        $types = "iss";
-
-        if ($classId) {
-            $where .= " AND s.class_id = ?";
-            $bindParams[] = $classId;
-            $types .= "i";
-        }
-
         $sql = "SELECT 
                 s.id as student_id, CONCAT(s.first_name, ' ', s.last_name) as student_name,
                 c.name as class_name,
@@ -99,7 +116,7 @@ class ReportController {
                 COUNT(CASE WHEN a.status = 'absent' THEN 1 END) as absent_days,
                 COUNT(CASE WHEN a.status = 'late' THEN 1 END) as late_days,
                 COUNT(a.id) as total_days,
-                ROUND(COUNT(CASE WHEN a.status = 'present' THEN 1 END) / COUNT(a.id) * 100, 2) as attendance_rate
+                ROUND(COUNT(CASE WHEN a.status = 'present' THEN 1 END) / NULLIF(COUNT(a.id), 0) * 100, 2) as attendance_rate
                 FROM students s
                 LEFT JOIN attendance a ON s.id = a.student_id AND a.date BETWEEN ? AND ?
                 LEFT JOIN classes c ON s.class_id = c.id
@@ -108,22 +125,14 @@ class ReportController {
                 GROUP BY s.id
                 ORDER BY attendance_rate DESC";
 
-        $reportParams = [$startDate, $endDate, $schoolId];
-        $reportTypes = "ssi";
+        $params = [$startDate, $endDate, $schoolId];
         if ($classId) {
-            $reportParams[] = $classId;
-            $reportTypes .= "i";
+            $params[] = $classId;
         }
 
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($reportTypes, ...$reportParams);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $report = [];
-        while ($row = $result->fetch_assoc()) {
-            $report[] = $row;
-        }
+        $stmt->execute($params);
+        $report = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         return $this->success($report);
     }
@@ -146,14 +155,8 @@ class ReportController {
                 ORDER BY month";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("iss", $schoolId, $startDate, $endDate);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $incomeByMonth = [];
-        while ($row = $result->fetch_assoc()) {
-            $incomeByMonth[] = $row;
-        }
+        $stmt->execute([$schoolId, $startDate, $endDate]);
+        $incomeByMonth = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         // Outstanding by grade
         $sql = "SELECT 
@@ -167,14 +170,8 @@ class ReportController {
                 ORDER BY s.grade";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $schoolId);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $outstandingByGrade = [];
-        while ($row = $result->fetch_assoc()) {
-            $outstandingByGrade[] = $row;
-        }
+        $stmt->execute([$schoolId]);
+        $outstandingByGrade = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         // Payment methods breakdown
         $sql = "SELECT 
@@ -186,14 +183,8 @@ class ReportController {
                 GROUP BY payment_method";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("iss", $schoolId, $startDate, $endDate);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $paymentMethods = [];
-        while ($row = $result->fetch_assoc()) {
-            $paymentMethods[] = $row;
-        }
+        $stmt->execute([$schoolId, $startDate, $endDate]);
+        $paymentMethods = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         return $this->success([
             'income_by_month' => $incomeByMonth,
@@ -212,18 +203,15 @@ class ReportController {
 
         $where = "WHERE g.school_id = ? AND g.academic_year = ?";
         $bindParams = [$schoolId, $year];
-        $types = "ii";
 
         if ($term) {
             $where .= " AND g.term = ?";
             $bindParams[] = $term;
-            $types .= "i";
         }
 
         if ($classId) {
             $where .= " AND g.class_id = ?";
             $bindParams[] = $classId;
-            $types .= "i";
         }
 
         // Subject averages
@@ -240,37 +228,23 @@ class ReportController {
                 ORDER BY average DESC";
 
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$bindParams);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $subjectAverages = [];
-        while ($row = $result->fetch_assoc()) {
-            $subjectAverages[] = $row;
-        }
+        $stmt->execute($bindParams);
+        $subjectAverages = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         // Grade distribution
         $sql = "SELECT 
                 g.grade_letter,
                 COUNT(*) as count,
-                ROUND(COUNT(*) / (SELECT COUNT(*) FROM grades WHERE school_id = ? AND academic_year = ?) * 100, 2) as percentage
+                ROUND(COUNT(*) / NULLIF((SELECT COUNT(*) FROM grades WHERE school_id = ? AND academic_year = ?), 0) * 100, 2) as percentage
                 FROM grades g
                 {$where}
                 GROUP BY g.grade_letter
                 ORDER BY g.grade_letter";
 
         $distParams = array_merge([$schoolId, $year], $bindParams);
-        $distTypes = "ii" . $types;
-
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($distTypes, ...$distParams);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $gradeDistribution = [];
-        while ($row = $result->fetch_assoc()) {
-            $gradeDistribution[] = $row;
-        }
+        $stmt->execute($distParams);
+        $gradeDistribution = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         return $this->success([
             'subject_averages' => $subjectAverages,
@@ -288,17 +262,17 @@ class ReportController {
         
         $stmt = $this->db->prepare($sql);
         $params = json_encode($data['parameters'] ?? []);
-        $stmt->bind_param("issssi",
+        $stmt->execute([
             $data['school_id'],
             $data['report_type'],
             $data['name'],
             $data['description'] ?? null,
             $params,
             $user['user_id']
-        );
+        ]);
 
-        if ($stmt->execute()) {
-            return $this->success(['id' => $this->db->insert_id], 'Report generated');
+        if ($stmt->rowCount() > 0) {
+            return $this->success(['id' => $this->db->lastInsertId()], 'Report generated');
         }
 
         return $this->error('Failed to generate report', 500);
