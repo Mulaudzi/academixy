@@ -33,7 +33,7 @@ class StudentController {
             $where[] = "s.class_id IN (SELECT class_id FROM teacher_classes WHERE teacher_id = ?)";
             $bindings[] = $payload['user_id'];
         } elseif ($payload['role'] === ROLE_PARENT) {
-            $where[] = "s.id IN (SELECT student_id FROM parent_students WHERE parent_id = ?)";
+            $where[] = "s.id IN (SELECT student_id FROM student_parents WHERE parent_id = ?)";
             $bindings[] = $payload['user_id'];
         } elseif ($payload['role'] === ROLE_STUDENT) {
             $where[] = "s.user_id = ?";
@@ -82,7 +82,7 @@ class StudentController {
             FROM students s
             LEFT JOIN users u ON s.user_id = u.id
             LEFT JOIN classes c ON s.class_id = c.id
-            LEFT JOIN parent_students ps ON s.id = ps.student_id
+            LEFT JOIN student_parents ps ON s.id = ps.student_id
             LEFT JOIN parents p ON ps.parent_id = p.id
             LEFT JOIN users pu ON p.user_id = pu.id
             WHERE {$whereClause}
@@ -127,7 +127,7 @@ class StudentController {
         $stmt = $this->db->prepare("
             SELECT p.*, u.email, u.phone
             FROM parents p
-            JOIN parent_students ps ON p.id = ps.parent_id
+            JOIN student_parents ps ON p.id = ps.parent_id
             JOIN users u ON p.user_id = u.id
             WHERE ps.student_id = ?
         ");
@@ -237,7 +237,7 @@ class StudentController {
         // Link to parent if provided
         if (!empty($data['parent_id'])) {
             $stmt = $this->db->prepare("
-                INSERT INTO parent_students (parent_id, student_id, relationship)
+                INSERT INTO student_parents (parent_id, student_id, relationship)
                 VALUES (?, ?, ?)
             ");
             $stmt->execute([$data['parent_id'], $id, $data['relationship'] ?? 'parent']);
