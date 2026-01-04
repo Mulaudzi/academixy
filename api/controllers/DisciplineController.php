@@ -1,6 +1,6 @@
 <?php
 /**
- * Discipline Controller
+ * Discipline Controller - PDO version
  */
 
 require_once __DIR__ . '/../config/db.php';
@@ -27,24 +27,20 @@ class DisciplineController {
 
         $where = "WHERE 1=1";
         $bindParams = [];
-        $types = "";
 
         if ($studentId) {
             $where .= " AND d.student_id = ?";
             $bindParams[] = $studentId;
-            $types .= "i";
         }
 
         if ($status) {
             $where .= " AND d.status = ?";
             $bindParams[] = $status;
-            $types .= "s";
         }
 
         if ($incidentType) {
             $where .= " AND d.incident_type = ?";
             $bindParams[] = $incidentType;
-            $types .= "s";
         }
 
         $sql = "SELECT d.*, CONCAT(s.first_name, ' ', s.last_name) as student_name, s.student_id as student_code, c.name as class_name
@@ -55,16 +51,8 @@ class DisciplineController {
                 ORDER BY d.incident_date DESC";
 
         $stmt = $this->db->prepare($sql);
-        if (!empty($bindParams)) {
-            $stmt->bind_param($types, ...$bindParams);
-        }
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $records = [];
-        while ($row = $result->fetch_assoc()) {
-            $records[] = $row;
-        }
+        $stmt->execute($bindParams);
+        $records = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return $this->success($records);
     }
@@ -82,9 +70,8 @@ class DisciplineController {
                 WHERE d.id = ?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        $record = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$id]);
+        $record = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$record) {
             return $this->error('Record not found', 404);
@@ -102,7 +89,7 @@ class DisciplineController {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("iissssssisii",
+        $stmt->execute([
             $data['school_id'],
             $data['student_id'],
             $data['incident_date'] ?? date('Y-m-d'),
@@ -115,15 +102,46 @@ class DisciplineController {
             $data['suspension_start'] ?? null,
             $data['suspension_end'] ?? null,
             $user['user_id']
-        );
+        ]);
 
-        if ($stmt->execute()) {
-            $id = $this->db->insert_id;
+        $id = $this->db->lastInsertId();
+        if ($id) {
             $this->logAudit('discipline.created', 'discipline_records', $id, $user['user_id']);
             return $this->show($id);
         }
 
         return $this->error('Failed to create discipline record', 500);
+    }
+
+    public function update($id, $data) {
+        $this->rbac->requirePermission('discipline.update');
+        
+        $fields = [];
+        $values = [];
+        
+        $allowedFields = ['incident_type', 'category', 'description', 'action_taken', 'status'];
+        
+        foreach ($allowedFields as $field) {
+            if (isset($data[$field])) {
+                $fields[] = "{$field} = ?";
+                $values[] = $data[$field];
+            }
+        }
+        
+        if (empty($fields)) {
+            return $this->error('No valid fields to update', 400);
+        }
+        
+        $values[] = $id;
+        
+        $sql = "UPDATE discipline_records SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ?";
+        $stmt = $this->db->prepare($sql);
+        
+        if ($stmt->execute($values)) {
+            return $this->show($id);
+        }
+        
+        return $this->error('Failed to update discipline record', 500);
     }
 
     public function resolve($id, $data) {
@@ -133,9 +151,8 @@ class DisciplineController {
 
         $sql = "UPDATE discipline_records SET status = 'resolved', resolution_notes = ?, resolved_by = ?, updated_at = NOW() WHERE id = ?";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("sii", $data['resolution_notes'], $user['user_id'], $id);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute([$data['resolution_notes'], $user['user_id'], $id])) {
             $this->logAudit('discipline.resolved', 'discipline_records', $id, $user['user_id']);
             return $this->show($id);
         }
@@ -148,9 +165,8 @@ class DisciplineController {
         
         // Verify record exists
         $stmt = $this->db->prepare("SELECT * FROM discipline_records WHERE id = ?");
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        $record = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$id]);
+        $record = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$record) {
             return $this->error('Discipline record not found', 404);
@@ -160,9 +176,8 @@ class DisciplineController {
 
         // Delete the record
         $stmt = $this->db->prepare("DELETE FROM discipline_records WHERE id = ?");
-        $stmt->bind_param("i", $id);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute([$id])) {
             $this->logAudit('discipline.deleted', 'discipline_records', $id, $user['user_id']);
             return $this->success(null, 'Discipline record deleted successfully');
         }
@@ -174,9 +189,8 @@ class DisciplineController {
         $this->rbac->requirePermission('discipline.notify');
         
         $stmt = $this->db->prepare("UPDATE discipline_records SET parent_notified = TRUE, updated_at = NOW() WHERE id = ?");
-        $stmt->bind_param("i", $id);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute([$id])) {
             return $this->success(null, 'Parent notification marked');
         }
 
@@ -186,8 +200,7 @@ class DisciplineController {
     private function logAudit($action, $entityType, $entityId, $userId) {
         $stmt = $this->db->prepare("INSERT INTO audit_logs (user_id, action, entity_type, entity_id, ip_address) VALUES (?, ?, ?, ?, ?)");
         $ip = $_SERVER['REMOTE_ADDR'] ?? null;
-        $stmt->bind_param("issis", $userId, $action, $entityType, $entityId, $ip);
-        $stmt->execute();
+        $stmt->execute([$userId, $action, $entityType, $entityId, $ip]);
     }
 
     private function success($data, $message = 'Success') {

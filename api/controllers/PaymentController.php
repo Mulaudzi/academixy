@@ -1,7 +1,7 @@
 <?php
 /**
  * Payment Controller
- * Handles payments, receipts, and ledger integration
+ * Handles payments, receipts, and ledger integration - PDO version
  */
 
 require_once __DIR__ . '/../config/db.php';
@@ -32,40 +32,32 @@ class PaymentController {
 
         $where = "WHERE 1=1";
         $bindParams = [];
-        $types = "";
 
         if ($schoolId) {
             $where .= " AND p.school_id = ?";
             $bindParams[] = $schoolId;
-            $types .= "i";
         }
 
         if ($status) {
             $where .= " AND p.status = ?";
             $bindParams[] = $status;
-            $types .= "s";
         }
 
         if ($startDate) {
             $where .= " AND p.payment_date >= ?";
             $bindParams[] = $startDate;
-            $types .= "s";
         }
 
         if ($endDate) {
             $where .= " AND p.payment_date <= ?";
             $bindParams[] = $endDate;
-            $types .= "s";
         }
 
         // Count
         $countSql = "SELECT COUNT(*) as total FROM payments p {$where}";
         $countStmt = $this->db->prepare($countSql);
-        if (!empty($bindParams)) {
-            $countStmt->bind_param($types, ...$bindParams);
-        }
-        $countStmt->execute();
-        $total = $countStmt->get_result()->fetch_assoc()['total'];
+        $countStmt->execute($bindParams);
+        $total = $countStmt->fetch(PDO::FETCH_ASSOC)['total'];
 
         // Get payments
         $sql = "SELECT p.*, 
@@ -78,21 +70,11 @@ class PaymentController {
                 LEFT JOIN users u ON p.processed_by = u.id
                 {$where}
                 ORDER BY p.payment_date DESC, p.created_at DESC
-                LIMIT ? OFFSET ?";
-        
-        $bindParams[] = $limit;
-        $bindParams[] = $offset;
-        $types .= "ii";
+                LIMIT {$limit} OFFSET {$offset}";
 
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$bindParams);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $payments = [];
-        while ($row = $result->fetch_assoc()) {
-            $payments[] = $row;
-        }
+        $stmt->execute($bindParams);
+        $payments = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         // Summary stats
         $statsSql = "SELECT 
@@ -102,15 +84,9 @@ class PaymentController {
                     COUNT(CASE WHEN status = 'pending' THEN 1 END) as pending_count
                     FROM payments p {$where}";
         
-        $statsParams = array_slice($bindParams, 0, -2); // Remove limit/offset
-        $statsTypes = substr($types, 0, -2);
-        
         $statsStmt = $this->db->prepare($statsSql);
-        if (!empty($statsParams)) {
-            $statsStmt->bind_param($statsTypes, ...$statsParams);
-        }
-        $statsStmt->execute();
-        $stats = $statsStmt->get_result()->fetch_assoc();
+        $statsStmt->execute($bindParams);
+        $stats = $statsStmt->fetch(PDO::FETCH_ASSOC);
 
         return $this->success([
             'payments' => $payments,
@@ -141,9 +117,8 @@ class PaymentController {
                 WHERE p.id = ?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        $payment = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$id]);
+        $payment = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$payment) {
             return $this->error('Payment not found', 404);
@@ -169,7 +144,7 @@ class PaymentController {
         $user = $this->auth->authenticate();
         $paymentNumber = 'PAY' . date('Ymd') . str_pad(rand(1, 9999), 4, '0', STR_PAD_LEFT);
 
-        $this->db->begin_transaction();
+        $this->db->beginTransaction();
 
         try {
             $sql = "INSERT INTO payments (payment_number, school_id, invoice_id, student_id, parent_id,
@@ -178,7 +153,7 @@ class PaymentController {
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             
             $stmt = $this->db->prepare($sql);
-            $stmt->bind_param("siiiidsssssssi",
+            $stmt->execute([
                 $paymentNumber,
                 $data['school_id'],
                 $data['invoice_id'] ?? null,
@@ -193,13 +168,9 @@ class PaymentController {
                 $data['status'] ?? 'completed',
                 $data['notes'] ?? null,
                 $user['user_id']
-            );
+            ]);
 
-            if (!$stmt->execute()) {
-                throw new Exception('Failed to create payment');
-            }
-
-            $paymentId = $this->db->insert_id;
+            $paymentId = $this->db->lastInsertId();
 
             // Update invoice if linked
             if (!empty($data['invoice_id'])) {
@@ -224,7 +195,7 @@ class PaymentController {
             return $this->show($paymentId);
 
         } catch (Exception $e) {
-            $this->db->rollback();
+            $this->db->rollBack();
             return $this->error($e->getMessage(), 500);
         }
     }
@@ -233,9 +204,8 @@ class PaymentController {
         $this->rbac->requirePermission('payments.update');
         
         $stmt = $this->db->prepare("SELECT * FROM payments WHERE id = ?");
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        $payment = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$id]);
+        $payment = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$payment) {
             return $this->error('Payment not found', 404);
@@ -243,7 +213,6 @@ class PaymentController {
 
         $fields = [];
         $values = [];
-        $types = "";
 
         $allowedFields = ['status', 'reference', 'notes', 'payment_method'];
 
@@ -251,7 +220,6 @@ class PaymentController {
             if (isset($data[$field])) {
                 $fields[] = "{$field} = ?";
                 $values[] = $data[$field];
-                $types .= "s";
             }
         }
 
@@ -260,13 +228,11 @@ class PaymentController {
         }
 
         $values[] = $id;
-        $types .= "i";
 
         $sql = "UPDATE payments SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ?";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$values);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute($values)) {
             $this->logAudit('payment.updated', 'payment', $id);
             return $this->show($id);
         }
@@ -278,9 +244,8 @@ class PaymentController {
         $this->rbac->requirePermission('payments.refund');
         
         $stmt = $this->db->prepare("SELECT * FROM payments WHERE id = ?");
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        $payment = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$id]);
+        $payment = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$payment) {
             return $this->error('Payment not found', 404);
@@ -292,20 +257,18 @@ class PaymentController {
 
         $user = $this->auth->authenticate();
 
-        $this->db->begin_transaction();
+        $this->db->beginTransaction();
 
         try {
             // Update payment status
-            $stmt = $this->db->prepare("UPDATE payments SET status = 'refunded', notes = CONCAT(IFNULL(notes, ''), '\nRefunded: ', ?), updated_at = NOW() WHERE id = ?");
             $reason = $data['reason'] ?? 'No reason provided';
-            $stmt->bind_param("si", $reason, $id);
-            $stmt->execute();
+            $stmt = $this->db->prepare("UPDATE payments SET status = 'refunded', notes = CONCAT(IFNULL(notes, ''), '\nRefunded: ', ?), updated_at = NOW() WHERE id = ?");
+            $stmt->execute([$reason, $id]);
 
             // Reverse invoice if linked
             if ($payment['invoice_id']) {
                 $stmt = $this->db->prepare("UPDATE invoices SET amount_paid = amount_paid - ?, balance = balance + ?, status = CASE WHEN balance + ? >= total_amount THEN 'issued' ELSE 'partial' END WHERE id = ?");
-                $stmt->bind_param("dddi", $payment['amount'], $payment['amount'], $payment['amount'], $payment['invoice_id']);
-                $stmt->execute();
+                $stmt->execute([$payment['amount'], $payment['amount'], $payment['amount'], $payment['invoice_id']]);
             }
 
             // Add refund to ledger
@@ -326,16 +289,15 @@ class PaymentController {
             return $this->success(null, 'Payment refunded successfully');
 
         } catch (Exception $e) {
-            $this->db->rollback();
+            $this->db->rollBack();
             return $this->error($e->getMessage(), 500);
         }
     }
 
     private function updateInvoicePayment($invoiceId, $amount) {
         $stmt = $this->db->prepare("SELECT total_amount, amount_paid FROM invoices WHERE id = ?");
-        $stmt->bind_param("i", $invoiceId);
-        $stmt->execute();
-        $invoice = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$invoiceId]);
+        $invoice = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if ($invoice) {
             $newAmountPaid = $invoice['amount_paid'] + $amount;
@@ -343,25 +305,22 @@ class PaymentController {
             $status = $newBalance <= 0 ? 'paid' : 'partial';
 
             $stmt = $this->db->prepare("UPDATE invoices SET amount_paid = ?, balance = ?, status = ?, paid_at = CASE WHEN ? <= 0 THEN NOW() ELSE paid_at END WHERE id = ?");
-            $stmt->bind_param("ddsdi", $newAmountPaid, $newBalance, $status, $newBalance, $invoiceId);
-            $stmt->execute();
+            $stmt->execute([$newAmountPaid, $newBalance, $status, $newBalance, $invoiceId]);
         }
     }
 
     private function addToLedger($schoolId, $type, $category, $description, $amount, $refType, $refId, $userId) {
         // Get current balance
         $stmt = $this->db->prepare("SELECT balance_after FROM accounting_ledger WHERE school_id = ? ORDER BY id DESC LIMIT 1");
-        $stmt->bind_param("i", $schoolId);
-        $stmt->execute();
-        $result = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$schoolId]);
+        $result = $stmt->fetch(PDO::FETCH_ASSOC);
         $currentBalance = $result ? $result['balance_after'] : 0;
 
         $newBalance = $type === 'income' ? $currentBalance + $amount : $currentBalance - $amount;
+        $paymentId = $refType === 'payment' ? $refId : null;
 
         $stmt = $this->db->prepare("INSERT INTO accounting_ledger (school_id, transaction_date, transaction_type, category, description, amount, reference_type, reference_id, payment_id, balance_after, created_by) VALUES (?, CURDATE(), ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        $paymentId = $refType === 'payment' ? $refId : null;
-        $stmt->bind_param("isssdsiidi", $schoolId, $type, $category, $description, $amount, $refType, $refId, $paymentId, $newBalance, $userId);
-        $stmt->execute();
+        $stmt->execute([$schoolId, $type, $category, $description, $amount, $refType, $refId, $paymentId, $newBalance, $userId]);
     }
 
     private function logAudit($action, $entityType, $entityId) {
@@ -372,8 +331,7 @@ class PaymentController {
             "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, ip_address) VALUES (?, ?, ?, ?, ?)"
         );
         $ip = $_SERVER['REMOTE_ADDR'] ?? null;
-        $stmt->bind_param("issis", $userId, $action, $entityType, $entityId, $ip);
-        $stmt->execute();
+        $stmt->execute([$userId, $action, $entityType, $entityId, $ip]);
     }
 
     private function success($data, $message = 'Success', $code = 200) {

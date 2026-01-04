@@ -1,6 +1,6 @@
 <?php
 /**
- * Library Controller
+ * Library Controller - PDO version
  */
 
 require_once __DIR__ . '/../config/db.php';
@@ -27,43 +27,29 @@ class LibraryController {
 
         $where = "WHERE 1=1";
         $bindParams = [];
-        $types = "";
 
         if ($search) {
             $where .= " AND (title LIKE ? OR author LIKE ? OR isbn LIKE ?)";
             $searchTerm = "%{$search}%";
-            $bindParams = array_merge($bindParams, [$searchTerm, $searchTerm, $searchTerm]);
-            $types .= "sss";
+            $bindParams[] = $searchTerm;
+            $bindParams[] = $searchTerm;
+            $bindParams[] = $searchTerm;
         }
 
         if ($category) {
             $where .= " AND category = ?";
             $bindParams[] = $category;
-            $types .= "s";
         }
 
         $countSql = "SELECT COUNT(*) as total FROM library_books {$where}";
         $countStmt = $this->db->prepare($countSql);
-        if (!empty($bindParams)) {
-            $countStmt->bind_param($types, ...$bindParams);
-        }
-        $countStmt->execute();
-        $total = $countStmt->get_result()->fetch_assoc()['total'];
+        $countStmt->execute($bindParams);
+        $total = $countStmt->fetch(PDO::FETCH_ASSOC)['total'];
 
-        $sql = "SELECT * FROM library_books {$where} ORDER BY title LIMIT ? OFFSET ?";
-        $bindParams[] = $limit;
-        $bindParams[] = $offset;
-        $types .= "ii";
-
+        $sql = "SELECT * FROM library_books {$where} ORDER BY title LIMIT {$limit} OFFSET {$offset}";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$bindParams);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $books = [];
-        while ($row = $result->fetch_assoc()) {
-            $books[] = $row;
-        }
+        $stmt->execute($bindParams);
+        $books = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return $this->success([
             'books' => $books,
@@ -79,7 +65,7 @@ class LibraryController {
         
         $stmt = $this->db->prepare($sql);
         $copies = $data['total_copies'] ?? 1;
-        $stmt->bind_param("issssississs",
+        $stmt->execute([
             $data['school_id'],
             $data['isbn'] ?? null,
             $data['title'],
@@ -92,13 +78,54 @@ class LibraryController {
             $copies,
             $copies,
             $data['description'] ?? null
-        );
+        ]);
 
-        if ($stmt->execute()) {
-            return $this->success(['id' => $this->db->insert_id], 'Book added successfully');
+        $insertId = $this->db->lastInsertId();
+        if ($insertId) {
+            return $this->success(['id' => $insertId], 'Book added successfully');
         }
 
         return $this->error('Failed to add book', 500);
+    }
+
+    public function updateBook($id, $data) {
+        $this->rbac->requirePermission('library.update');
+        
+        $fields = [];
+        $values = [];
+        $allowedFields = ['title', 'author', 'isbn', 'publisher', 'publication_year', 'category', 'genre', 'location', 'total_copies', 'available_copies', 'description'];
+
+        foreach ($allowedFields as $field) {
+            if (isset($data[$field])) {
+                $fields[] = "{$field} = ?";
+                $values[] = $data[$field];
+            }
+        }
+
+        if (empty($fields)) {
+            return $this->error('No valid fields to update', 400);
+        }
+
+        $values[] = $id;
+        $sql = "UPDATE library_books SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ?";
+        $stmt = $this->db->prepare($sql);
+        
+        if ($stmt->execute($values)) {
+            return $this->success(null, 'Book updated successfully');
+        }
+
+        return $this->error('Failed to update book', 500);
+    }
+
+    public function deleteBook($id) {
+        $this->rbac->requirePermission('library.delete');
+        
+        $stmt = $this->db->prepare("DELETE FROM library_books WHERE id = ?");
+        if ($stmt->execute([$id])) {
+            return $this->success(null, 'Book deleted successfully');
+        }
+
+        return $this->error('Failed to delete book', 500);
     }
 
     public function issueBook($data) {
@@ -108,15 +135,14 @@ class LibraryController {
 
         // Check book availability
         $stmt = $this->db->prepare("SELECT available_copies FROM library_books WHERE id = ?");
-        $stmt->bind_param("i", $data['book_id']);
-        $stmt->execute();
-        $book = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$data['book_id']]);
+        $book = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$book || $book['available_copies'] < 1) {
             return $this->error('Book not available', 400);
         }
 
-        $this->db->begin_transaction();
+        $this->db->beginTransaction();
 
         try {
             $dueDate = date('Y-m-d', strtotime('+14 days'));
@@ -125,7 +151,7 @@ class LibraryController {
                     VALUES (?, ?, ?, ?, ?, CURDATE(), ?, ?)";
             
             $stmt = $this->db->prepare($sql);
-            $stmt->bind_param("iiiissi",
+            $stmt->execute([
                 $data['school_id'],
                 $data['book_id'],
                 $data['student_id'] ?? null,
@@ -133,19 +159,17 @@ class LibraryController {
                 $data['borrower_type'],
                 $dueDate,
                 $user['user_id']
-            );
-            $stmt->execute();
+            ]);
 
             // Update available copies
             $stmt = $this->db->prepare("UPDATE library_books SET available_copies = available_copies - 1 WHERE id = ?");
-            $stmt->bind_param("i", $data['book_id']);
-            $stmt->execute();
+            $stmt->execute([$data['book_id']]);
 
             $this->db->commit();
             return $this->success(null, 'Book issued successfully');
 
         } catch (Exception $e) {
-            $this->db->rollback();
+            $this->db->rollBack();
             return $this->error($e->getMessage(), 500);
         }
     }
@@ -154,15 +178,14 @@ class LibraryController {
         $this->rbac->requirePermission('library.return');
         
         $stmt = $this->db->prepare("SELECT * FROM library_issues WHERE id = ? AND status = 'issued'");
-        $stmt->bind_param("i", $issueId);
-        $stmt->execute();
-        $issue = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$issueId]);
+        $issue = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$issue) {
             return $this->error('Issue record not found', 404);
         }
 
-        $this->db->begin_transaction();
+        $this->db->beginTransaction();
 
         try {
             // Calculate fine if overdue
@@ -173,18 +196,16 @@ class LibraryController {
             }
 
             $stmt = $this->db->prepare("UPDATE library_issues SET return_date = CURDATE(), fine_amount = ?, status = 'returned' WHERE id = ?");
-            $stmt->bind_param("di", $fine, $issueId);
-            $stmt->execute();
+            $stmt->execute([$fine, $issueId]);
 
             $stmt = $this->db->prepare("UPDATE library_books SET available_copies = available_copies + 1 WHERE id = ?");
-            $stmt->bind_param("i", $issue['book_id']);
-            $stmt->execute();
+            $stmt->execute([$issue['book_id']]);
 
             $this->db->commit();
             return $this->success(['fine' => $fine], 'Book returned successfully');
 
         } catch (Exception $e) {
-            $this->db->rollback();
+            $this->db->rollBack();
             return $this->error($e->getMessage(), 500);
         }
     }
@@ -201,14 +222,8 @@ class LibraryController {
                 ORDER BY li.due_date";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $schoolId);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $overdue = [];
-        while ($row = $result->fetch_assoc()) {
-            $overdue[] = $row;
-        }
+        $stmt->execute([$schoolId]);
+        $overdue = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return $this->success($overdue);
     }

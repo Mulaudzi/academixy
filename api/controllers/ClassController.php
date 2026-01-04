@@ -50,12 +50,10 @@ class ClassController {
         $stmt = $this->db->prepare("
             SELECT c.*,
                    CONCAT(t.first_name, ' ', t.last_name) as class_teacher_name,
-                   r.name as room_name,
                    (SELECT COUNT(*) FROM students s WHERE s.class_id = c.id AND s.status = 'active') as student_count,
                    (SELECT COUNT(DISTINCT tc.teacher_id) FROM teacher_classes tc WHERE tc.class_id = c.id) as teacher_count
             FROM classes c
             LEFT JOIN teachers t ON c.class_teacher_id = t.id
-            LEFT JOIN rooms r ON c.room_id = r.id
             WHERE {$whereClause}
             ORDER BY c.grade, c.name
             LIMIT {$limit} OFFSET {$offset}
@@ -80,11 +78,9 @@ class ClassController {
         $stmt = $this->db->prepare("
             SELECT c.*,
                    CONCAT(t.first_name, ' ', t.last_name) as class_teacher_name,
-                   t.id as class_teacher_id,
-                   r.name as room_name
+                   t.id as class_teacher_id
             FROM classes c
             LEFT JOIN teachers t ON c.class_teacher_id = t.id
-            LEFT JOIN rooms r ON c.room_id = r.id
             WHERE c.id = ? AND c.school_id = ?
         ");
         $stmt->execute([$id, $payload['school_id']]);
@@ -168,8 +164,8 @@ class ClassController {
         $stmt = $this->db->prepare("
             INSERT INTO classes (
                 school_id, name, grade, section, class_teacher_id,
-                room_id, capacity, academic_year, status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
+                capacity, academic_year, status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', NOW())
         ");
         $stmt->execute([
             $payload['school_id'],
@@ -177,7 +173,6 @@ class ClassController {
             $data['grade'],
             $data['section'] ?? null,
             $data['class_teacher_id'] ?? null,
-            $data['room_id'] ?? null,
             $data['capacity'] ?? 40,
             $data['academic_year'] ?? date('Y')
         ]);
@@ -212,7 +207,7 @@ class ClassController {
         $values = [];
         $updatable = [
             'name', 'grade', 'section', 'class_teacher_id',
-            'room_id', 'capacity', 'status'
+            'capacity', 'status'
         ];
 
         foreach ($updatable as $field) {

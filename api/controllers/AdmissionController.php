@@ -1,6 +1,6 @@
 <?php
 /**
- * Admission Controller
+ * Admission Controller - PDO version
  */
 
 require_once __DIR__ . '/../config/db.php';
@@ -27,40 +27,29 @@ class AdmissionController {
 
         $where = "WHERE 1=1";
         $bindParams = [];
-        $types = "";
 
         if ($schoolId) {
             $where .= " AND school_id = ?";
             $bindParams[] = $schoolId;
-            $types .= "i";
         }
 
         if ($status) {
             $where .= " AND status = ?";
             $bindParams[] = $status;
-            $types .= "s";
         }
 
         $countSql = "SELECT COUNT(*) as total FROM admissions {$where}";
         $countStmt = $this->db->prepare($countSql);
-        if (!empty($bindParams)) {
-            $countStmt->bind_param($types, ...$bindParams);
-        }
-        $countStmt->execute();
-        $total = $countStmt->get_result()->fetch_assoc()['total'];
+        $countStmt->execute($bindParams);
+        $total = $countStmt->fetch(PDO::FETCH_ASSOC)['total'];
 
-        $sql = "SELECT * FROM admissions {$where} ORDER BY created_at DESC LIMIT ? OFFSET ?";
-        $bindParams[] = $limit;
-        $bindParams[] = $offset;
-        $types .= "ii";
-
+        $sql = "SELECT * FROM admissions {$where} ORDER BY created_at DESC LIMIT {$limit} OFFSET {$offset}";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$bindParams);
-        $stmt->execute();
-        $result = $stmt->get_result();
+        $stmt->execute($bindParams);
+        $results = $stmt->fetchAll(PDO::FETCH_ASSOC);
         
         $admissions = [];
-        while ($row = $result->fetch_assoc()) {
+        foreach ($results as $row) {
             $row['documents'] = json_decode($row['documents'], true);
             $admissions[] = $row;
         }
@@ -78,9 +67,8 @@ class AdmissionController {
                 WHERE a.id = ?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        $admission = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$id]);
+        $admission = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$admission) {
             return $this->error('Application not found', 404);
@@ -98,7 +86,7 @@ class AdmissionController {
         
         $stmt = $this->db->prepare($sql);
         $documents = json_encode($data['documents'] ?? []);
-        $stmt->bind_param("issssssissssss",
+        $stmt->execute([
             $data['school_id'],
             $applicationNumber,
             $data['first_name'],
@@ -113,10 +101,11 @@ class AdmissionController {
             $data['address'] ?? null,
             $data['previous_school'] ?? null,
             $documents
-        );
+        ]);
 
-        if ($stmt->execute()) {
-            return $this->show($this->db->insert_id);
+        $insertId = $this->db->lastInsertId();
+        if ($insertId) {
+            return $this->show($insertId);
         }
 
         return $this->error('Failed to submit application', 500);
@@ -131,12 +120,11 @@ class AdmissionController {
             return $this->error('Invalid status', 400);
         }
 
+        $note = date('Y-m-d H:i') . " - Status changed to: " . $data['status'] . ($data['notes'] ? " - " . $data['notes'] : "");
         $sql = "UPDATE admissions SET status = ?, decision_date = CURDATE(), decision_by = ?, notes = CONCAT(IFNULL(notes, ''), '\n', ?), updated_at = NOW() WHERE id = ?";
         $stmt = $this->db->prepare($sql);
-        $note = date('Y-m-d H:i') . " - Status changed to: " . $data['status'] . ($data['notes'] ? " - " . $data['notes'] : "");
-        $stmt->bind_param("sisi", $data['status'], $user['user_id'], $note, $id);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute([$data['status'], $user['user_id'], $note, $id])) {
             $this->logAudit('admission.status_changed', 'admissions', $id, $user['user_id']);
             return $this->show($id);
         }
@@ -144,14 +132,24 @@ class AdmissionController {
         return $this->error('Failed to update status', 500);
     }
 
+    public function destroy($id) {
+        $this->rbac->requirePermission('admissions.delete');
+        
+        $stmt = $this->db->prepare("DELETE FROM admissions WHERE id = ?");
+        if ($stmt->execute([$id])) {
+            return $this->success(null, 'Admission deleted successfully');
+        }
+
+        return $this->error('Failed to delete admission', 500);
+    }
+
     public function scheduleInterview($id, $data) {
         $this->rbac->requirePermission('admissions.update');
 
         $sql = "UPDATE admissions SET interview_date = ?, status = 'interview_scheduled', updated_at = NOW() WHERE id = ?";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("si", $data['interview_date'], $id);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute([$data['interview_date'], $id])) {
             return $this->show($id);
         }
 
@@ -163,15 +161,14 @@ class AdmissionController {
         $user = $this->auth->authenticate();
 
         $stmt = $this->db->prepare("SELECT * FROM admissions WHERE id = ? AND status = 'accepted'");
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        $admission = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$id]);
+        $admission = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$admission) {
             return $this->error('Application not found or not accepted', 404);
         }
 
-        $this->db->begin_transaction();
+        $this->db->beginTransaction();
 
         try {
             // Create student
@@ -181,7 +178,7 @@ class AdmissionController {
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURDATE(), 'active')";
             
             $stmt = $this->db->prepare($sql);
-            $stmt->bind_param("sissssss",
+            $stmt->execute([
                 $studentId,
                 $admission['school_id'],
                 $admission['first_name'],
@@ -191,14 +188,12 @@ class AdmissionController {
                 $admission['grade_applying'],
                 $admission['address'],
                 $admission['previous_school']
-            );
-            $stmt->execute();
-            $newStudentId = $this->db->insert_id;
+            ]);
+            $newStudentId = $this->db->lastInsertId();
 
             // Update admission status
             $stmt = $this->db->prepare("UPDATE admissions SET status = 'enrolled', updated_at = NOW() WHERE id = ?");
-            $stmt->bind_param("i", $id);
-            $stmt->execute();
+            $stmt->execute([$id]);
 
             $this->db->commit();
             $this->logAudit('admission.enrolled', 'admissions', $id, $user['user_id']);
@@ -206,7 +201,7 @@ class AdmissionController {
             return $this->success(['student_id' => $newStudentId], 'Student enrolled successfully');
 
         } catch (Exception $e) {
-            $this->db->rollback();
+            $this->db->rollBack();
             return $this->error($e->getMessage(), 500);
         }
     }
@@ -224,9 +219,8 @@ class AdmissionController {
         
         $stmt = $this->db->prepare($sql);
         $year = date('Y');
-        $stmt->bind_param("ii", $schoolId, $year);
-        $stmt->execute();
-        $stats = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$schoolId, $year]);
+        $stats = $stmt->fetch(PDO::FETCH_ASSOC);
 
         return $this->success($stats);
     }
@@ -234,8 +228,7 @@ class AdmissionController {
     private function logAudit($action, $entityType, $entityId, $userId) {
         $stmt = $this->db->prepare("INSERT INTO audit_logs (user_id, action, entity_type, entity_id, ip_address) VALUES (?, ?, ?, ?, ?)");
         $ip = $_SERVER['REMOTE_ADDR'] ?? null;
-        $stmt->bind_param("issis", $userId, $action, $entityType, $entityId, $ip);
-        $stmt->execute();
+        $stmt->execute([$userId, $action, $entityType, $entityId, $ip]);
     }
 
     private function success($data, $message = 'Success') {
