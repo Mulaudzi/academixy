@@ -50,6 +50,7 @@ import {
 import { toast } from "sonner";
 import { ParentFormWizard } from "@/components/forms";
 import { useParents, useStudents } from "@/hooks/useApi";
+import { useReferentialCheck, type AssociatedData } from "@/hooks/useReferentialCheck";
 import { PageSkeleton } from "@/components/ui/loading-skeleton";
 import { ErrorDisplay } from "@/components/ui/error-boundary";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
@@ -80,6 +81,10 @@ const Parents = () => {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [parentToDelete, setParentToDelete] = useState<Parent | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteAssociations, setDeleteAssociations] = useState<AssociatedData[]>([]);
+  const [deleteWarnings, setDeleteWarnings] = useState<string[]>([]);
+  const [canDeleteParent, setCanDeleteParent] = useState(true);
+  const { isChecking: isCheckingAssociations, checkAssociations } = useReferentialCheck();
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [parentToEdit, setParentToEdit] = useState<Parent | null>(null);
 
@@ -152,9 +157,21 @@ const Parents = () => {
     }
   };
 
-  const handleDeleteClick = (parent: Parent) => {
+  const handleDeleteClick = async (parent: Parent) => {
     setParentToDelete(parent);
     setDeleteModalOpen(true);
+    setDeleteAssociations([]);
+    setDeleteWarnings([]);
+    setCanDeleteParent(true);
+    
+    // Check for associated data
+    const numericId = Number(parent.id);
+    if (numericId > 0) {
+      const result = await checkAssociations('parent', numericId);
+      setDeleteAssociations(result.associations);
+      setDeleteWarnings(result.warnings);
+      setCanDeleteParent(result.canDelete);
+    }
   };
 
   const handleEditClick = (parent: Parent) => {
@@ -476,6 +493,10 @@ const Parents = () => {
           description={`Are you sure you want to delete ${parentToDelete?.first_name} ${parentToDelete?.last_name}? This action cannot be undone.`}
           onConfirm={handleDeleteConfirm}
           isLoading={isDeleting}
+          isCheckingAssociations={isCheckingAssociations}
+          associations={deleteAssociations}
+          warnings={deleteWarnings}
+          canDelete={canDeleteParent}
         />
 
         <EditParentModal
