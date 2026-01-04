@@ -8,7 +8,6 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -18,6 +17,9 @@ import {
 } from "@/components/ui/select";
 import { Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { FormField } from "@/components/ui/form-field";
+import { useFormValidation, emailPattern, phonePattern } from "@/hooks/useFormValidation";
+import { cn } from "@/lib/utils";
 
 interface Teacher {
   id: string;
@@ -41,6 +43,28 @@ interface EditTeacherModalProps {
   onSave: (teacher: Teacher) => Promise<void>;
 }
 
+const validationRules = {
+  first_name: { required: true, minLength: 2, maxLength: 50 },
+  last_name: { required: true, minLength: 2, maxLength: 50 },
+  email: { required: true, pattern: emailPattern },
+  phone: { pattern: phonePattern },
+  experience_years: {
+    custom: (value: string | number | boolean) => {
+      const num = typeof value === 'number' ? value : parseFloat(String(value));
+      if (isNaN(num) || num < 0) return "Experience must be a positive number";
+      if (num > 60) return "Experience cannot exceed 60 years";
+      return null;
+    }
+  },
+  salary: {
+    custom: (value: string | number | boolean) => {
+      const num = typeof value === 'number' ? value : parseFloat(String(value));
+      if (isNaN(num) || num < 0) return "Salary must be a positive number";
+      return null;
+    }
+  },
+};
+
 export const EditTeacherModal = ({
   open,
   onOpenChange,
@@ -50,6 +74,8 @@ export const EditTeacherModal = ({
   const [formData, setFormData] = useState<Partial<Teacher>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { toast } = useToast();
+  const { validateFieldOnChange, handleBlur, validateAll, clearErrors, getFieldError } = 
+    useFormValidation<Partial<Teacher>>(validationRules);
 
   useEffect(() => {
     if (teacher) {
@@ -67,16 +93,31 @@ export const EditTeacherModal = ({
         status: teacher.status,
         hire_date: teacher.hire_date,
       });
+      clearErrors();
     }
-  }, [teacher]);
+  }, [teacher, clearErrors]);
 
   const handleChange = (field: keyof Teacher, value: string | number) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    validateFieldOnChange(field, value);
+  };
+
+  const handleFieldBlur = (field: keyof Teacher) => {
+    handleBlur(field, formData[field]);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!teacher) return;
+
+    if (!validateAll(formData)) {
+      toast({
+        title: "Validation Error",
+        description: "Please fix the errors in the form before submitting.",
+        variant: "destructive",
+      });
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -112,44 +153,48 @@ export const EditTeacherModal = ({
         </DialogHeader>
         <form onSubmit={handleSubmit}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="first_name">First Name</Label>
+            <FormField label="First Name" htmlFor="first_name" error={getFieldError("first_name")} required>
               <Input
                 id="first_name"
                 value={formData.first_name || ""}
                 onChange={(e) => handleChange("first_name", e.target.value)}
-                required
+                onBlur={() => handleFieldBlur("first_name")}
+                className={cn(getFieldError("first_name") && "border-destructive focus-visible:ring-destructive")}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="last_name">Last Name</Label>
+            </FormField>
+
+            <FormField label="Last Name" htmlFor="last_name" error={getFieldError("last_name")} required>
               <Input
                 id="last_name"
                 value={formData.last_name || ""}
                 onChange={(e) => handleChange("last_name", e.target.value)}
-                required
+                onBlur={() => handleFieldBlur("last_name")}
+                className={cn(getFieldError("last_name") && "border-destructive focus-visible:ring-destructive")}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
+            </FormField>
+
+            <FormField label="Email" htmlFor="email" error={getFieldError("email")} required>
               <Input
                 id="email"
                 type="email"
                 value={formData.email || ""}
                 onChange={(e) => handleChange("email", e.target.value)}
-                required
+                onBlur={() => handleFieldBlur("email")}
+                className={cn(getFieldError("email") && "border-destructive focus-visible:ring-destructive")}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="phone">Phone</Label>
+            </FormField>
+
+            <FormField label="Phone" htmlFor="phone" error={getFieldError("phone")}>
               <Input
                 id="phone"
                 value={formData.phone || ""}
                 onChange={(e) => handleChange("phone", e.target.value)}
+                onBlur={() => handleFieldBlur("phone")}
+                className={cn(getFieldError("phone") && "border-destructive focus-visible:ring-destructive")}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="qualification">Qualification</Label>
+            </FormField>
+
+            <FormField label="Qualification" htmlFor="qualification">
               <Select
                 value={formData.qualification || ""}
                 onValueChange={(value) => handleChange("qualification", value)}
@@ -158,46 +203,48 @@ export const EditTeacherModal = ({
                   <SelectValue placeholder="Select qualification" />
                 </SelectTrigger>
                 <SelectContent>
-                  {["Bachelor's Degree", "Master's Degree", "PhD", "Diploma"].map(
-                    (qual) => (
-                      <SelectItem key={qual} value={qual}>
-                        {qual}
-                      </SelectItem>
-                    )
-                  )}
+                  {["Bachelor's Degree", "Master's Degree", "PhD", "Diploma"].map((qual) => (
+                    <SelectItem key={qual} value={qual}>
+                      {qual}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="specialization">Specialization</Label>
+            </FormField>
+
+            <FormField label="Specialization" htmlFor="specialization">
               <Input
                 id="specialization"
                 value={formData.specialization || ""}
                 onChange={(e) => handleChange("specialization", e.target.value)}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="experience_years">Experience (Years)</Label>
+            </FormField>
+
+            <FormField label="Experience (Years)" htmlFor="experience_years" error={getFieldError("experience_years")}>
               <Input
                 id="experience_years"
                 type="number"
                 min="0"
                 value={formData.experience_years || 0}
                 onChange={(e) => handleChange("experience_years", parseInt(e.target.value) || 0)}
+                onBlur={() => handleFieldBlur("experience_years")}
+                className={cn(getFieldError("experience_years") && "border-destructive focus-visible:ring-destructive")}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="salary">Salary</Label>
+            </FormField>
+
+            <FormField label="Salary" htmlFor="salary" error={getFieldError("salary")}>
               <Input
                 id="salary"
                 type="number"
                 min="0"
                 value={formData.salary || 0}
                 onChange={(e) => handleChange("salary", parseInt(e.target.value) || 0)}
+                onBlur={() => handleFieldBlur("salary")}
+                className={cn(getFieldError("salary") && "border-destructive focus-visible:ring-destructive")}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="status">Status</Label>
+            </FormField>
+
+            <FormField label="Status" htmlFor="status">
               <Select
                 value={formData.status || "active"}
                 onValueChange={(value) => handleChange("status", value)}
@@ -211,16 +258,16 @@ export const EditTeacherModal = ({
                   <SelectItem value="on_leave">On Leave</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="hire_date">Hire Date</Label>
+            </FormField>
+
+            <FormField label="Hire Date" htmlFor="hire_date">
               <Input
                 id="hire_date"
                 type="date"
                 value={formData.hire_date || ""}
                 onChange={(e) => handleChange("hire_date", e.target.value)}
               />
-            </div>
+            </FormField>
           </div>
 
           <DialogFooter className="gap-2">
