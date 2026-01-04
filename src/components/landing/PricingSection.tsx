@@ -90,19 +90,13 @@ const tiers = [
 
 export function PricingSection() {
   return (
-    <section id="pricing" className="py-24 bg-gradient-dark relative overflow-hidden">
-      {/* Background effects */}
-      <div className="absolute inset-0 bg-hero-pattern opacity-30" />
-      <motion.div
-        animate={{ scale: [1, 1.1, 1], opacity: [0.2, 0.3, 0.2] }}
-        transition={{ duration: 10, repeat: Infinity }}
-        className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-3xl"
-      />
-      <motion.div
-        animate={{ scale: [1.1, 1, 1.1], opacity: [0.15, 0.25, 0.15] }}
-        transition={{ duration: 12, repeat: Infinity }}
-        className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-accent/15 rounded-full blur-3xl"
-      />
+    <section id="pricing" className="py-24 relative overflow-hidden bg-gradient-to-b from-stone-50/50 via-white to-stone-50/50">
+      {/* Subtle green accent border */}
+      <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-primary/20 to-transparent" />
+      
+      {/* Very subtle decorative elements */}
+      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/3 rounded-full blur-3xl" />
+      <div className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-primary/3 rounded-full blur-3xl" />
 
       <div className="container mx-auto px-4 relative z-10">
         {/* Section Header */}
@@ -113,14 +107,14 @@ export function PricingSection() {
           transition={{ duration: 0.6 }}
           className="text-center max-w-3xl mx-auto mb-16"
         >
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-accent/20 border border-accent/30 mb-6">
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-accent/10 border border-accent/20 mb-6">
             <span className="text-sm font-medium text-accent font-body">Flexible Pricing</span>
           </div>
-          <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold text-secondary-foreground mb-6">
+          <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold text-foreground mb-6">
             Choose Your Path to{" "}
-            <span className="text-gradient-gold">Excellence</span>
+            <span className="text-gradient-primary">Excellence</span>
           </h2>
-          <p className="text-lg text-secondary-foreground/80 font-body">
+          <p className="text-lg text-muted-foreground font-body">
             Tailored plans for every institution. Start small, scale infinitely. 
             All plans include free setup and data migration.
           </p>
@@ -142,7 +136,7 @@ export function PricingSection() {
             >
               {/* Popular Badge */}
               {tier.popular && (
-                <div className="absolute top-0 left-0 right-0 bg-gradient-gold text-accent-foreground text-center py-2 text-sm font-semibold font-body">
+                <div className="absolute top-0 left-0 right-0 bg-primary text-primary-foreground text-center py-2 text-sm font-semibold font-body">
                   Most Popular
                 </div>
               )}
@@ -150,15 +144,15 @@ export function PricingSection() {
               <div className={cn(
                 "h-full p-8 flex flex-col",
                 tier.highlight 
-                  ? "bg-card border-2 border-accent shadow-2xl" 
-                  : "bg-card/90 border border-border",
+                  ? "bg-card border-2 border-primary shadow-2xl" 
+                  : "bg-card/80 backdrop-blur-sm border border-border",
                 tier.popular && "pt-14"
               )}>
                 {/* Header */}
                 <div className="flex items-center gap-3 mb-4">
                   <div className={cn(
                     "w-12 h-12 rounded-xl flex items-center justify-center",
-                    tier.highlight ? "bg-accent text-accent-foreground" : "bg-primary/10 text-primary"
+                    tier.highlight ? "bg-primary text-primary-foreground" : "bg-primary/10 text-primary"
                   )}>
                     <tier.icon className="w-6 h-6" />
                   </div>
@@ -218,7 +212,7 @@ export function PricingSection() {
           whileInView={{ opacity: 1 }}
           viewport={{ once: true }}
           transition={{ duration: 0.6, delay: 0.4 }}
-          className="text-center text-sm text-secondary-foreground/60 font-body mt-12"
+          className="text-center text-sm text-muted-foreground font-body mt-12"
         >
           All prices exclude VAT. Enterprise pricing scales with student count. 
           Contact us for custom requirements.

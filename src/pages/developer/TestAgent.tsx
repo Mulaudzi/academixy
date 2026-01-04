@@ -217,6 +217,38 @@ const TestAgent = () => {
     toast.success("Full report copied to clipboard!");
   };
 
+  // Copy only errors/warnings to clipboard
+  const copyErrorsOnly = () => {
+    const errorResults = results.filter(r => r.status === "fail" || r.status === "warning");
+    
+    if (errorResults.length === 0) {
+      toast.info("No errors or warnings to copy!");
+      return;
+    }
+    
+    const report = {
+      timestamp: new Date().toISOString(),
+      testRole,
+      testMode,
+      summary: {
+        failed: errorResults.filter(r => r.status === "fail").length,
+        warnings: errorResults.filter(r => r.status === "warning").length,
+      },
+      errors: errorResults.map(r => ({
+        category: r.category,
+        name: r.name,
+        status: r.status,
+        message: r.message,
+        duration: r.duration,
+        timestamp: r.timestamp.toISOString(),
+        details: r.details,
+      })),
+    };
+    
+    navigator.clipboard.writeText(JSON.stringify(report, null, 2));
+    toast.success(`${errorResults.length} error(s)/warning(s) copied to clipboard!`);
+  };
+
   // Export as PDF (using browser print)
   const exportPDF = () => {
     const printWindow = window.open('', '_blank');
@@ -879,6 +911,16 @@ const TestAgent = () => {
           <Button variant="outline" onClick={copyResults} disabled={results.length === 0}>
             <Copy className="w-4 h-4 mr-2" />
             Copy Full Report
+          </Button>
+          
+          <Button 
+            variant="outline" 
+            onClick={copyErrorsOnly} 
+            disabled={results.filter(r => r.status === "fail" || r.status === "warning").length === 0}
+            className="border-destructive/30 text-destructive hover:bg-destructive/10"
+          >
+            <XCircle className="w-4 h-4 mr-2" />
+            Copy Errors Only
           </Button>
           
           <Button variant="outline" onClick={exportPDF} disabled={results.length === 0}>

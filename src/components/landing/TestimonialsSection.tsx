@@ -27,8 +27,15 @@ const testimonials = [
 
 export function TestimonialsSection() {
   return (
-    <section className="py-24 bg-background relative overflow-hidden">
-      <div className="container mx-auto px-4">
+    <section id="testimonials" className="py-24 relative overflow-hidden bg-gradient-to-b from-stone-50/50 via-white to-stone-50/50">
+      {/* Subtle green top border */}
+      <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-primary/20 to-transparent" />
+      
+      {/* Very subtle decorative elements */}
+      <div className="absolute top-1/3 left-0 w-72 h-72 bg-primary/3 rounded-full blur-3xl" />
+      <div className="absolute bottom-1/3 right-0 w-96 h-96 bg-primary/3 rounded-full blur-3xl" />
+      
+      <div className="container mx-auto px-4 relative z-10">
         {/* Section Header */}
         <motion.div
           initial={{ opacity: 0, y: 30 }}
@@ -42,7 +49,7 @@ export function TestimonialsSection() {
           </div>
           <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold text-foreground mb-6">
             What School Leaders{" "}
-            <span className="text-gradient-gold">Say About Us</span>
+            <span className="text-gradient-primary">Say About Us</span>
           </h2>
         </motion.div>
 
@@ -57,16 +64,16 @@ export function TestimonialsSection() {
               transition={{ duration: 0.5, delay: index * 0.1 }}
               className="relative group"
             >
-              <div className="h-full p-8 rounded-2xl bg-card border border-border hover:border-primary/30 hover:shadow-xl transition-all duration-300">
+              <div className="h-full p-8 rounded-2xl bg-card/80 backdrop-blur-sm border border-border hover:border-primary/30 hover:shadow-xl transition-all duration-300">
                 {/* Quote Icon */}
-                <div className="w-12 h-12 rounded-xl bg-accent/10 flex items-center justify-center mb-6">
-                  <Quote className="w-6 h-6 text-accent" />
+                <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center mb-6">
+                  <Quote className="w-6 h-6 text-primary" />
                 </div>
 
                 {/* Rating */}
                 <div className="flex gap-1 mb-4">
                   {Array.from({ length: testimonial.rating }).map((_, i) => (
-                    <Star key={i} className="w-4 h-4 fill-accent text-accent" />
+                    <Star key={i} className="w-4 h-4 fill-warning text-warning" />
                   ))}
                 </div>
 
@@ -77,7 +84,7 @@ export function TestimonialsSection() {
 
                 {/* Author */}
                 <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-full bg-gradient-hero flex items-center justify-center text-primary-foreground font-display font-bold">
+                  <div className="w-12 h-12 rounded-full bg-primary flex items-center justify-center text-primary-foreground font-display font-bold">
                     {testimonial.author.split(' ').map(n => n[0]).join('')}
                   </div>
                   <div>

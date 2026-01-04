@@ -30,6 +30,7 @@ import {
 } from "@/components/dashboard/roles";
 import { AnnouncementModal } from "@/components/modals/AnnouncementModal";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DashboardDialogProvider } from "@/contexts/DashboardDialogContext";
 
 // Icon mapping for stats
 const iconMap: Record<string, any> = {
@@ -138,7 +139,7 @@ const Dashboard = () => {
   const stats = metrics?.stats || [];
 
   return (
-    <>
+    <DashboardDialogProvider>
       <AnnouncementModal open={isAnnouncementOpen} onOpenChange={setIsAnnouncementOpen} />
       <DashboardLayout>
         <div className="space-y-8">
@@ -228,7 +229,7 @@ const Dashboard = () => {
           {renderRoleWidgets()}
         </div>
       </DashboardLayout>
-    </>
+    </DashboardDialogProvider>
   );
 };
 

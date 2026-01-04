@@ -2,12 +2,14 @@ import { AlertTriangle, Bell, CheckCircle, Info, ArrowUpRight } from "lucide-rea
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { useDashboardDialogContext } from "@/contexts/DashboardDialogContext";
 
 interface Alert {
   id: string | number;
   message: string;
   type: "warning" | "error" | "info" | "success";
   action?: string;
+  onAction?: () => void;
 }
 
 interface AlertWidgetProps {
@@ -31,6 +33,16 @@ const alertColors = {
 };
 
 export const AlertWidget = ({ title, alerts, onViewAll }: AlertWidgetProps) => {
+  const { openComingSoon } = useDashboardDialogContext();
+
+  const handleAlertAction = (alert: Alert) => {
+    if (alert.onAction) {
+      alert.onAction();
+    } else if (alert.action) {
+      openComingSoon(alert.action, `The "${alert.action}" action for this alert is being prepared.`);
+    }
+  };
+
   return (
     <Card className="border-border h-full">
       <CardHeader className="flex flex-row items-center justify-between">
@@ -61,7 +73,11 @@ export const AlertWidget = ({ title, alerts, onViewAll }: AlertWidgetProps) => {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium">{alert.message}</p>
                     {alert.action && (
-                      <Badge variant="outline" className="mt-2 cursor-pointer hover:bg-background/50">
+                      <Badge 
+                        variant="outline" 
+                        className="mt-2 cursor-pointer hover:bg-background/50"
+                        onClick={() => handleAlertAction(alert)}
+                      >
                         {alert.action}
                       </Badge>
                     )}

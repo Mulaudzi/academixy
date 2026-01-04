@@ -2,6 +2,7 @@ import { LucideIcon } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useNavigate } from "react-router-dom";
+import { useDashboardDialogContext } from "@/contexts/DashboardDialogContext";
 
 interface Action {
   id: string;
@@ -10,6 +11,7 @@ interface Action {
   href?: string;
   onClick?: () => void;
   variant?: "default" | "outline" | "gold";
+  dialogType?: "announcement" | "export-students" | "export-academics" | "coming-soon";
 }
 
 interface QuickActionsProps {
@@ -19,12 +21,31 @@ interface QuickActionsProps {
 
 export const QuickActions = ({ title, actions }: QuickActionsProps) => {
   const navigate = useNavigate();
+  const { openAnnouncement, openStudentExport, openAcademicsExport, openComingSoon } = useDashboardDialogContext();
 
   const handleClick = (action: Action) => {
     if (action.onClick) {
       action.onClick();
+    } else if (action.dialogType) {
+      switch (action.dialogType) {
+        case "announcement":
+          openAnnouncement();
+          break;
+        case "export-students":
+          openStudentExport();
+          break;
+        case "export-academics":
+          openAcademicsExport();
+          break;
+        case "coming-soon":
+          openComingSoon(action.label);
+          break;
+      }
     } else if (action.href) {
       navigate(action.href);
+    } else {
+      // Fallback: open coming soon dialog
+      openComingSoon(action.label);
     }
   };
 

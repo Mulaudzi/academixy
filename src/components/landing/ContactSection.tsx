@@ -33,8 +33,14 @@ export function ContactSection() {
   };
 
   return (
-    <section id="contact" className="py-24 bg-background relative overflow-hidden">
-      <div className="container mx-auto px-4">
+    <section id="contact" className="py-24 relative overflow-hidden bg-white">
+      {/* Subtle green top border */}
+      <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-primary/20 to-transparent" />
+      
+      {/* Very subtle decorative orb */}
+      <div className="absolute bottom-0 right-0 w-96 h-96 bg-primary/3 rounded-full blur-3xl" />
+      
+      <div className="container mx-auto px-4 relative z-10">
         <div className="grid lg:grid-cols-2 gap-16 max-w-6xl mx-auto">
           {/* Left Content */}
           <motion.div
