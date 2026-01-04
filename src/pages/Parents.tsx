@@ -53,7 +53,7 @@ import { useParents, useStudents } from "@/hooks/useApi";
 import { PageSkeleton } from "@/components/ui/loading-skeleton";
 import { ErrorDisplay } from "@/components/ui/error-boundary";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
-import { DeleteConfirmationModal } from "@/components/modals";
+import { DeleteConfirmationModal, EditParentModal } from "@/components/modals";
 import api from "@/lib/api";
 
 interface Parent {
@@ -70,7 +70,7 @@ interface Parent {
 }
 
 const Parents = () => {
-  const { parents: apiParents, loading, error, fetchParents, createParent, linkParentToStudent } = useParents();
+  const { parents: apiParents, loading, error, fetchParents, createParent, updateParent, linkParentToStudent } = useParents();
   const { students: apiStudents, fetchStudents } = useStudents();
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -80,6 +80,8 @@ const Parents = () => {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [parentToDelete, setParentToDelete] = useState<Parent | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [parentToEdit, setParentToEdit] = useState<Parent | null>(null);
 
   useEffect(() => {
     fetchParents();
@@ -153,6 +155,27 @@ const Parents = () => {
   const handleDeleteClick = (parent: Parent) => {
     setParentToDelete(parent);
     setDeleteModalOpen(true);
+  };
+
+  const handleEditClick = (parent: Parent) => {
+    setParentToEdit(parent);
+    setEditModalOpen(true);
+  };
+
+  const handleEditSave = async (updatedParent: Parent) => {
+    const result = await updateParent(Number(updatedParent.id), {
+      first_name: updatedParent.first_name,
+      last_name: updatedParent.last_name,
+      email: updatedParent.email,
+      phone: updatedParent.phone,
+      occupation: updatedParent.occupation,
+      address: updatedParent.address,
+      emergency_contact: updatedParent.emergency_contact,
+      status: updatedParent.status,
+    });
+    if (!result.success) {
+      throw new Error(result.error);
+    }
   };
 
   const handleDeleteConfirm = async () => {
@@ -395,7 +418,7 @@ const Parents = () => {
                               <Eye className="w-4 h-4 mr-2" /> View Profile
                             </Link>
                           </DropdownMenuItem>
-                          <DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleEditClick(parent)}>
                             <Edit className="w-4 h-4 mr-2" /> Edit
                           </DropdownMenuItem>
                           <DropdownMenuItem 
@@ -453,6 +476,13 @@ const Parents = () => {
           description={`Are you sure you want to delete ${parentToDelete?.first_name} ${parentToDelete?.last_name}? This action cannot be undone.`}
           onConfirm={handleDeleteConfirm}
           isLoading={isDeleting}
+        />
+
+        <EditParentModal
+          open={editModalOpen}
+          onOpenChange={setEditModalOpen}
+          parent={parentToEdit}
+          onSave={handleEditSave}
         />
       </div>
     </DashboardLayout>

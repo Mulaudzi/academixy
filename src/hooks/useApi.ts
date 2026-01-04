@@ -135,7 +135,20 @@ export function useTeachers() {
     }
   }, [fetchTeachers]);
 
-  return { teachers, loading, error, fetchTeachers, createTeacher };
+  const updateTeacher = useCallback(async (id: number, data: any) => {
+    try {
+      const response = await api.updateTeacher(id, data);
+      if (response.success) {
+        await fetchTeachers();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to update teacher' };
+    }
+  }, [fetchTeachers]);
+
+  return { teachers, loading, error, fetchTeachers, createTeacher, updateTeacher };
 }
 
 export function useParents() {
@@ -172,6 +185,19 @@ export function useParents() {
     }
   }, [fetchParents]);
 
+  const updateParent = useCallback(async (id: number, data: any) => {
+    try {
+      const response = await api.updateParent(id, data);
+      if (response.success) {
+        await fetchParents();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to update parent' };
+    }
+  }, [fetchParents]);
+
   const linkParentToStudent = useCallback(async (parentId: number, data: { student_id: number; relation: string }) => {
     try {
       const response = await api.linkParentToStudent(parentId, data);
@@ -185,7 +211,7 @@ export function useParents() {
     }
   }, [fetchParents]);
 
-  return { parents, loading, error, fetchParents, createParent, linkParentToStudent };
+  return { parents, loading, error, fetchParents, createParent, updateParent, linkParentToStudent };
 }
 
 export function useStaff() {
@@ -222,7 +248,20 @@ export function useStaff() {
     }
   }, [fetchStaff]);
 
-  return { staff, loading, error, fetchStaff, createStaff };
+  const updateStaff = useCallback(async (id: number, data: any) => {
+    try {
+      const response = await api.updateStaff(id, data);
+      if (response.success) {
+        await fetchStaff();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to update staff' };
+    }
+  }, [fetchStaff]);
+
+  return { staff, loading, error, fetchStaff, createStaff, updateStaff };
 }
 
 export function useChat() {

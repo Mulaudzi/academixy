@@ -53,7 +53,7 @@ import { useTeachers } from "@/hooks/useApi";
 import { PageSkeleton } from "@/components/ui/loading-skeleton";
 import { ErrorDisplay } from "@/components/ui/error-boundary";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
-import { DeleteConfirmationModal } from "@/components/modals";
+import { DeleteConfirmationModal, EditTeacherModal } from "@/components/modals";
 import api from "@/lib/api";
 
 interface Teacher {
@@ -74,7 +74,7 @@ interface Teacher {
 }
 
 const Teachers = () => {
-  const { teachers: apiTeachers, loading, error, fetchTeachers, createTeacher } = useTeachers();
+  const { teachers: apiTeachers, loading, error, fetchTeachers, createTeacher, updateTeacher } = useTeachers();
   const [searchQuery, setSearchQuery] = useState("");
   const [subjectFilter, setSubjectFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -82,6 +82,8 @@ const Teachers = () => {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [teacherToDelete, setTeacherToDelete] = useState<Teacher | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [teacherToEdit, setTeacherToEdit] = useState<Teacher | null>(null);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -149,6 +151,29 @@ const Teachers = () => {
   const handleDeleteClick = (teacher: Teacher) => {
     setTeacherToDelete(teacher);
     setDeleteModalOpen(true);
+  };
+
+  const handleEditClick = (teacher: Teacher) => {
+    setTeacherToEdit(teacher);
+    setEditModalOpen(true);
+  };
+
+  const handleEditSave = async (updatedTeacher: Teacher) => {
+    const result = await updateTeacher(Number(updatedTeacher.id), {
+      first_name: updatedTeacher.first_name,
+      last_name: updatedTeacher.last_name,
+      email: updatedTeacher.email,
+      phone: updatedTeacher.phone,
+      qualification: updatedTeacher.qualification,
+      specialization: updatedTeacher.specialization,
+      experience_years: updatedTeacher.experience_years,
+      salary: updatedTeacher.salary,
+      status: updatedTeacher.status,
+      hire_date: updatedTeacher.hire_date,
+    });
+    if (!result.success) {
+      throw new Error(result.error);
+    }
   };
 
   const handleDeleteConfirm = async () => {
@@ -461,6 +486,10 @@ const Teachers = () => {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
+                          <DropdownMenuItem onClick={() => handleEditClick(teacher)}>
+                            <Eye className="w-4 h-4 mr-2" />
+                            Edit
+                          </DropdownMenuItem>
                           <DropdownMenuItem asChild>
                             <Link to={`/dashboard/teachers/${teacher.id}`}>
                               <Eye className="w-4 h-4 mr-2" />
@@ -491,6 +520,13 @@ const Teachers = () => {
           description={`Are you sure you want to delete ${teacherToDelete?.first_name} ${teacherToDelete?.last_name}? This action cannot be undone.`}
           onConfirm={handleDeleteConfirm}
           isLoading={isDeleting}
+        />
+
+        <EditTeacherModal
+          open={editModalOpen}
+          onOpenChange={setEditModalOpen}
+          teacher={teacherToEdit}
+          onSave={handleEditSave}
         />
       </div>
     </DashboardLayout>
