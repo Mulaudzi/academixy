@@ -15,8 +15,11 @@ const buttonVariants = cva(
         // Destructive - Error Red
         destructive: "bg-destructive text-destructive-foreground shadow-elevation-1 hover:bg-destructive/90",
         
-        // Outline - Navy border
-        outline: "border-2 border-secondary text-secondary bg-transparent hover:bg-secondary hover:text-secondary-foreground",
+        // Outline - Clear visible border
+        outline: "border border-border text-foreground bg-transparent hover:bg-muted hover:border-primary/50",
+        
+        // Filter inactive variant - for filter buttons that aren't selected
+        filterInactive: "border border-muted-foreground/30 text-muted-foreground bg-muted/30 hover:bg-muted hover:text-foreground hover:border-muted-foreground/50",
         
         // Secondary - Subtle background
         secondary: "bg-muted text-foreground hover:bg-muted/80 shadow-elevation-1",
