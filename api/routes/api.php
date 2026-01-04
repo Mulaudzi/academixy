@@ -110,6 +110,7 @@ function handleRoute($method, $uri, $params) {
         // ==================== CLASSES ====================
         'GET:classes' => fn($p) => (new ClassController())->index($p),
         'GET:classes/{id}' => fn($p, $id) => (new ClassController())->show($id),
+        'GET:classes/{id}/associations' => fn($p, $id) => (new ClassController())->getAssociations($id),
         'POST:classes' => fn($p) => (new ClassController())->store($p),
         'PUT:classes/{id}' => fn($p, $id) => (new ClassController())->update($id, $p),
         'DELETE:classes/{id}' => fn($p, $id) => (new ClassController())->destroy($id),

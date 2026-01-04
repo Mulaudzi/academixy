@@ -1,6 +1,6 @@
 <?php
 /**
- * Notification Service
+ * Notification Service - PDO Version
  * Handles email, SMS, and in-app notifications
  */
 
@@ -13,7 +13,7 @@ class NotificationService {
     private $emailService;
 
     private function __construct() {
-        $this->db = Database::getInstance()->getConnection();
+        $this->db = getDB();
         $this->emailService = EmailService::getInstance();
     }
 
@@ -30,16 +30,16 @@ class NotificationService {
     public function notifyInvoiceCreated(int $invoiceId): array {
         $stmt = $this->db->prepare("
             SELECT i.*, s.first_name as student_first, s.last_name as student_last,
-                   p.email as parent_email, p.first_name as parent_first, p.phone as parent_phone
+                   p.email as parent_email, p.first_name as parent_first, p.phone as parent_phone,
+                   p.id as parent_id
             FROM invoices i
             JOIN students s ON i.student_id = s.id
             JOIN student_parents sp ON s.id = sp.student_id AND sp.financial_responsible = 1
             JOIN parents p ON sp.parent_id = p.id
             WHERE i.id = ?
         ");
-        $stmt->bind_param("i", $invoiceId);
-        $stmt->execute();
-        $invoice = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$invoiceId]);
+        $invoice = $stmt->fetch(\PDO::FETCH_ASSOC);
 
         if (!$invoice) {
             return ['success' => false, 'message' => 'Invoice not found'];
@@ -84,9 +84,8 @@ class NotificationService {
             JOIN parents p ON sp.parent_id = p.id
             WHERE pm.id = ?
         ");
-        $stmt->bind_param("i", $paymentId);
-        $stmt->execute();
-        $payment = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$paymentId]);
+        $payment = $stmt->fetch(\PDO::FETCH_ASSOC);
 
         if (!$payment || empty($payment['parent_email'])) {
             return ['success' => false, 'message' => 'Payment or parent email not found'];
@@ -116,9 +115,8 @@ class NotificationService {
      */
     public function sendPasswordReset(int $userId): array {
         $stmt = $this->db->prepare("SELECT email, first_name FROM users WHERE id = ?");
-        $stmt->bind_param("i", $userId);
-        $stmt->execute();
-        $user = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$userId]);
+        $user = $stmt->fetch(\PDO::FETCH_ASSOC);
 
         if (!$user || empty($user['email'])) {
             return ['success' => false, 'message' => 'User not found'];
@@ -132,8 +130,7 @@ class NotificationService {
             INSERT INTO password_resets (user_id, token, expires_at, created_at)
             VALUES (?, ?, ?, NOW())
         ");
-        $stmt->bind_param("iss", $userId, $token, $expiry);
-        $stmt->execute();
+        $stmt->execute([$userId, $token, $expiry]);
 
         return $this->emailService->sendPasswordReset($user['email'], $token, $user['first_name']);
     }
@@ -149,9 +146,8 @@ class NotificationService {
             LEFT JOIN roles r ON ur.role_id = r.id
             WHERE u.id = ?
         ");
-        $stmt->bind_param("i", $userId);
-        $stmt->execute();
-        $user = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$userId]);
+        $user = $stmt->fetch(\PDO::FETCH_ASSOC);
 
         if (!$user || empty($user['email'])) {
             return ['success' => false, 'message' => 'User not found'];
@@ -172,8 +168,7 @@ class NotificationService {
                 INSERT INTO notifications (user_id, type, title, message, is_read, created_at)
                 VALUES (?, ?, ?, ?, 0, NOW())
             ");
-            $stmt->bind_param("isss", $userId, $type, $title, $message);
-            return $stmt->execute();
+            return $stmt->execute([$userId, $type, $title, $message]);
         } catch (Exception $e) {
             error_log("Failed to create notification: " . $e->getMessage());
             return false;
@@ -186,13 +181,11 @@ class NotificationService {
     public function sendBulkAnnouncement(int $schoolId, string $subject, string $message, array $targetRoles = []): array {
         $where = "WHERE u.school_id = ? AND u.status = 'active'";
         $params = [$schoolId];
-        $types = "i";
 
         if (!empty($targetRoles)) {
             $placeholders = str_repeat('?,', count($targetRoles) - 1) . '?';
             $where .= " AND r.role_name IN ({$placeholders})";
             $params = array_merge($params, $targetRoles);
-            $types .= str_repeat('s', count($targetRoles));
         }
 
         $stmt = $this->db->prepare("
@@ -202,12 +195,11 @@ class NotificationService {
             LEFT JOIN roles r ON ur.role_id = r.id
             {$where}
         ");
-        $stmt->bind_param($types, ...$params);
-        $stmt->execute();
-        $result = $stmt->get_result();
+        $stmt->execute($params);
+        $results = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         $recipients = [];
-        while ($row = $result->fetch_assoc()) {
+        foreach ($results as $row) {
             if (!empty($row['email'])) {
                 $recipients[] = ['email' => $row['email'], 'name' => $row['first_name']];
             }

@@ -426,13 +426,12 @@ class EmailService {
      */
     private function logEmail(string $to, string $subject, string $type, string $status) {
         try {
-            $db = Database::getInstance()->getConnection();
+            $db = getDB();
             $stmt = $db->prepare("
                 INSERT INTO email_logs (recipient, subject, email_type, status, created_at)
                 VALUES (?, ?, ?, ?, NOW())
             ");
-            $stmt->bind_param("ssss", $to, $subject, $type, $status);
-            $stmt->execute();
+            $stmt->execute([$to, $subject, $type, $status]);
         } catch (Exception $e) {
             error_log("Failed to log email: " . $e->getMessage());
         }

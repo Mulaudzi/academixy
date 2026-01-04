@@ -1,6 +1,6 @@
 <?php
 /**
- * Communication Controller - SMS & Email
+ * Communication Controller - SMS & Email - PDO Version
  */
 
 require_once __DIR__ . '/../config/db.php';
@@ -13,7 +13,7 @@ class CommunicationController {
     private $rbac;
 
     public function __construct() {
-        $this->db = Database::getInstance()->getConnection();
+        $this->db = getDB();
         $this->auth = new AuthMiddleware();
         $this->rbac = new RBACMiddleware();
     }
@@ -22,14 +22,11 @@ class CommunicationController {
     public function getTemplates($schoolId) {
         $sql = "SELECT * FROM message_templates WHERE school_id = ? ORDER BY name";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $schoolId);
-        $stmt->execute();
-        $result = $stmt->get_result();
+        $stmt->execute([$schoolId]);
+        $templates = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         
-        $templates = [];
-        while ($row = $result->fetch_assoc()) {
+        foreach ($templates as &$row) {
             $row['variables'] = json_decode($row['variables'], true);
-            $templates[] = $row;
         }
 
         return $this->success($templates);
@@ -44,7 +41,7 @@ class CommunicationController {
         
         $stmt = $this->db->prepare($sql);
         $variables = json_encode($data['variables'] ?? []);
-        $stmt->bind_param("isssssi",
+        $stmt->execute([
             $data['school_id'],
             $data['name'],
             $data['type'],
@@ -52,13 +49,9 @@ class CommunicationController {
             $data['content'],
             $variables,
             $user['user_id']
-        );
+        ]);
 
-        if ($stmt->execute()) {
-            return $this->success(['id' => $this->db->insert_id], 'Template created');
-        }
-
-        return $this->error('Failed to create template', 500);
+        return $this->success(['id' => $this->db->lastInsertId()], 'Template created');
     }
 
     // Bulk Messaging
@@ -66,7 +59,7 @@ class CommunicationController {
         $this->rbac->requirePermission('messaging.send');
         $user = $this->auth->authenticate();
 
-        $this->db->begin_transaction();
+        $this->db->beginTransaction();
 
         try {
             $sql = "INSERT INTO bulk_messages (school_id, template_id, type, subject, content, recipients, recipient_count, status, created_by)
@@ -75,7 +68,7 @@ class CommunicationController {
             $stmt = $this->db->prepare($sql);
             $recipients = json_encode($data['recipients'] ?? []);
             $recipientCount = count($data['recipients'] ?? []);
-            $stmt->bind_param("iissssis",
+            $stmt->execute([
                 $data['school_id'],
                 $data['template_id'] ?? null,
                 $data['type'],
@@ -84,9 +77,8 @@ class CommunicationController {
                 $recipients,
                 $recipientCount,
                 $user['user_id']
-            );
-            $stmt->execute();
-            $bulkId = $this->db->insert_id;
+            ]);
+            $bulkId = $this->db->lastInsertId();
 
             $sentCount = 0;
             $failedCount = 0;
@@ -107,8 +99,7 @@ class CommunicationController {
 
             // Update bulk message
             $stmt = $this->db->prepare("UPDATE bulk_messages SET sent_count = ?, failed_count = ?, status = 'sent', sent_at = NOW() WHERE id = ?");
-            $stmt->bind_param("iii", $sentCount, $failedCount, $bulkId);
-            $stmt->execute();
+            $stmt->execute([$sentCount, $failedCount, $bulkId]);
 
             $this->db->commit();
 
@@ -119,7 +110,7 @@ class CommunicationController {
             ], 'Bulk message sent');
 
         } catch (Exception $e) {
-            $this->db->rollback();
+            $this->db->rollBack();
             return $this->error($e->getMessage(), 500);
         }
     }
@@ -130,7 +121,7 @@ class CommunicationController {
                 VALUES (?, ?, ?, ?, ?, ?, ?, 'mock', 'sent', NOW())";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("iisssss",
+        return $stmt->execute([
             $schoolId,
             $bulkId,
             $recipient['phone'],
@@ -138,9 +129,7 @@ class CommunicationController {
             $recipient['type'] ?? 'other',
             $recipient['id'] ?? null,
             $message
-        );
-
-        return $stmt->execute();
+        ]);
     }
 
     private function sendEmail($schoolId, $bulkId, $recipient, $subject, $body) {
@@ -149,7 +138,7 @@ class CommunicationController {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'mock', 'sent', NOW())";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("iissssss",
+        return $stmt->execute([
             $schoolId,
             $bulkId,
             $recipient['email'],
@@ -158,9 +147,7 @@ class CommunicationController {
             $recipient['id'] ?? null,
             $subject,
             $body
-        );
-
-        return $stmt->execute();
+        ]);
     }
 
     // Logs
@@ -174,28 +161,19 @@ class CommunicationController {
 
         $where = "WHERE 1=1";
         $bindParams = [];
-        $types = "";
 
         if ($schoolId) {
             $where .= " AND school_id = ?";
             $bindParams[] = $schoolId;
-            $types .= "i";
         }
 
         $sql = "SELECT * FROM sms_logs {$where} ORDER BY created_at DESC LIMIT ? OFFSET ?";
         $bindParams[] = $limit;
         $bindParams[] = $offset;
-        $types .= "ii";
 
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$bindParams);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $logs = [];
-        while ($row = $result->fetch_assoc()) {
-            $logs[] = $row;
-        }
+        $stmt->execute($bindParams);
+        $logs = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         return $this->success($logs);
     }
@@ -210,28 +188,19 @@ class CommunicationController {
 
         $where = "WHERE 1=1";
         $bindParams = [];
-        $types = "";
 
         if ($schoolId) {
             $where .= " AND school_id = ?";
             $bindParams[] = $schoolId;
-            $types .= "i";
         }
 
         $sql = "SELECT * FROM email_logs {$where} ORDER BY created_at DESC LIMIT ? OFFSET ?";
         $bindParams[] = $limit;
         $bindParams[] = $offset;
-        $types .= "ii";
 
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$bindParams);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $logs = [];
-        while ($row = $result->fetch_assoc()) {
-            $logs[] = $row;
-        }
+        $stmt->execute($bindParams);
+        $logs = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         return $this->success($logs);
     }

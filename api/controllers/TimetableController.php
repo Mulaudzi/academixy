@@ -1,6 +1,6 @@
 <?php
 /**
- * Timetable Controller
+ * Timetable Controller - PDO Version
  */
 
 require_once __DIR__ . '/../config/db.php';
@@ -12,7 +12,7 @@ class TimetableController {
     private $rbac;
 
     public function __construct() {
-        $this->db = Database::getInstance()->getConnection();
+        $this->db = getDB();
         $this->rbac = new RBACMiddleware();
     }
 
@@ -25,24 +25,20 @@ class TimetableController {
 
         $where = "WHERE 1=1";
         $bindParams = [];
-        $types = "";
 
         if ($classId) {
             $where .= " AND t.class_id = ?";
             $bindParams[] = $classId;
-            $types .= "i";
         }
 
         if ($teacherId) {
             $where .= " AND t.teacher_id = ?";
             $bindParams[] = $teacherId;
-            $types .= "i";
         }
 
         if ($day) {
             $where .= " AND t.day_of_week = ?";
             $bindParams[] = $day;
-            $types .= "s";
         }
 
         $sql = "SELECT t.*, s.name as subject_name, c.name as class_name,
@@ -55,16 +51,8 @@ class TimetableController {
                 ORDER BY FIELD(t.day_of_week, 'monday','tuesday','wednesday','thursday','friday'), t.start_time";
 
         $stmt = $this->db->prepare($sql);
-        if (!empty($bindParams)) {
-            $stmt->bind_param($types, ...$bindParams);
-        }
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $timetables = [];
-        while ($row = $result->fetch_assoc()) {
-            $timetables[] = $row;
-        }
+        $stmt->execute($bindParams);
+        $timetables = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         return $this->success($timetables, 'Timetable retrieved successfully');
     }
@@ -89,7 +77,7 @@ class TimetableController {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("iiiissssii",
+        $stmt->execute([
             $data['school_id'],
             $data['class_id'],
             $data['subject_id'],
@@ -100,13 +88,9 @@ class TimetableController {
             $data['room'] ?? null,
             $data['term'] ?? 1,
             $data['academic_year'] ?? date('Y')
-        );
+        ]);
 
-        if ($stmt->execute()) {
-            return $this->success(['id' => $this->db->insert_id], 'Timetable entry created');
-        }
-
-        return $this->error('Failed to create timetable entry', 500);
+        return $this->success(['id' => $this->db->lastInsertId()], 'Timetable entry created');
     }
 
     public function update($id, $data) {
@@ -114,7 +98,6 @@ class TimetableController {
         
         $fields = [];
         $values = [];
-        $types = "";
 
         $allowedFields = ['day_of_week', 'start_time', 'end_time', 'room', 'subject_id', 'teacher_id'];
 
@@ -122,7 +105,6 @@ class TimetableController {
             if (isset($data[$field])) {
                 $fields[] = "{$field} = ?";
                 $values[] = $data[$field];
-                $types .= in_array($field, ['subject_id', 'teacher_id']) ? "i" : "s";
             }
         }
 
@@ -131,30 +113,21 @@ class TimetableController {
         }
 
         $values[] = $id;
-        $types .= "i";
 
         $sql = "UPDATE timetables SET " . implode(", ", $fields) . " WHERE id = ?";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$values);
+        $stmt->execute($values);
 
-        if ($stmt->execute()) {
-            return $this->success(null, 'Timetable entry updated');
-        }
-
-        return $this->error('Failed to update timetable entry', 500);
+        return $this->success(null, 'Timetable entry updated');
     }
 
     public function destroy($id) {
         $this->rbac->requirePermission('timetable.delete');
         
         $stmt = $this->db->prepare("DELETE FROM timetables WHERE id = ?");
-        $stmt->bind_param("i", $id);
+        $stmt->execute([$id]);
 
-        if ($stmt->execute()) {
-            return $this->success(null, 'Timetable entry deleted');
-        }
-
-        return $this->error('Failed to delete timetable entry', 500);
+        return $this->success(null, 'Timetable entry deleted');
     }
 
     public function getClassSchedule($classId) {
@@ -170,10 +143,15 @@ class TimetableController {
         $sql = "SELECT id FROM timetables WHERE teacher_id = ? AND day_of_week = ? AND 
                 ((start_time <= ? AND end_time > ?) OR (start_time < ? AND end_time >= ?))";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("isssss", $data['teacher_id'], $data['day_of_week'], 
-            $data['start_time'], $data['start_time'], $data['end_time'], $data['end_time']);
-        $stmt->execute();
-        if ($stmt->get_result()->fetch_assoc()) {
+        $stmt->execute([
+            $data['teacher_id'], 
+            $data['day_of_week'], 
+            $data['start_time'], 
+            $data['start_time'], 
+            $data['end_time'], 
+            $data['end_time']
+        ]);
+        if ($stmt->fetch(\PDO::FETCH_ASSOC)) {
             return 'Teacher has a conflicting class at this time';
         }
 
@@ -181,10 +159,15 @@ class TimetableController {
         $sql = "SELECT id FROM timetables WHERE class_id = ? AND day_of_week = ? AND 
                 ((start_time <= ? AND end_time > ?) OR (start_time < ? AND end_time >= ?))";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("isssss", $data['class_id'], $data['day_of_week'],
-            $data['start_time'], $data['start_time'], $data['end_time'], $data['end_time']);
-        $stmt->execute();
-        if ($stmt->get_result()->fetch_assoc()) {
+        $stmt->execute([
+            $data['class_id'], 
+            $data['day_of_week'],
+            $data['start_time'], 
+            $data['start_time'], 
+            $data['end_time'], 
+            $data['end_time']
+        ]);
+        if ($stmt->fetch(\PDO::FETCH_ASSOC)) {
             return 'Class already has a lesson at this time';
         }
 

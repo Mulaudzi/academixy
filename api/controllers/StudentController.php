@@ -166,7 +166,8 @@ class StudentController {
     public function store($data) {
         $payload = RBACMiddleware::requirePermission('students.create');
 
-        $required = ['first_name', 'last_name', 'grade'];
+        // Only first_name and last_name are required, grade is optional
+        $required = ['first_name', 'last_name'];
         foreach ($required as $field) {
             if (empty($data[$field])) {
                 return $this->error("$field is required", 400);
@@ -225,7 +226,7 @@ class StudentController {
             $data['last_name'],
             $data['date_of_birth'] ?? null,
             $data['gender'] ?? null,
-            $data['grade'],
+            $data['grade'] ?? 'Grade 1',
             $data['class_id'] ?? null,
             $data['address'] ?? null,
             $data['medical_info'] ?? null,
