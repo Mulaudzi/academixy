@@ -46,7 +46,7 @@ import { useToast } from "@/hooks/use-toast";
 import { StudentFormWizard } from "@/components/forms";
 import { useStudents } from "@/hooks/useApi";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
-import { EditStudentModal } from "@/components/modals/EditStudentModal";
+import { EditStudentModal, DeleteConfirmationModal } from "@/components/modals";
 
 interface Student {
   id: string;
@@ -140,6 +140,9 @@ const Students = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [studentToDelete, setStudentToDelete] = useState<Student | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const { toast } = useToast();
 
   // Fetch students from API on mount
@@ -216,18 +219,25 @@ const Students = () => {
     }
   };
 
-  const handleDeleteStudent = async (id: string) => {
+  const handleDeleteClick = (student: Student) => {
+    setStudentToDelete(student);
+    setDeleteModalOpen(true);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!studentToDelete) return;
+    setIsDeleting(true);
     try {
-      const result = await deleteStudent(Number(id.replace(/\D/g, '')) || 0);
+      const result = await deleteStudent(Number(studentToDelete.id.replace(/\D/g, '')) || 0);
       if (result.success) {
         toast({
           title: "Student Removed",
-          description: "The student record has been deleted.",
+          description: `${studentToDelete.firstName} ${studentToDelete.lastName} has been deleted.`,
           variant: "destructive",
         });
       } else {
         // Fallback to local deletion
-        setLocalStudents(localStudents.filter((s) => s.id !== id));
+        setLocalStudents(localStudents.filter((s) => s.id !== studentToDelete.id));
         toast({
           title: "Student Removed (Local)",
           description: "The student record has been deleted locally.",
@@ -235,7 +245,16 @@ const Students = () => {
         });
       }
     } catch (err) {
-      setLocalStudents(localStudents.filter((s) => s.id !== id));
+      setLocalStudents(localStudents.filter((s) => s.id !== studentToDelete.id));
+      toast({
+        title: "Error",
+        description: "Failed to delete student.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsDeleting(false);
+      setDeleteModalOpen(false);
+      setStudentToDelete(null);
     }
   };
 
@@ -500,7 +519,7 @@ const Students = () => {
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             className="text-destructive"
-                            onClick={() => handleDeleteStudent(student.id)}
+                            onClick={() => handleDeleteClick(student)}
                           >
                             <Trash2 className="w-4 h-4 mr-2" />
                             Delete
@@ -521,6 +540,16 @@ const Students = () => {
           onOpenChange={setIsEditModalOpen}
           student={selectedStudent}
           onSave={handleSaveStudent}
+        />
+
+        {/* Delete Confirmation Modal */}
+        <DeleteConfirmationModal
+          open={deleteModalOpen}
+          onOpenChange={setDeleteModalOpen}
+          title="Delete Student"
+          description={`Are you sure you want to delete ${studentToDelete?.firstName} ${studentToDelete?.lastName}? This will remove all associated records including grades, attendance, and invoices. This action cannot be undone.`}
+          onConfirm={handleDeleteConfirm}
+          isLoading={isDeleting}
         />
       </div>
     </DashboardLayout>
