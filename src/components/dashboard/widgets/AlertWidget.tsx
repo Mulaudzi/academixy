@@ -1,14 +1,16 @@
+import { useNavigate } from "react-router-dom";
 import { AlertTriangle, Bell, CheckCircle, Info, ArrowUpRight } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { useDashboardDialogContext } from "@/contexts/DashboardDialogContext";
+import { useToast } from "@/hooks/use-toast";
 
 interface Alert {
   id: string | number;
   message: string;
   type: "warning" | "error" | "info" | "success";
   action?: string;
+  route?: string;
   onAction?: () => void;
 }
 
@@ -32,14 +34,73 @@ const alertColors = {
   success: "bg-success/10 text-success border-success/20",
 };
 
+// Define action routes based on alert action text
+const getActionRoute = (action: string): string | null => {
+  const actionRoutes: Record<string, string> = {
+    "View Details": "/dashboard/reports",
+    "View Students": "/dashboard/students",
+    "View Attendance": "/dashboard/attendance",
+    "View Invoices": "/dashboard/invoices",
+    "View Payments": "/dashboard/payments",
+    "View Events": "/dashboard/events",
+    "View Teachers": "/dashboard/teachers",
+    "View Classes": "/dashboard/classes",
+    "View Exams": "/dashboard/exams",
+    "View Grades": "/dashboard/grades",
+    "View Health": "/dashboard/health",
+    "View Discipline": "/dashboard/discipline",
+    "View Library": "/dashboard/library",
+    "View Transport": "/dashboard/transport",
+    "Review": "/dashboard/admissions",
+    "Review Applications": "/dashboard/admissions",
+    "Take Action": "/dashboard/discipline",
+    "Resolve": "/dashboard/discipline",
+    "Check Now": "/dashboard/attendance",
+    "Send Reminder": "/dashboard/bulk-messaging",
+    "Contact Parent": "/dashboard/parents",
+    "Schedule Meeting": "/dashboard/events",
+    "Process Payment": "/dashboard/payments",
+    "View Report": "/dashboard/reports",
+    "View Profile": "/dashboard/students",
+    "View Settings": "/dashboard/settings",
+  };
+  
+  return actionRoutes[action] || null;
+};
+
 export const AlertWidget = ({ title, alerts, onViewAll }: AlertWidgetProps) => {
-  const { openComingSoon } = useDashboardDialogContext();
+  const navigate = useNavigate();
+  const { toast } = useToast();
 
   const handleAlertAction = (alert: Alert) => {
+    // If custom onAction provided, use it
     if (alert.onAction) {
       alert.onAction();
-    } else if (alert.action) {
-      openComingSoon(alert.action, `The "${alert.action}" action for this alert is being prepared.`);
+      return;
+    }
+
+    // If explicit route provided, navigate to it
+    if (alert.route) {
+      navigate(alert.route);
+      return;
+    }
+
+    // Try to find a route based on action text
+    if (alert.action) {
+      const route = getActionRoute(alert.action);
+      if (route) {
+        navigate(route);
+        toast({
+          title: "Navigating",
+          description: `Opening ${alert.action.toLowerCase()}...`,
+        });
+      } else {
+        // For actions without routes, show a helpful message
+        toast({
+          title: alert.action,
+          description: `Taking action: ${alert.message}`,
+        });
+      }
     }
   };
 
@@ -75,7 +136,7 @@ export const AlertWidget = ({ title, alerts, onViewAll }: AlertWidgetProps) => {
                     {alert.action && (
                       <Badge 
                         variant="outline" 
-                        className="mt-2 cursor-pointer hover:bg-background/50"
+                        className="mt-2 cursor-pointer hover:bg-background/50 transition-colors"
                         onClick={() => handleAlertAction(alert)}
                       >
                         {alert.action}

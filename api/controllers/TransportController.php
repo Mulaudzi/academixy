@@ -22,14 +22,11 @@ class TransportController {
                 FROM transport_routes r WHERE r.school_id = ? ORDER BY r.route_name";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $schoolId);
-        $stmt->execute();
-        $result = $stmt->get_result();
+        $stmt->execute([$schoolId]);
+        $routes = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         
-        $routes = [];
-        while ($row = $result->fetch_assoc()) {
+        foreach ($routes as &$row) {
             $row['pickup_points'] = json_decode($row['pickup_points'], true);
-            $routes[] = $row;
         }
 
         return $this->success($routes);
@@ -43,17 +40,17 @@ class TransportController {
         
         $stmt = $this->db->prepare($sql);
         $pickupPoints = json_encode($data['pickup_points'] ?? []);
-        $stmt->bind_param("isssdd",
+        $stmt->execute([
             $data['school_id'],
             $data['route_name'],
             $data['description'] ?? null,
             $pickupPoints,
             $data['distance_km'] ?? null,
             $data['monthly_fee'] ?? 0
-        );
+        ]);
 
-        if ($stmt->execute()) {
-            return $this->success(['id' => $this->db->insert_id], 'Route created');
+        if ($stmt->rowCount() > 0) {
+            return $this->success(['id' => $this->db->lastInsertId()], 'Route created');
         }
 
         return $this->error('Failed to create route', 500);
@@ -66,14 +63,8 @@ class TransportController {
                 WHERE v.school_id = ? ORDER BY v.vehicle_number";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $schoolId);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $vehicles = [];
-        while ($row = $result->fetch_assoc()) {
-            $vehicles[] = $row;
-        }
+        $stmt->execute([$schoolId]);
+        $vehicles = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         return $this->success($vehicles);
     }
@@ -85,7 +76,7 @@ class TransportController {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("iississsssss",
+        $stmt->execute([
             $data['school_id'],
             $data['route_id'] ?? null,
             $data['vehicle_number'],
@@ -98,10 +89,10 @@ class TransportController {
             $data['assistant_phone'] ?? null,
             $data['insurance_expiry'] ?? null,
             $data['fitness_expiry'] ?? null
-        );
+        ]);
 
-        if ($stmt->execute()) {
-            return $this->success(['id' => $this->db->insert_id], 'Vehicle added');
+        if ($stmt->rowCount() > 0) {
+            return $this->success(['id' => $this->db->lastInsertId()], 'Vehicle added');
         }
 
         return $this->error('Failed to add vehicle', 500);
@@ -115,7 +106,7 @@ class TransportController {
                 ON DUPLICATE KEY UPDATE route_id = VALUES(route_id), vehicle_id = VALUES(vehicle_id), pickup_point = VALUES(pickup_point)";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("iiissss",
+        $stmt->execute([
             $data['student_id'],
             $data['route_id'],
             $data['vehicle_id'] ?? null,
@@ -123,9 +114,9 @@ class TransportController {
             $data['pickup_time'] ?? null,
             $data['drop_time'] ?? null,
             $data['start_date'] ?? date('Y-m-d')
-        );
+        ]);
 
-        if ($stmt->execute()) {
+        if ($stmt->rowCount() >= 0) {
             return $this->success(null, 'Student assigned to transport');
         }
 
@@ -141,14 +132,8 @@ class TransportController {
                 ORDER BY ta.pickup_time, s.last_name";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $routeId);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $students = [];
-        while ($row = $result->fetch_assoc()) {
-            $students[] = $row;
-        }
+        $stmt->execute([$routeId]);
+        $students = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         return $this->success($students);
     }
