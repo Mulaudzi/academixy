@@ -1,6 +1,6 @@
 <?php
 /**
- * Exam Controller
+ * Exam Controller - PDO version
  * Handles exam scheduling, marks entry, and results
  */
 
@@ -31,33 +31,26 @@ class ExamController {
 
         $where = "WHERE 1=1";
         $bindParams = [];
-        $types = "";
 
         if ($schoolId) {
             $where .= " AND e.school_id = ?";
             $bindParams[] = $schoolId;
-            $types .= "i";
         }
 
         if ($classId) {
             $where .= " AND e.class_id = ?";
             $bindParams[] = $classId;
-            $types .= "i";
         }
 
         if ($subjectId) {
             $where .= " AND e.subject_id = ?";
             $bindParams[] = $subjectId;
-            $types .= "i";
         }
 
         $countSql = "SELECT COUNT(*) as total FROM exams e {$where}";
         $countStmt = $this->db->prepare($countSql);
-        if (!empty($bindParams)) {
-            $countStmt->bind_param($types, ...$bindParams);
-        }
-        $countStmt->execute();
-        $total = $countStmt->get_result()->fetch_assoc()['total'];
+        $countStmt->execute($bindParams);
+        $total = $countStmt->fetch(PDO::FETCH_ASSOC)['total'];
 
         $sql = "SELECT e.*, 
                 s.name as subject_name, c.name as class_name,
@@ -67,21 +60,11 @@ class ExamController {
                 LEFT JOIN classes c ON e.class_id = c.id
                 {$where}
                 ORDER BY e.date DESC
-                LIMIT ? OFFSET ?";
-
-        $bindParams[] = $limit;
-        $bindParams[] = $offset;
-        $types .= "ii";
+                LIMIT {$limit} OFFSET {$offset}";
 
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$bindParams);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $exams = [];
-        while ($row = $result->fetch_assoc()) {
-            $exams[] = $row;
-        }
+        $stmt->execute($bindParams);
+        $exams = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return $this->success([
             'exams' => $exams,
@@ -104,9 +87,8 @@ class ExamController {
                 WHERE e.id = ?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        $exam = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$id]);
+        $exam = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$exam) {
             return $this->error('Exam not found', 404);
@@ -120,15 +102,8 @@ class ExamController {
                 ORDER BY st.last_name, st.first_name";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $results = [];
-        while ($row = $result->fetch_assoc()) {
-            $results[] = $row;
-        }
-        $exam['results'] = $results;
+        $stmt->execute([$id]);
+        $exam['results'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return $this->success($exam, 'Exam retrieved successfully');
     }
@@ -151,7 +126,7 @@ class ExamController {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("issiisssddiissi",
+        $stmt->execute([
             $data['school_id'],
             $data['name'],
             $data['exam_type'],
@@ -167,10 +142,11 @@ class ExamController {
             $data['instructions'] ?? null,
             $data['status'] ?? 'scheduled',
             $user['user_id']
-        );
+        ]);
 
-        if ($stmt->execute()) {
-            return $this->show($this->db->insert_id);
+        $insertId = $this->db->lastInsertId();
+        if ($insertId) {
+            return $this->show($insertId);
         }
 
         return $this->error('Failed to create exam', 500);
@@ -180,15 +156,13 @@ class ExamController {
         $this->rbac->requirePermission('exams.update');
         
         $stmt = $this->db->prepare("SELECT id FROM exams WHERE id = ?");
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        if (!$stmt->get_result()->fetch_assoc()) {
+        $stmt->execute([$id]);
+        if (!$stmt->fetch()) {
             return $this->error('Exam not found', 404);
         }
 
         $fields = [];
         $values = [];
-        $types = "";
 
         $allowedFields = [
             'name', 'exam_type', 'date', 'start_time', 'end_time',
@@ -199,7 +173,6 @@ class ExamController {
             if (isset($data[$field])) {
                 $fields[] = "{$field} = ?";
                 $values[] = $data[$field];
-                $types .= in_array($field, ['total_marks', 'passing_marks']) ? "d" : (in_array($field, ['term']) ? "i" : "s");
             }
         }
 
@@ -208,13 +181,11 @@ class ExamController {
         }
 
         $values[] = $id;
-        $types .= "i";
 
         $sql = "UPDATE exams SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ?";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$values);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute($values)) {
             return $this->show($id);
         }
 
@@ -225,9 +196,8 @@ class ExamController {
         $this->rbac->requirePermission('exams.delete');
         
         $stmt = $this->db->prepare("DELETE FROM exams WHERE id = ?");
-        $stmt->bind_param("i", $id);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute([$id])) {
             return $this->success(null, 'Exam deleted successfully');
         }
 
@@ -243,9 +213,8 @@ class ExamController {
 
         // Get exam details
         $stmt = $this->db->prepare("SELECT * FROM exams WHERE id = ?");
-        $stmt->bind_param("i", $examId);
-        $stmt->execute();
-        $exam = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$examId]);
+        $exam = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$exam) {
             return $this->error('Exam not found', 404);
@@ -273,7 +242,8 @@ class ExamController {
                     updated_at = NOW()";
             
             $stmt = $this->db->prepare($sql);
-            $stmt->bind_param("iiiiidsdsiii",
+            
+            if ($stmt->execute([
                 $exam['school_id'],
                 $mark['student_id'],
                 $examId,
@@ -286,9 +256,7 @@ class ExamController {
                 $exam['term'],
                 $exam['academic_year'],
                 $user['user_id']
-            );
-            
-            if ($stmt->execute()) {
+            ])) {
                 $insertedCount++;
             }
         }

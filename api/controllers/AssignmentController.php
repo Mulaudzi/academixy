@@ -1,6 +1,6 @@
 <?php
 /**
- * Assignment Controller
+ * Assignment Controller - PDO version
  * Handles homework and assignments management
  */
 
@@ -32,39 +32,31 @@ class AssignmentController {
 
         $where = "WHERE 1=1";
         $bindParams = [];
-        $types = "";
 
         if ($schoolId) {
             $where .= " AND a.school_id = ?";
             $bindParams[] = $schoolId;
-            $types .= "i";
         }
 
         if ($classId) {
             $where .= " AND a.class_id = ?";
             $bindParams[] = $classId;
-            $types .= "i";
         }
 
         if ($subjectId) {
             $where .= " AND a.subject_id = ?";
             $bindParams[] = $subjectId;
-            $types .= "i";
         }
 
         if ($status) {
             $where .= " AND a.status = ?";
             $bindParams[] = $status;
-            $types .= "s";
         }
 
         $countSql = "SELECT COUNT(*) as total FROM assignments a {$where}";
         $countStmt = $this->db->prepare($countSql);
-        if (!empty($bindParams)) {
-            $countStmt->bind_param($types, ...$bindParams);
-        }
-        $countStmt->execute();
-        $total = $countStmt->get_result()->fetch_assoc()['total'];
+        $countStmt->execute($bindParams);
+        $total = $countStmt->fetch(PDO::FETCH_ASSOC)['total'];
 
         $sql = "SELECT a.*, 
                 s.name as subject_name, c.name as class_name,
@@ -76,21 +68,11 @@ class AssignmentController {
                 LEFT JOIN teachers t ON a.teacher_id = t.id
                 {$where}
                 ORDER BY a.due_date DESC
-                LIMIT ? OFFSET ?";
-
-        $bindParams[] = $limit;
-        $bindParams[] = $offset;
-        $types .= "ii";
+                LIMIT {$limit} OFFSET {$offset}";
 
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$bindParams);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $assignments = [];
-        while ($row = $result->fetch_assoc()) {
-            $assignments[] = $row;
-        }
+        $stmt->execute($bindParams);
+        $assignments = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return $this->success([
             'assignments' => $assignments,
@@ -115,9 +97,8 @@ class AssignmentController {
                 WHERE a.id = ?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        $assignment = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$id]);
+        $assignment = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$assignment) {
             return $this->error('Assignment not found', 404);
@@ -131,15 +112,8 @@ class AssignmentController {
                 ORDER BY asub.submitted_at DESC";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $submissions = [];
-        while ($row = $result->fetch_assoc()) {
-            $submissions[] = $row;
-        }
-        $assignment['submissions'] = $submissions;
+        $stmt->execute([$id]);
+        $assignment['submissions'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return $this->success($assignment, 'Assignment retrieved successfully');
     }
@@ -159,7 +133,7 @@ class AssignmentController {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("iiiissssdsiss",
+        $stmt->execute([
             $data['school_id'],
             $data['subject_id'],
             $data['class_id'],
@@ -173,10 +147,11 @@ class AssignmentController {
             $data['term'] ?? 1,
             $data['academic_year'] ?? date('Y'),
             $data['status'] ?? 'draft'
-        );
+        ]);
 
-        if ($stmt->execute()) {
-            return $this->show($this->db->insert_id);
+        $insertId = $this->db->lastInsertId();
+        if ($insertId) {
+            return $this->show($insertId);
         }
 
         return $this->error('Failed to create assignment', 500);
@@ -186,15 +161,13 @@ class AssignmentController {
         $this->rbac->requirePermission('assignments.update');
         
         $stmt = $this->db->prepare("SELECT id FROM assignments WHERE id = ?");
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        if (!$stmt->get_result()->fetch_assoc()) {
+        $stmt->execute([$id]);
+        if (!$stmt->fetch()) {
             return $this->error('Assignment not found', 404);
         }
 
         $fields = [];
         $values = [];
-        $types = "";
 
         $allowedFields = ['title', 'description', 'due_date', 'due_time', 'total_marks', 'attachment', 'status'];
 
@@ -202,7 +175,6 @@ class AssignmentController {
             if (isset($data[$field])) {
                 $fields[] = "{$field} = ?";
                 $values[] = $data[$field];
-                $types .= $field === 'total_marks' ? "d" : "s";
             }
         }
 
@@ -211,13 +183,11 @@ class AssignmentController {
         }
 
         $values[] = $id;
-        $types .= "i";
 
         $sql = "UPDATE assignments SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ?";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$values);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute($values)) {
             return $this->show($id);
         }
 
@@ -228,9 +198,8 @@ class AssignmentController {
         $this->rbac->requirePermission('assignments.delete');
         
         $stmt = $this->db->prepare("DELETE FROM assignments WHERE id = ?");
-        $stmt->bind_param("i", $id);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute([$id])) {
             return $this->success(null, 'Assignment deleted successfully');
         }
 
@@ -246,9 +215,8 @@ class AssignmentController {
 
         // Check if assignment exists and is published
         $stmt = $this->db->prepare("SELECT * FROM assignments WHERE id = ? AND status = 'published'");
-        $stmt->bind_param("i", $assignmentId);
-        $stmt->execute();
-        $assignment = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$assignmentId]);
+        $assignment = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$assignment) {
             return $this->error('Assignment not found or not published', 404);
@@ -256,9 +224,8 @@ class AssignmentController {
 
         // Check if already submitted
         $stmt = $this->db->prepare("SELECT id FROM assignment_submissions WHERE assignment_id = ? AND student_id = ?");
-        $stmt->bind_param("ii", $assignmentId, $data['student_id']);
-        $stmt->execute();
-        if ($stmt->get_result()->fetch_assoc()) {
+        $stmt->execute([$assignmentId, $data['student_id']]);
+        if ($stmt->fetch()) {
             return $this->error('Already submitted', 400);
         }
 
@@ -270,15 +237,14 @@ class AssignmentController {
         
         $status = $isLate ? 'late' : 'submitted';
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("iisss",
+
+        if ($stmt->execute([
             $assignmentId,
             $data['student_id'],
             $data['submission_text'] ?? null,
             $data['attachment'] ?? null,
             $status
-        );
-
-        if ($stmt->execute()) {
+        ])) {
             return $this->success(null, 'Assignment submitted successfully');
         }
 
@@ -299,14 +265,13 @@ class AssignmentController {
                 WHERE id = ?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("dsii",
+
+        if ($stmt->execute([
             $data['marks_obtained'],
             $data['feedback'] ?? null,
             $user['user_id'],
             $submissionId
-        );
-
-        if ($stmt->execute()) {
+        ])) {
             return $this->success(null, 'Submission graded successfully');
         }
 

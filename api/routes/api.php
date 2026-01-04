@@ -189,10 +189,12 @@ function handleRoute($method, $uri, $params) {
         'GET:export/library/csv' => fn($p) => (new ExportController())->exportLibraryCsv($p),
         
         // ==================== TRANSPORT ====================
+        'GET:transport/routes' => fn($p) => (new TransportController())->getRoutes($p['school_id'] ?? null),
         'GET:transport/routes/{id}' => fn($p, $id) => (new TransportController())->getRoutes($id),
         'POST:transport/routes' => fn($p) => (new TransportController())->createRoute($p),
         'PUT:transport/routes/{id}' => fn($p, $id) => (new TransportController())->updateRoute($id, $p),
         'DELETE:transport/routes/{id}' => fn($p, $id) => (new TransportController())->deleteRoute($id),
+        'GET:transport/vehicles' => fn($p) => (new TransportController())->getVehicles($p['school_id'] ?? null),
         'GET:transport/vehicles/{id}' => fn($p, $id) => (new TransportController())->getVehicles($id),
         'POST:transport/vehicles' => fn($p) => (new TransportController())->createVehicle($p),
         'DELETE:transport/vehicles/{id}' => fn($p, $id) => (new TransportController())->deleteVehicle($id),
@@ -259,6 +261,7 @@ function handleRoute($method, $uri, $params) {
         'GET:logs/email' => fn($p) => (new CommunicationController())->getEmailLogs($p),
         
         // ==================== REPORTS & ANALYTICS ====================
+        'GET:reports' => fn($p) => (new ReportController())->index($p),
         'GET:dashboard/stats/{id}' => fn($p, $id) => (new ReportController())->getDashboardStats($id),
         'GET:reports/attendance' => fn($p) => (new ReportController())->getAttendanceReport($p),
         'GET:reports/financial' => fn($p) => (new ReportController())->getFinancialReport($p),

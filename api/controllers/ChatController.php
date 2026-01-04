@@ -1,6 +1,6 @@
 <?php
 /**
- * Chat Controller
+ * Chat Controller - PDO version
  */
 
 require_once __DIR__ . '/../config/db.php';
@@ -28,24 +28,14 @@ class ChatController {
                 ORDER BY last_message_at DESC";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $user['user_id']);
-        $stmt->execute();
-        $result = $stmt->get_result();
+        $stmt->execute([$user['user_id']]);
+        $threads = $stmt->fetchAll(PDO::FETCH_ASSOC);
         
-        $threads = [];
-        while ($row = $result->fetch_assoc()) {
-            // Get participants
+        // Get participants for each thread
+        foreach ($threads as &$thread) {
             $pStmt = $this->db->prepare("SELECT u.id, u.first_name, u.last_name, u.avatar FROM users u INNER JOIN chat_participants cp ON u.id = cp.user_id WHERE cp.thread_id = ?");
-            $pStmt->bind_param("i", $row['id']);
-            $pStmt->execute();
-            $pResult = $pStmt->get_result();
-            
-            $participants = [];
-            while ($p = $pResult->fetch_assoc()) {
-                $participants[] = $p;
-            }
-            $row['participants'] = $participants;
-            $threads[] = $row;
+            $pStmt->execute([$thread['id']]);
+            $thread['participants'] = $pStmt->fetchAll(PDO::FETCH_ASSOC);
         }
 
         return $this->success($threads);
@@ -56,9 +46,8 @@ class ChatController {
         
         // Verify user is participant
         $stmt = $this->db->prepare("SELECT id FROM chat_participants WHERE thread_id = ? AND user_id = ?");
-        $stmt->bind_param("ii", $threadId, $user['user_id']);
-        $stmt->execute();
-        if (!$stmt->get_result()->fetch_assoc()) {
+        $stmt->execute([$threadId, $user['user_id']]);
+        if (!$stmt->fetch()) {
             return $this->error('Access denied', 403);
         }
 
@@ -67,12 +56,10 @@ class ChatController {
 
         $where = "WHERE thread_id = ? AND is_deleted = FALSE";
         $bindParams = [$threadId];
-        $types = "i";
 
         if ($before) {
             $where .= " AND id < ?";
             $bindParams[] = $before;
-            $types .= "i";
         }
 
         $sql = "SELECT cm.*, u.first_name, u.last_name, u.avatar
@@ -80,25 +67,15 @@ class ChatController {
                 LEFT JOIN users u ON cm.sender_id = u.id
                 {$where}
                 ORDER BY cm.created_at DESC
-                LIMIT ?";
+                LIMIT {$limit}";
         
-        $bindParams[] = $limit;
-        $types .= "i";
-
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$bindParams);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $messages = [];
-        while ($row = $result->fetch_assoc()) {
-            $messages[] = $row;
-        }
+        $stmt->execute($bindParams);
+        $messages = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         // Mark as read
         $stmt = $this->db->prepare("UPDATE chat_participants SET last_read_at = NOW() WHERE thread_id = ? AND user_id = ?");
-        $stmt->bind_param("ii", $threadId, $user['user_id']);
-        $stmt->execute();
+        $stmt->execute([$threadId, $user['user_id']]);
 
         return $this->success(array_reverse($messages));
     }
@@ -108,9 +85,8 @@ class ChatController {
         
         // Verify user is participant
         $stmt = $this->db->prepare("SELECT id FROM chat_participants WHERE thread_id = ? AND user_id = ?");
-        $stmt->bind_param("ii", $threadId, $user['user_id']);
-        $stmt->execute();
-        if (!$stmt->get_result()->fetch_assoc()) {
+        $stmt->execute([$threadId, $user['user_id']]);
+        if (!$stmt->fetch()) {
             return $this->error('Access denied', 403);
         }
 
@@ -122,28 +98,25 @@ class ChatController {
                 VALUES (?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("iisssi",
+        $stmt->execute([
             $threadId,
             $user['user_id'],
             $data['message'] ?? null,
             $data['attachment'] ?? null,
             $data['attachment_type'] ?? null,
             $data['reply_to_id'] ?? null
-        );
+        ]);
 
-        if ($stmt->execute()) {
-            $messageId = $this->db->insert_id;
-            
+        $messageId = $this->db->lastInsertId();
+        if ($messageId) {
             // Update thread
             $stmt = $this->db->prepare("UPDATE chat_threads SET updated_at = NOW() WHERE id = ?");
-            $stmt->bind_param("i", $threadId);
-            $stmt->execute();
+            $stmt->execute([$threadId]);
 
             // Get the message
             $stmt = $this->db->prepare("SELECT cm.*, u.first_name, u.last_name, u.avatar FROM chat_messages cm LEFT JOIN users u ON cm.sender_id = u.id WHERE cm.id = ?");
-            $stmt->bind_param("i", $messageId);
-            $stmt->execute();
-            $message = $stmt->get_result()->fetch_assoc();
+            $stmt->execute([$messageId]);
+            $message = $stmt->fetch(PDO::FETCH_ASSOC);
 
             return $this->success($message, 'Message sent');
         }
@@ -158,33 +131,30 @@ class ChatController {
             return $this->error('participant_ids required', 400);
         }
 
-        $this->db->begin_transaction();
+        $this->db->beginTransaction();
 
         try {
             $type = count($data['participant_ids']) > 1 ? 'group' : 'direct';
             
             $sql = "INSERT INTO chat_threads (school_id, type, name, created_by) VALUES (?, ?, ?, ?)";
             $stmt = $this->db->prepare($sql);
-            $stmt->bind_param("issi",
+            $stmt->execute([
                 $data['school_id'],
                 $type,
                 $data['name'] ?? null,
                 $user['user_id']
-            );
-            $stmt->execute();
-            $threadId = $this->db->insert_id;
+            ]);
+            $threadId = $this->db->lastInsertId();
 
             // Add creator as participant
             $stmt = $this->db->prepare("INSERT INTO chat_participants (thread_id, user_id, role) VALUES (?, ?, 'admin')");
-            $stmt->bind_param("ii", $threadId, $user['user_id']);
-            $stmt->execute();
+            $stmt->execute([$threadId, $user['user_id']]);
 
             // Add other participants
             foreach ($data['participant_ids'] as $participantId) {
                 if ($participantId != $user['user_id']) {
                     $stmt = $this->db->prepare("INSERT INTO chat_participants (thread_id, user_id) VALUES (?, ?)");
-                    $stmt->bind_param("ii", $threadId, $participantId);
-                    $stmt->execute();
+                    $stmt->execute([$threadId, $participantId]);
                 }
             }
 
@@ -192,7 +162,7 @@ class ChatController {
             return $this->success(['thread_id' => $threadId], 'Thread created');
 
         } catch (Exception $e) {
-            $this->db->rollback();
+            $this->db->rollBack();
             return $this->error($e->getMessage(), 500);
         }
     }
@@ -201,9 +171,9 @@ class ChatController {
         $user = $this->auth->authenticate();
         
         $stmt = $this->db->prepare("UPDATE chat_messages SET is_deleted = TRUE WHERE id = ? AND sender_id = ?");
-        $stmt->bind_param("ii", $messageId, $user['user_id']);
+        $stmt->execute([$messageId, $user['user_id']]);
 
-        if ($stmt->execute() && $stmt->affected_rows > 0) {
+        if ($stmt->rowCount() > 0) {
             return $this->success(null, 'Message deleted');
         }
 

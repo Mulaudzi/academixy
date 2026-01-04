@@ -1,6 +1,6 @@
 <?php
 /**
- * Grade Controller
+ * Grade Controller - PDO version
  * Handles student grades and academic results
  */
 
@@ -31,42 +31,35 @@ class GradeController {
 
         $where = "WHERE 1=1";
         $bindParams = [];
-        $types = "";
 
         if ($schoolId) {
             $where .= " AND g.school_id = ?";
             $bindParams[] = $schoolId;
-            $types .= "i";
         }
 
         if ($studentId) {
             $where .= " AND g.student_id = ?";
             $bindParams[] = $studentId;
-            $types .= "i";
         }
 
         if ($classId) {
             $where .= " AND g.class_id = ?";
             $bindParams[] = $classId;
-            $types .= "i";
         }
 
         if ($subjectId) {
             $where .= " AND g.subject_id = ?";
             $bindParams[] = $subjectId;
-            $types .= "i";
         }
 
         if ($term) {
             $where .= " AND g.term = ?";
             $bindParams[] = $term;
-            $types .= "i";
         }
 
         if ($year) {
             $where .= " AND g.academic_year = ?";
             $bindParams[] = $year;
-            $types .= "i";
         }
 
         $sql = "SELECT g.*, 
@@ -84,16 +77,8 @@ class GradeController {
                 ORDER BY st.last_name, st.first_name, s.name";
 
         $stmt = $this->db->prepare($sql);
-        if (!empty($bindParams)) {
-            $stmt->bind_param($types, ...$bindParams);
-        }
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $grades = [];
-        while ($row = $result->fetch_assoc()) {
-            $grades[] = $row;
-        }
+        $stmt->execute($bindParams);
+        $grades = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return $this->success($grades, 'Grades retrieved successfully');
     }
@@ -113,9 +98,8 @@ class GradeController {
                 WHERE g.id = ?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        $grade = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$id]);
+        $grade = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$grade) {
             return $this->error('Grade not found', 404);
@@ -145,7 +129,7 @@ class GradeController {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("iiiiidsdsiiii",
+        $stmt->execute([
             $data['school_id'],
             $data['student_id'],
             $data['exam_id'] ?? null,
@@ -158,10 +142,11 @@ class GradeController {
             $data['term'] ?? 1,
             $data['academic_year'] ?? date('Y'),
             $user['user_id']
-        );
+        ]);
 
-        if ($stmt->execute()) {
-            return $this->show($this->db->insert_id);
+        $insertId = $this->db->lastInsertId();
+        if ($insertId) {
+            return $this->show($insertId);
         }
 
         return $this->error('Failed to create grade', 500);
@@ -171,9 +156,8 @@ class GradeController {
         $this->rbac->requirePermission('grades.update');
         
         $stmt = $this->db->prepare("SELECT id FROM grades WHERE id = ?");
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        if (!$stmt->get_result()->fetch_assoc()) {
+        $stmt->execute([$id]);
+        if (!$stmt->fetch()) {
             return $this->error('Grade not found', 404);
         }
 
@@ -181,7 +165,6 @@ class GradeController {
 
         $fields = ['graded_by = ?'];
         $values = [$user['user_id']];
-        $types = "i";
 
         $allowedFields = ['marks_obtained', 'grade_letter', 'percentage', 'remarks'];
 
@@ -189,18 +172,15 @@ class GradeController {
             if (isset($data[$field])) {
                 $fields[] = "{$field} = ?";
                 $values[] = $data[$field];
-                $types .= in_array($field, ['marks_obtained', 'percentage']) ? "d" : "s";
             }
         }
 
         $values[] = $id;
-        $types .= "i";
 
         $sql = "UPDATE grades SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ?";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$values);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute($values)) {
             return $this->show($id);
         }
 
@@ -211,9 +191,8 @@ class GradeController {
         $this->rbac->requirePermission('grades.delete');
         
         $stmt = $this->db->prepare("DELETE FROM grades WHERE id = ?");
-        $stmt->bind_param("i", $id);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute([$id])) {
             return $this->success(null, 'Grade deleted successfully');
         }
 
@@ -228,19 +207,16 @@ class GradeController {
 
         $where = "WHERE g.student_id = ? AND g.academic_year = ?";
         $bindParams = [$studentId, $year];
-        $types = "ii";
 
         if ($term) {
             $where .= " AND g.term = ?";
             $bindParams[] = $term;
-            $types .= "i";
         }
 
         // Get student info
         $stmt = $this->db->prepare("SELECT s.*, c.name as class_name FROM students s LEFT JOIN classes c ON s.class_id = c.id WHERE s.id = ?");
-        $stmt->bind_param("i", $studentId);
-        $stmt->execute();
-        $student = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$studentId]);
+        $student = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$student) {
             return $this->error('Student not found', 404);
@@ -255,16 +231,13 @@ class GradeController {
                 ORDER BY s.name, e.date";
 
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$bindParams);
-        $stmt->execute();
-        $result = $stmt->get_result();
+        $stmt->execute($bindParams);
+        $grades = $stmt->fetchAll(PDO::FETCH_ASSOC);
         
-        $grades = [];
         $totalPercentage = 0;
         $count = 0;
 
-        while ($row = $result->fetch_assoc()) {
-            $grades[] = $row;
+        foreach ($grades as $row) {
             $totalPercentage += $row['percentage'];
             $count++;
         }
@@ -291,18 +264,15 @@ class GradeController {
 
         $where = "WHERE g.class_id = ? AND g.academic_year = ?";
         $bindParams = [$classId, $year];
-        $types = "ii";
 
         if ($term) {
             $where .= " AND g.term = ?";
             $bindParams[] = $term;
-            $types .= "i";
         }
 
         if ($subjectId) {
             $where .= " AND g.subject_id = ?";
             $bindParams[] = $subjectId;
-            $types .= "i";
         }
 
         $sql = "SELECT 
@@ -319,13 +289,12 @@ class GradeController {
                 ORDER BY average_percentage DESC";
 
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$bindParams);
-        $stmt->execute();
-        $result = $stmt->get_result();
+        $stmt->execute($bindParams);
+        $results = $stmt->fetchAll(PDO::FETCH_ASSOC);
         
         $rankings = [];
         $rank = 0;
-        while ($row = $result->fetch_assoc()) {
+        foreach ($results as $row) {
             $rank++;
             $row['rank'] = $rank;
             $row['average_grade'] = $this->calculateGrade($row['average_percentage']);

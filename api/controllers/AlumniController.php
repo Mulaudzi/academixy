@@ -1,6 +1,6 @@
 <?php
 /**
- * Alumni Controller
+ * Alumni Controller - PDO version
  */
 
 require_once __DIR__ . '/../config/db.php';
@@ -24,43 +24,30 @@ class AlumniController {
 
         $where = "WHERE 1=1";
         $bindParams = [];
-        $types = "";
 
         if ($search) {
             $where .= " AND (first_name LIKE ? OR last_name LIKE ? OR email LIKE ? OR current_employer LIKE ?)";
             $searchTerm = "%{$search}%";
-            $bindParams = array_merge($bindParams, [$searchTerm, $searchTerm, $searchTerm, $searchTerm]);
-            $types .= "ssss";
+            $bindParams[] = $searchTerm;
+            $bindParams[] = $searchTerm;
+            $bindParams[] = $searchTerm;
+            $bindParams[] = $searchTerm;
         }
 
         if ($graduationYear) {
             $where .= " AND graduation_year = ?";
             $bindParams[] = $graduationYear;
-            $types .= "i";
         }
 
         $countSql = "SELECT COUNT(*) as total FROM alumni {$where}";
         $countStmt = $this->db->prepare($countSql);
-        if (!empty($bindParams)) {
-            $countStmt->bind_param($types, ...$bindParams);
-        }
-        $countStmt->execute();
-        $total = $countStmt->get_result()->fetch_assoc()['total'];
+        $countStmt->execute($bindParams);
+        $total = $countStmt->fetch(PDO::FETCH_ASSOC)['total'];
 
-        $sql = "SELECT * FROM alumni {$where} ORDER BY graduation_year DESC, last_name LIMIT ? OFFSET ?";
-        $bindParams[] = $limit;
-        $bindParams[] = $offset;
-        $types .= "ii";
-
+        $sql = "SELECT * FROM alumni {$where} ORDER BY graduation_year DESC, last_name LIMIT {$limit} OFFSET {$offset}";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$bindParams);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $alumni = [];
-        while ($row = $result->fetch_assoc()) {
-            $alumni[] = $row;
-        }
+        $stmt->execute($bindParams);
+        $alumni = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return $this->success([
             'alumni' => $alumni,
@@ -71,9 +58,8 @@ class AlumniController {
     public function show($id) {
         $sql = "SELECT * FROM alumni WHERE id = ?";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        $alumni = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$id]);
+        $alumni = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$alumni) {
             return $this->error('Alumni not found', 404);
@@ -89,7 +75,7 @@ class AlumniController {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("iissssississssss",
+        $stmt->execute([
             $data['school_id'],
             $data['student_id'] ?? null,
             $data['first_name'],
@@ -106,10 +92,11 @@ class AlumniController {
             $data['address'] ?? null,
             $data['city'] ?? null,
             $data['country'] ?? null
-        );
+        ]);
 
-        if ($stmt->execute()) {
-            return $this->show($this->db->insert_id);
+        $insertId = $this->db->lastInsertId();
+        if ($insertId) {
+            return $this->show($insertId);
         }
 
         return $this->error('Failed to create alumni record', 500);
@@ -120,7 +107,6 @@ class AlumniController {
         
         $fields = [];
         $values = [];
-        $types = "";
 
         $allowedFields = ['first_name', 'last_name', 'email', 'phone', 'current_occupation', 'current_employer', 'higher_education', 'achievements', 'linkedin_url', 'address', 'city', 'country', 'is_verified', 'newsletter_subscribed'];
 
@@ -128,7 +114,6 @@ class AlumniController {
             if (isset($data[$field])) {
                 $fields[] = "{$field} = ?";
                 $values[] = $data[$field];
-                $types .= in_array($field, ['is_verified', 'newsletter_subscribed']) ? "i" : "s";
             }
         }
 
@@ -137,17 +122,26 @@ class AlumniController {
         }
 
         $values[] = $id;
-        $types .= "i";
 
         $sql = "UPDATE alumni SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ?";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$values);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute($values)) {
             return $this->show($id);
         }
 
         return $this->error('Failed to update alumni record', 500);
+    }
+
+    public function destroy($id) {
+        $this->rbac->requirePermission('alumni.delete');
+        
+        $stmt = $this->db->prepare("DELETE FROM alumni WHERE id = ?");
+        if ($stmt->execute([$id])) {
+            return $this->success(null, 'Alumni record deleted successfully');
+        }
+
+        return $this->error('Failed to delete alumni record', 500);
     }
 
     public function getStats($schoolId) {
@@ -160,22 +154,14 @@ class AlumniController {
                 FROM alumni WHERE school_id = ?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $schoolId);
-        $stmt->execute();
-        $stats = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$schoolId]);
+        $stats = $stmt->fetch(PDO::FETCH_ASSOC);
 
         // Get by year
         $sql = "SELECT graduation_year, COUNT(*) as count FROM alumni WHERE school_id = ? GROUP BY graduation_year ORDER BY graduation_year DESC LIMIT 10";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $schoolId);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $byYear = [];
-        while ($row = $result->fetch_assoc()) {
-            $byYear[] = $row;
-        }
-        $stats['by_year'] = $byYear;
+        $stmt->execute([$schoolId]);
+        $stats['by_year'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return $this->success($stats);
     }

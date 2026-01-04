@@ -1,7 +1,7 @@
 <?php
 /**
  * Subject Controller
- * Handles academic subjects management
+ * Handles academic subjects management - PDO version
  */
 
 require_once __DIR__ . '/../config/db.php';
@@ -27,19 +27,17 @@ class SubjectController {
 
         $where = "WHERE 1=1";
         $bindParams = [];
-        $types = "";
 
         if ($schoolId) {
             $where .= " AND s.school_id = ?";
             $bindParams[] = $schoolId;
-            $types .= "i";
         }
 
         if ($search) {
             $where .= " AND (s.name LIKE ? OR s.code LIKE ?)";
             $searchTerm = "%{$search}%";
-            $bindParams = array_merge($bindParams, [$searchTerm, $searchTerm]);
-            $types .= "ss";
+            $bindParams[] = $searchTerm;
+            $bindParams[] = $searchTerm;
         }
 
         $sql = "SELECT s.*, 
@@ -50,16 +48,8 @@ class SubjectController {
                 ORDER BY s.name";
 
         $stmt = $this->db->prepare($sql);
-        if (!empty($bindParams)) {
-            $stmt->bind_param($types, ...$bindParams);
-        }
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $subjects = [];
-        while ($row = $result->fetch_assoc()) {
-            $subjects[] = $row;
-        }
+        $stmt->execute($bindParams);
+        $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return $this->success($subjects, 'Subjects retrieved successfully');
     }
@@ -73,9 +63,8 @@ class SubjectController {
                 WHERE s.id = ?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        $subject = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$id]);
+        $subject = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$subject) {
             return $this->error('Subject not found', 404);
@@ -87,15 +76,8 @@ class SubjectController {
                 INNER JOIN teacher_subjects ts ON t.id = ts.teacher_id
                 WHERE ts.subject_id = ?";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $teachers = [];
-        while ($row = $result->fetch_assoc()) {
-            $teachers[] = $row;
-        }
-        $subject['teachers'] = $teachers;
+        $stmt->execute([$id]);
+        $subject['teachers'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return $this->success($subject, 'Subject retrieved successfully');
     }
@@ -114,7 +96,7 @@ class SubjectController {
                 VALUES (?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("isssiis",
+        $stmt->execute([
             $data['school_id'],
             $data['name'],
             $data['code'] ?? null,
@@ -122,10 +104,11 @@ class SubjectController {
             $data['credits'] ?? 1,
             $data['is_elective'] ?? false,
             $data['status'] ?? 'active'
-        );
+        ]);
 
-        if ($stmt->execute()) {
-            return $this->show($this->db->insert_id);
+        $insertId = $this->db->lastInsertId();
+        if ($insertId) {
+            return $this->show($insertId);
         }
 
         return $this->error('Failed to create subject', 500);
@@ -135,15 +118,13 @@ class SubjectController {
         $this->rbac->requirePermission('subjects.update');
         
         $stmt = $this->db->prepare("SELECT id FROM subjects WHERE id = ?");
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        if (!$stmt->get_result()->fetch_assoc()) {
+        $stmt->execute([$id]);
+        if (!$stmt->fetch()) {
             return $this->error('Subject not found', 404);
         }
 
         $fields = [];
         $values = [];
-        $types = "";
 
         $allowedFields = ['name', 'code', 'description', 'credits', 'is_elective', 'status'];
 
@@ -151,7 +132,6 @@ class SubjectController {
             if (isset($data[$field])) {
                 $fields[] = "{$field} = ?";
                 $values[] = $data[$field];
-                $types .= in_array($field, ['credits', 'is_elective']) ? "i" : "s";
             }
         }
 
@@ -160,13 +140,11 @@ class SubjectController {
         }
 
         $values[] = $id;
-        $types .= "i";
 
         $sql = "UPDATE subjects SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ?";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$values);
-
-        if ($stmt->execute()) {
+        
+        if ($stmt->execute($values)) {
             return $this->show($id);
         }
 
@@ -177,9 +155,8 @@ class SubjectController {
         $this->rbac->requirePermission('subjects.delete');
         
         $stmt = $this->db->prepare("DELETE FROM subjects WHERE id = ?");
-        $stmt->bind_param("i", $id);
-
-        if ($stmt->execute()) {
+        
+        if ($stmt->execute([$id])) {
             return $this->success(null, 'Subject deleted successfully');
         }
 
@@ -191,9 +168,8 @@ class SubjectController {
         
         $sql = "INSERT IGNORE INTO teacher_subjects (teacher_id, subject_id) VALUES (?, ?)";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("ii", $teacherId, $subjectId);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute([$teacherId, $subjectId])) {
             return $this->success(null, 'Teacher assigned successfully');
         }
 
@@ -205,9 +181,8 @@ class SubjectController {
         
         $sql = "DELETE FROM teacher_subjects WHERE teacher_id = ? AND subject_id = ?";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("ii", $teacherId, $subjectId);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute([$teacherId, $subjectId])) {
             return $this->success(null, 'Teacher removed successfully');
         }
 

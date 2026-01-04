@@ -1,7 +1,7 @@
 <?php
 /**
  * Staff Controller
- * Handles all non-teaching staff operations
+ * Handles all non-teaching staff operations - PDO version
  */
 
 require_once __DIR__ . '/../config/db.php';
@@ -31,35 +31,31 @@ class StaffController {
 
         $where = "WHERE 1=1";
         $bindParams = [];
-        $types = "";
 
         if ($schoolId) {
             $where .= " AND st.school_id = ?";
             $bindParams[] = $schoolId;
-            $types .= "i";
         }
 
         if ($search) {
             $where .= " AND (st.first_name LIKE ? OR st.last_name LIKE ? OR st.email LIKE ? OR st.employee_id LIKE ?)";
             $searchTerm = "%{$search}%";
-            $bindParams = array_merge($bindParams, [$searchTerm, $searchTerm, $searchTerm, $searchTerm]);
-            $types .= "ssss";
+            $bindParams[] = $searchTerm;
+            $bindParams[] = $searchTerm;
+            $bindParams[] = $searchTerm;
+            $bindParams[] = $searchTerm;
         }
 
         if ($department) {
             $where .= " AND st.department = ?";
             $bindParams[] = $department;
-            $types .= "s";
         }
 
         // Count
         $countSql = "SELECT COUNT(*) as total FROM staff st {$where}";
         $countStmt = $this->db->prepare($countSql);
-        if (!empty($bindParams)) {
-            $countStmt->bind_param($types, ...$bindParams);
-        }
-        $countStmt->execute();
-        $total = $countStmt->get_result()->fetch_assoc()['total'];
+        $countStmt->execute($bindParams);
+        $total = $countStmt->fetch(PDO::FETCH_ASSOC)['total'];
 
         // Get staff
         $sql = "SELECT st.*, s.name as school_name
@@ -67,21 +63,11 @@ class StaffController {
                 LEFT JOIN schools s ON st.school_id = s.id
                 {$where}
                 ORDER BY st.last_name, st.first_name
-                LIMIT ? OFFSET ?";
-        
-        $bindParams[] = $limit;
-        $bindParams[] = $offset;
-        $types .= "ii";
+                LIMIT {$limit} OFFSET {$offset}";
 
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$bindParams);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        
-        $staff = [];
-        while ($row = $result->fetch_assoc()) {
-            $staff[] = $row;
-        }
+        $stmt->execute($bindParams);
+        $staff = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return $this->success([
             'staff' => $staff,
@@ -103,9 +89,8 @@ class StaffController {
                 WHERE st.id = ?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        $staff = $stmt->get_result()->fetch_assoc();
+        $stmt->execute([$id]);
+        $staff = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$staff) {
             return $this->error('Staff member not found', 404);
@@ -132,7 +117,7 @@ class StaffController {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("sisssssssssdsssssss",
+        $stmt->execute([
             $employeeId,
             $data['school_id'],
             $data['first_name'],
@@ -152,30 +137,28 @@ class StaffController {
             $data['tax_number'] ?? null,
             $data['address'] ?? null,
             $data['status'] ?? 'active'
-        );
+        ]);
 
-        if ($stmt->execute()) {
-            $id = $this->db->insert_id;
+        $id = $this->db->lastInsertId();
+        if ($id) {
             $this->logAudit('staff.created', 'staff', $id);
             return $this->show($id);
         }
 
-        return $this->error('Failed to create staff member: ' . $this->db->error, 500);
+        return $this->error('Failed to create staff member', 500);
     }
 
     public function update($id, $data) {
         $this->rbac->requirePermission('staff.update');
         
         $stmt = $this->db->prepare("SELECT id FROM staff WHERE id = ?");
-        $stmt->bind_param("i", $id);
-        $stmt->execute();
-        if (!$stmt->get_result()->fetch_assoc()) {
+        $stmt->execute([$id]);
+        if (!$stmt->fetch()) {
             return $this->error('Staff member not found', 404);
         }
 
         $fields = [];
         $values = [];
-        $types = "";
 
         $allowedFields = [
             'first_name', 'last_name', 'email', 'phone', 'id_number', 'date_of_birth',
@@ -187,7 +170,6 @@ class StaffController {
             if (isset($data[$field])) {
                 $fields[] = "{$field} = ?";
                 $values[] = $data[$field];
-                $types .= $field === 'salary' ? "d" : "s";
             }
         }
 
@@ -196,13 +178,11 @@ class StaffController {
         }
 
         $values[] = $id;
-        $types .= "i";
 
         $sql = "UPDATE staff SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ?";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param($types, ...$values);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute($values)) {
             $this->logAudit('staff.updated', 'staff', $id);
             return $this->show($id);
         }
@@ -214,9 +194,8 @@ class StaffController {
         $this->rbac->requirePermission('staff.delete');
         
         $stmt = $this->db->prepare("DELETE FROM staff WHERE id = ?");
-        $stmt->bind_param("i", $id);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute([$id])) {
             $this->logAudit('staff.deleted', 'staff', $id);
             return $this->success(null, 'Staff member deleted successfully');
         }
@@ -227,12 +206,10 @@ class StaffController {
     public function getDepartments($schoolId) {
         $sql = "SELECT DISTINCT department FROM staff WHERE school_id = ? AND department IS NOT NULL ORDER BY department";
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("i", $schoolId);
-        $stmt->execute();
-        $result = $stmt->get_result();
+        $stmt->execute([$schoolId]);
         
         $departments = [];
-        while ($row = $result->fetch_assoc()) {
+        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
             $departments[] = $row['department'];
         }
 
@@ -247,8 +224,7 @@ class StaffController {
             "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, ip_address) VALUES (?, ?, ?, ?, ?)"
         );
         $ip = $_SERVER['REMOTE_ADDR'] ?? null;
-        $stmt->bind_param("issis", $userId, $action, $entityType, $entityId, $ip);
-        $stmt->execute();
+        $stmt->execute([$userId, $action, $entityType, $entityId, $ip]);
     }
 
     private function success($data, $message = 'Success', $code = 200) {
