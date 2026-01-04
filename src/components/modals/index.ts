@@ -5,3 +5,6 @@ export { EditHealthRecordModal } from "./EditHealthRecordModal";
 export { EditDisciplineModal } from "./EditDisciplineModal";
 export { EditTimetableModal } from "./EditTimetableModal";
 export { DeleteConfirmationModal } from "./DeleteConfirmationModal";
+export { FeatureDialog } from "./FeatureDialog";
+export { ExportDialog } from "./ExportDialog";
+export { AnnouncementDialog } from "./AnnouncementDialog";

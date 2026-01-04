@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
+import { useDashboardDialogContext } from "@/contexts/DashboardDialogContext";
 
 interface Insight {
   id: string | number;
@@ -10,6 +11,7 @@ interface Insight {
   value?: string;
   type: "info" | "warning" | "action";
   actionLabel?: string;
+  onAction?: () => void;
 }
 
 interface ProfileInsightsProps {
@@ -25,6 +27,16 @@ export const ProfileInsights = ({
   insights,
   onViewProfile,
 }: ProfileInsightsProps) => {
+  const { openComingSoon } = useDashboardDialogContext();
+
+  const handleInsightAction = (insight: Insight) => {
+    if (insight.onAction) {
+      insight.onAction();
+    } else if (insight.actionLabel) {
+      openComingSoon(insight.actionLabel, `The "${insight.actionLabel}" feature for "${insight.label}" is being prepared.`);
+    }
+  };
+
   return (
     <Card className="border-border h-full">
       <CardHeader className="flex flex-row items-center justify-between pb-2">
@@ -74,7 +86,11 @@ export const ProfileInsights = ({
                   <p className="text-xs text-muted-foreground mt-1">{insight.value}</p>
                 )}
                 {insight.actionLabel && (
-                  <Badge variant="outline" className="mt-2 cursor-pointer hover:bg-background/50">
+                  <Badge 
+                    variant="outline" 
+                    className="mt-2 cursor-pointer hover:bg-background/50"
+                    onClick={() => handleInsightAction(insight)}
+                  >
                     {insight.actionLabel}
                   </Badge>
                 )}
