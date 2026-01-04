@@ -203,6 +203,74 @@ class StaffController {
         return $this->error('Failed to delete staff member', 500);
     }
 
+    public function getAssociations($id) {
+        $this->rbac->requirePermission('staff.view');
+        
+        $stmt = $this->db->prepare("SELECT * FROM staff WHERE id = ?");
+        $stmt->execute([$id]);
+        $staff = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$staff) {
+            return $this->error('Staff member not found', 404);
+        }
+
+        $associations = [];
+        $warnings = [];
+        $canDelete = true;
+
+        // Check transport assignments (if driver)
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM vehicles WHERE driver_id = ?");
+        $stmt->execute([$id]);
+        $vehicleCount = $stmt->fetch(PDO::FETCH_ASSOC)['count'];
+        if ($vehicleCount > 0) {
+            $associations[] = ['label' => 'Assigned Vehicles', 'count' => (int)$vehicleCount];
+            $warnings[] = "Staff is assigned as driver for {$vehicleCount} vehicle(s)";
+            $canDelete = false; // Cannot delete if assigned to vehicles
+        }
+
+        // Check library transactions (if librarian)
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM library_transactions WHERE issued_by = ?");
+        $stmt->execute([$staff['user_id'] ?? 0]);
+        $libraryCount = $stmt->fetch(PDO::FETCH_ASSOC)['count'];
+        if ($libraryCount > 0) {
+            $associations[] = ['label' => 'Library Transactions', 'count' => (int)$libraryCount];
+            $warnings[] = "Staff has processed {$libraryCount} library transaction(s)";
+        }
+
+        // Check inventory management
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM inventory_transactions WHERE processed_by = ?");
+        $stmt->execute([$staff['user_id'] ?? 0]);
+        $inventoryCount = $stmt->fetch(PDO::FETCH_ASSOC)['count'];
+        if ($inventoryCount > 0) {
+            $associations[] = ['label' => 'Inventory Transactions', 'count' => (int)$inventoryCount];
+            $warnings[] = "Staff has processed {$inventoryCount} inventory transaction(s)";
+        }
+
+        // Check maintenance requests handled
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM maintenance_requests WHERE assigned_to = ?");
+        $stmt->execute([$id]);
+        $maintenanceCount = $stmt->fetch(PDO::FETCH_ASSOC)['count'];
+        if ($maintenanceCount > 0) {
+            $associations[] = ['label' => 'Maintenance Requests', 'count' => (int)$maintenanceCount];
+            $warnings[] = "Staff is assigned to {$maintenanceCount} maintenance request(s)";
+        }
+
+        // Check audit logs
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM audit_logs WHERE user_id = ?");
+        $stmt->execute([$staff['user_id'] ?? 0]);
+        $auditCount = $stmt->fetch(PDO::FETCH_ASSOC)['count'];
+        if ($auditCount > 0) {
+            $associations[] = ['label' => 'Audit Log Entries', 'count' => (int)$auditCount];
+        }
+
+        return $this->success([
+            'associations' => $associations,
+            'warnings' => $warnings,
+            'canDelete' => $canDelete,
+            'totalAssociations' => array_sum(array_column($associations, 'count'))
+        ]);
+    }
+
     public function getDepartments($schoolId) {
         $sql = "SELECT DISTINCT department FROM staff WHERE school_id = ? AND department IS NOT NULL ORDER BY department";
         $stmt = $this->db->prepare($sql);

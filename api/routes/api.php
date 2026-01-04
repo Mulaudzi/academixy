@@ -68,6 +68,7 @@ function handleRoute($method, $uri, $params) {
         // ==================== STUDENTS ====================
         'GET:students' => fn($p) => (new StudentController())->index($p),
         'GET:students/{id}' => fn($p, $id) => (new StudentController())->show($id),
+        'GET:students/{id}/associations' => fn($p, $id) => (new StudentController())->getAssociations($id),
         'POST:students' => fn($p) => (new StudentController())->store($p),
         'PUT:students/{id}' => fn($p, $id) => (new StudentController())->update($id, $p),
         'DELETE:students/{id}' => fn($p, $id) => (new StudentController())->destroy($id),
@@ -77,6 +78,7 @@ function handleRoute($method, $uri, $params) {
         // ==================== PARENTS ====================
         'GET:parents' => fn($p) => (new ParentController())->index($p),
         'GET:parents/{id}' => fn($p, $id) => (new ParentController())->show($id),
+        'GET:parents/{id}/associations' => fn($p, $id) => (new ParentController())->getAssociations($id),
         'POST:parents' => fn($p) => (new ParentController())->store($p),
         'PUT:parents/{id}' => fn($p, $id) => (new ParentController())->update($id, $p),
         'DELETE:parents/{id}' => fn($p, $id) => (new ParentController())->destroy($id),
@@ -88,6 +90,7 @@ function handleRoute($method, $uri, $params) {
         // ==================== TEACHERS ====================
         'GET:teachers' => fn($p) => (new TeacherController())->index($p),
         'GET:teachers/{id}' => fn($p, $id) => (new TeacherController())->show($id),
+        'GET:teachers/{id}/associations' => fn($p, $id) => (new TeacherController())->getAssociations($id),
         'POST:teachers' => fn($p) => (new TeacherController())->store($p),
         'PUT:teachers/{id}' => fn($p, $id) => (new TeacherController())->update($id, $p),
         'DELETE:teachers/{id}' => fn($p, $id) => (new TeacherController())->destroy($id),
@@ -97,6 +100,7 @@ function handleRoute($method, $uri, $params) {
         // ==================== STAFF ====================
         'GET:staff' => fn($p) => (new StaffController())->index($p),
         'GET:staff/{id}' => fn($p, $id) => (new StaffController())->show($id),
+        'GET:staff/{id}/associations' => fn($p, $id) => (new StaffController())->getAssociations($id),
         'POST:staff' => fn($p) => (new StaffController())->store($p),
         'PUT:staff/{id}' => fn($p, $id) => (new StaffController())->update($id, $p),
         'DELETE:staff/{id}' => fn($p, $id) => (new StaffController())->destroy($id),

@@ -224,6 +224,85 @@ class ParentController {
     }
 
     /**
+     * Get associations for a parent (referential integrity check)
+     */
+    public function getAssociations($id) {
+        $payload = RBACMiddleware::requirePermission('parents.view');
+        
+        $stmt = $this->db->prepare("SELECT * FROM parents WHERE id = ? AND school_id = ?");
+        $stmt->execute([$id, $payload['school_id']]);
+        $parent = $stmt->fetch();
+
+        if (!$parent) {
+            return $this->error('Parent not found', 404);
+        }
+
+        $associations = [];
+        $warnings = [];
+        $canDelete = true;
+
+        // Check linked students
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM student_parents WHERE parent_id = ?");
+        $stmt->execute([$id]);
+        $studentCount = $stmt->fetch()['count'];
+        if ($studentCount > 0) {
+            $associations[] = ['label' => 'Linked Students', 'count' => (int)$studentCount];
+            $warnings[] = "Parent is linked to {$studentCount} student(s) - links will be removed";
+        }
+
+        // Check if primary contact for any student
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM student_parents WHERE parent_id = ? AND is_primary = 1");
+        $stmt->execute([$id]);
+        $primaryCount = $stmt->fetch()['count'];
+        if ($primaryCount > 0) {
+            $associations[] = ['label' => 'Primary Contact For', 'count' => (int)$primaryCount];
+            $warnings[] = "Parent is primary contact for {$primaryCount} student(s)";
+        }
+
+        // Check if emergency contact for any student
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM student_parents WHERE parent_id = ? AND is_emergency_contact = 1");
+        $stmt->execute([$id]);
+        $emergencyCount = $stmt->fetch()['count'];
+        if ($emergencyCount > 0) {
+            $associations[] = ['label' => 'Emergency Contact For', 'count' => (int)$emergencyCount];
+            $warnings[] = "Parent is emergency contact for {$emergencyCount} student(s)";
+        }
+
+        // Check if financially responsible for any student
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM student_parents WHERE parent_id = ? AND financial_responsible = 1");
+        $stmt->execute([$id]);
+        $financialCount = $stmt->fetch()['count'];
+        if ($financialCount > 0) {
+            $associations[] = ['label' => 'Financially Responsible For', 'count' => (int)$financialCount];
+            $warnings[] = "Parent is financially responsible for {$financialCount} student(s) - invoice assignments may be affected";
+        }
+
+        // Check payments made
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM payments WHERE paid_by = ?");
+        $stmt->execute([$parent['user_id'] ?? 0]);
+        $paymentsCount = $stmt->fetch()['count'];
+        if ($paymentsCount > 0) {
+            $associations[] = ['label' => 'Payments Made', 'count' => (int)$paymentsCount];
+            $warnings[] = "Parent has made {$paymentsCount} payment(s) in the system";
+        }
+
+        // Check chat messages
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM chat_messages WHERE sender_id = ?");
+        $stmt->execute([$parent['user_id'] ?? 0]);
+        $messagesCount = $stmt->fetch()['count'];
+        if ($messagesCount > 0) {
+            $associations[] = ['label' => 'Chat Messages', 'count' => (int)$messagesCount];
+        }
+
+        return $this->success([
+            'associations' => $associations,
+            'warnings' => $warnings,
+            'canDelete' => $canDelete,
+            'totalAssociations' => array_sum(array_column($associations, 'count'))
+        ]);
+    }
+
+    /**
      * Link parent to student
      */
     public function linkStudent($parentId, $data) {

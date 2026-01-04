@@ -336,6 +336,92 @@ class TeacherController {
         return $this->success(null, 'Teacher deleted successfully');
     }
 
+    public function getAssociations($id) {
+        $payload = RBACMiddleware::requirePermission('teachers.view');
+
+        $stmt = $this->db->prepare("SELECT * FROM teachers WHERE id = ? AND school_id = ?");
+        $stmt->execute([$id, $payload['school_id']]);
+        $teacher = $stmt->fetch();
+
+        if (!$teacher) {
+            return $this->error('Teacher not found', 404);
+        }
+
+        $associations = [];
+        $warnings = [];
+        $canDelete = true;
+
+        // Check timetable entries
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM timetable WHERE teacher_id = ?");
+        $stmt->execute([$id]);
+        $timetableCount = $stmt->fetch()['count'];
+        if ($timetableCount > 0) {
+            $associations[] = ['label' => 'Timetable Entries', 'count' => (int)$timetableCount];
+            $warnings[] = "Teacher has {$timetableCount} timetable entry(ies) that will be orphaned";
+        }
+
+        // Check class assignments
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM teacher_classes WHERE teacher_id = ?");
+        $stmt->execute([$id]);
+        $classCount = $stmt->fetch()['count'];
+        if ($classCount > 0) {
+            $associations[] = ['label' => 'Class Assignments', 'count' => (int)$classCount];
+            $warnings[] = "Teacher is assigned to {$classCount} class(es) that will be unassigned";
+        }
+
+        // Check subject assignments
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM teacher_subjects WHERE teacher_id = ?");
+        $stmt->execute([$id]);
+        $subjectCount = $stmt->fetch()['count'];
+        if ($subjectCount > 0) {
+            $associations[] = ['label' => 'Subject Assignments', 'count' => (int)$subjectCount];
+            $warnings[] = "Teacher is assigned to {$subjectCount} subject(s) that will be unassigned";
+        }
+
+        // Check grades entered
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM grades WHERE graded_by = ?");
+        $stmt->execute([$id]);
+        $gradesCount = $stmt->fetch()['count'];
+        if ($gradesCount > 0) {
+            $associations[] = ['label' => 'Grades Entered', 'count' => (int)$gradesCount];
+            $warnings[] = "Teacher has entered {$gradesCount} grade(s) in the system";
+        }
+
+        // Check assignments created
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM assignments WHERE teacher_id = ?");
+        $stmt->execute([$id]);
+        $assignmentsCount = $stmt->fetch()['count'];
+        if ($assignmentsCount > 0) {
+            $associations[] = ['label' => 'Assignments Created', 'count' => (int)$assignmentsCount];
+            $warnings[] = "Teacher has created {$assignmentsCount} assignment(s) that will be orphaned";
+        }
+
+        // Check exams
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM exams WHERE created_by = ?");
+        $stmt->execute([$teacher['user_id']]);
+        $examsCount = $stmt->fetch()['count'];
+        if ($examsCount > 0) {
+            $associations[] = ['label' => 'Exams Created', 'count' => (int)$examsCount];
+            $warnings[] = "Teacher has created {$examsCount} exam(s) in the system";
+        }
+
+        // Check attendance records taken
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM attendance WHERE recorded_by = ?");
+        $stmt->execute([$teacher['user_id']]);
+        $attendanceCount = $stmt->fetch()['count'];
+        if ($attendanceCount > 0) {
+            $associations[] = ['label' => 'Attendance Records', 'count' => (int)$attendanceCount];
+            $warnings[] = "Teacher has recorded {$attendanceCount} attendance record(s)";
+        }
+
+        return $this->success([
+            'associations' => $associations,
+            'warnings' => $warnings,
+            'canDelete' => $canDelete,
+            'totalAssociations' => array_sum(array_column($associations, 'count'))
+        ]);
+    }
+
     public function getSchedule($id) {
         $payload = RBACMiddleware::requirePermission('teachers.view');
 

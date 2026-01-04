@@ -334,6 +334,110 @@ class StudentController {
         return $this->success(null, 'Student deleted successfully');
     }
 
+    public function getAssociations($id) {
+        $payload = RBACMiddleware::requirePermission('students.view');
+
+        $stmt = $this->db->prepare("SELECT * FROM students WHERE id = ? AND school_id = ?");
+        $stmt->execute([$id, $payload['school_id']]);
+        $student = $stmt->fetch();
+
+        if (!$student) {
+            return $this->error('Student not found', 404);
+        }
+
+        $associations = [];
+        $warnings = [];
+        $canDelete = true;
+
+        // Check grades
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM grades WHERE student_id = ?");
+        $stmt->execute([$id]);
+        $gradesCount = $stmt->fetch()['count'];
+        if ($gradesCount > 0) {
+            $associations[] = ['label' => 'Grades', 'count' => (int)$gradesCount];
+            $warnings[] = "Student has {$gradesCount} grade record(s) that will be orphaned";
+        }
+
+        // Check attendance records
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM attendance WHERE student_id = ?");
+        $stmt->execute([$id]);
+        $attendanceCount = $stmt->fetch()['count'];
+        if ($attendanceCount > 0) {
+            $associations[] = ['label' => 'Attendance Records', 'count' => (int)$attendanceCount];
+            $warnings[] = "Student has {$attendanceCount} attendance record(s) that will be orphaned";
+        }
+
+        // Check invoices
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM invoices WHERE student_id = ?");
+        $stmt->execute([$id]);
+        $invoicesCount = $stmt->fetch()['count'];
+        if ($invoicesCount > 0) {
+            $associations[] = ['label' => 'Invoices', 'count' => (int)$invoicesCount];
+            $warnings[] = "Student has {$invoicesCount} invoice(s) that will be orphaned";
+        }
+
+        // Check payments
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM payments WHERE student_id = ?");
+        $stmt->execute([$id]);
+        $paymentsCount = $stmt->fetch()['count'];
+        if ($paymentsCount > 0) {
+            $associations[] = ['label' => 'Payments', 'count' => (int)$paymentsCount];
+            $warnings[] = "Student has {$paymentsCount} payment(s) that will be orphaned";
+        }
+
+        // Check discipline records
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM discipline_records WHERE student_id = ?");
+        $stmt->execute([$id]);
+        $disciplineCount = $stmt->fetch()['count'];
+        if ($disciplineCount > 0) {
+            $associations[] = ['label' => 'Discipline Records', 'count' => (int)$disciplineCount];
+            $warnings[] = "Student has {$disciplineCount} discipline record(s) that will be orphaned";
+        }
+
+        // Check health records
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM health_records WHERE student_id = ?");
+        $stmt->execute([$id]);
+        $healthCount = $stmt->fetch()['count'];
+        if ($healthCount > 0) {
+            $associations[] = ['label' => 'Health Records', 'count' => (int)$healthCount];
+            $warnings[] = "Student has {$healthCount} health record(s) that will be orphaned";
+        }
+
+        // Check library records
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM library_transactions WHERE student_id = ? AND status = 'borrowed'");
+        $stmt->execute([$id]);
+        $libraryCount = $stmt->fetch()['count'];
+        if ($libraryCount > 0) {
+            $associations[] = ['label' => 'Borrowed Books', 'count' => (int)$libraryCount];
+            $warnings[] = "Student has {$libraryCount} borrowed book(s) that need to be returned";
+            $canDelete = false; // Cannot delete if books are borrowed
+        }
+
+        // Check transport assignments
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM transport_assignments WHERE student_id = ?");
+        $stmt->execute([$id]);
+        $transportCount = $stmt->fetch()['count'];
+        if ($transportCount > 0) {
+            $associations[] = ['label' => 'Transport Assignments', 'count' => (int)$transportCount];
+            $warnings[] = "Student has {$transportCount} transport assignment(s) that will be removed";
+        }
+
+        // Check parent links
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM student_parents WHERE student_id = ?");
+        $stmt->execute([$id]);
+        $parentsCount = $stmt->fetch()['count'];
+        if ($parentsCount > 0) {
+            $associations[] = ['label' => 'Parent Links', 'count' => (int)$parentsCount];
+        }
+
+        return $this->success([
+            'associations' => $associations,
+            'warnings' => $warnings,
+            'canDelete' => $canDelete,
+            'totalAssociations' => array_sum(array_column($associations, 'count'))
+        ]);
+    }
+
     public function bulkImport($data) {
         $payload = RBACMiddleware::requirePermission('students.create');
 
