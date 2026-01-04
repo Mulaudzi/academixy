@@ -129,7 +129,7 @@ class ClassController {
         $stmt = $this->db->prepare("
             SELECT tt.*, s.name as subject_name,
                    CONCAT(t.first_name, ' ', t.last_name) as teacher_name
-            FROM timetable tt
+            FROM timetables tt
             JOIN subjects s ON tt.subject_id = s.id
             JOIN teachers t ON tt.teacher_id = t.id
             WHERE tt.class_id = ?
@@ -305,6 +305,93 @@ class ClassController {
             'Grade 10', 'Grade 11', 'Grade 12'
         ];
         return $this->success($grades);
+    }
+
+    public function getAssociations($id) {
+        $payload = RBACMiddleware::requirePermission('classes.view');
+
+        $stmt = $this->db->prepare("SELECT * FROM classes WHERE id = ? AND school_id = ?");
+        $stmt->execute([$id, $payload['school_id']]);
+        $class = $stmt->fetch();
+
+        if (!$class) {
+            return $this->error('Class not found', 404);
+        }
+
+        $associations = [];
+        $warnings = [];
+        $canDelete = true;
+
+        // Check students
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM students WHERE class_id = ? AND status = 'active'");
+        $stmt->execute([$id]);
+        $studentsCount = $stmt->fetch()['count'];
+        if ($studentsCount > 0) {
+            $associations[] = ['label' => 'Active Students', 'count' => (int)$studentsCount];
+            $warnings[] = "Class has {$studentsCount} active student(s) that will be unassigned";
+            $canDelete = false; // Cannot delete if active students
+        }
+
+        // Check teachers
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM teacher_classes WHERE class_id = ?");
+        $stmt->execute([$id]);
+        $teachersCount = $stmt->fetch()['count'];
+        if ($teachersCount > 0) {
+            $associations[] = ['label' => 'Assigned Teachers', 'count' => (int)$teachersCount];
+            $warnings[] = "Class has {$teachersCount} assigned teacher(s) that will be unassigned";
+        }
+
+        // Check timetable entries
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM timetables WHERE class_id = ?");
+        $stmt->execute([$id]);
+        $timetableCount = $stmt->fetch()['count'];
+        if ($timetableCount > 0) {
+            $associations[] = ['label' => 'Timetable Entries', 'count' => (int)$timetableCount];
+            $warnings[] = "Class has {$timetableCount} timetable entry(ies) that will be orphaned";
+        }
+
+        // Check attendance records
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM attendance WHERE class_id = ?");
+        $stmt->execute([$id]);
+        $attendanceCount = $stmt->fetch()['count'];
+        if ($attendanceCount > 0) {
+            $associations[] = ['label' => 'Attendance Records', 'count' => (int)$attendanceCount];
+            $warnings[] = "Class has {$attendanceCount} attendance record(s) that will be orphaned";
+        }
+
+        // Check grades
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM grades WHERE class_id = ?");
+        $stmt->execute([$id]);
+        $gradesCount = $stmt->fetch()['count'];
+        if ($gradesCount > 0) {
+            $associations[] = ['label' => 'Grade Records', 'count' => (int)$gradesCount];
+            $warnings[] = "Class has {$gradesCount} grade record(s) that will be orphaned";
+        }
+
+        // Check exams
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM exams WHERE class_id = ?");
+        $stmt->execute([$id]);
+        $examsCount = $stmt->fetch()['count'];
+        if ($examsCount > 0) {
+            $associations[] = ['label' => 'Exams', 'count' => (int)$examsCount];
+            $warnings[] = "Class has {$examsCount} exam(s) that will be orphaned";
+        }
+
+        // Check assignments
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM assignments WHERE class_id = ?");
+        $stmt->execute([$id]);
+        $assignmentsCount = $stmt->fetch()['count'];
+        if ($assignmentsCount > 0) {
+            $associations[] = ['label' => 'Assignments', 'count' => (int)$assignmentsCount];
+            $warnings[] = "Class has {$assignmentsCount} assignment(s) that will be orphaned";
+        }
+
+        return $this->success([
+            'associations' => $associations,
+            'warnings' => $warnings,
+            'canDelete' => $canDelete,
+            'totalAssociations' => array_sum(array_column($associations, 'count'))
+        ]);
     }
 
     private function logAudit($userId, $action, $details) {

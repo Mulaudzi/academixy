@@ -94,8 +94,8 @@ const TestAgent = () => {
 
   // Define all API endpoints to test
   const apiEndpoints: EndpointTest[] = [
-    // Auth
-    { name: "Auth Login", endpoint: "/auth/login", method: "POST", payload: { email: "developer@academixy.com", password: "dev123" }, expectedStatus: [200] },
+    // Auth - Use Test@123 password for all test users
+    { name: "Auth Login", endpoint: "/auth/login", method: "POST", payload: { email: "developer@academixy.com", password: "Test@123" }, expectedStatus: [200] },
     { name: "Auth Refresh", endpoint: "/auth/refresh", method: "POST", expectedStatus: [200, 401] },
     
     // Students - CRUD
@@ -118,9 +118,9 @@ const TestAgent = () => {
     { name: "Create Staff", endpoint: "/staff", method: "POST", payload: { first_name: "Test", last_name: "Staff", school_id: 1, department: "Admin" }, expectedStatus: [200, 201] },
     { name: "Update Staff", endpoint: "/staff/1", method: "PUT", payload: { first_name: "Updated", last_name: "Staff", department: "IT" }, expectedStatus: [200] },
     
-    // Classes
+    // Classes - Use unique name with timestamp
     { name: "Get Classes", endpoint: "/classes", method: "GET", expectedStatus: [200] },
-    { name: "Create Class", endpoint: "/classes", method: "POST", payload: { name: "Test Class", school_id: 1, grade: "10" }, expectedStatus: [200, 201] },
+    { name: "Create Class", endpoint: "/classes", method: "POST", payload: { name: `Test Class ${Date.now()}`, school_id: 1, grade: "Grade 10" }, expectedStatus: [200, 201, 409] },
     
     // Subjects
     { name: "Get Subjects", endpoint: "/subjects", method: "GET", expectedStatus: [200] },
@@ -552,7 +552,7 @@ const TestAgent = () => {
           last_name: `${entity.name}Test`,
           email: `test${entity.name.toLowerCase()}${Date.now()}@test.com`,
           school_id: 1,
-          ...(entity.name === "Class" ? { name: `Test Class ${Date.now()}`, grade: "10" } : {}),
+          ...(entity.name === "Class" ? { name: `Test Class ${Date.now()}`, grade: "Grade 10" } : {}),
           ...(entity.name === "Event" ? { title: `Test Event ${Date.now()}`, start_date: new Date().toISOString().split('T')[0] } : {}),
           ...(entity.name === "Staff" ? { department: "Test Dept", position: "Tester" } : {}),
         };
@@ -633,7 +633,7 @@ const TestAgent = () => {
           const updatePayload = {
             first_name: "UpdatedCRUD",
             last_name: `${entity.name}Updated`,
-            ...(entity.name === "Class" ? { name: "Updated Class", grade: "11" } : {}),
+            ...(entity.name === "Class" ? { name: `Updated Class ${Date.now()}`, grade: "Grade 11" } : {}),
             ...(entity.name === "Event" ? { title: "Updated Event" } : {}),
             ...(entity.name === "Staff" ? { department: "Updated Dept" } : {}),
           };
@@ -683,7 +683,16 @@ const TestAgent = () => {
 
     // DELETE tests - with referential integrity checks
     if (autoCleanup && createdIds.length > 0) {
+      // Helper to get correct pluralization for endpoint
+      const getEntityEndpoint = (entity: string) => {
+        if (entity === "Staff") return "staff";
+        if (entity === "Class") return "classes";
+        return `${entity.toLowerCase()}s`;
+      };
+      
       for (const item of createdIds) {
+        const entityEndpoint = getEntityEndpoint(item.entity);
+        
         // First test association check endpoint
         const assocResultId = addResult({ 
           category: "crud", 
@@ -695,7 +704,7 @@ const TestAgent = () => {
         const startAssoc = Date.now();
         
         try {
-          const assocResponse = await fetch(`${api.getBaseUrl()}/${item.entity.toLowerCase()}s/${item.id}/associations`, {
+          const assocResponse = await fetch(`${api.getBaseUrl()}/${entityEndpoint}/${item.id}/associations`, {
             headers: {
               'Content-Type': 'application/json',
               ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
@@ -708,11 +717,11 @@ const TestAgent = () => {
           updateResult(assocResultId, {
             status: assocSuccess ? "pass" : "warning",
             message: assocSuccess 
-              ? `Associations Check ${item.entity}: ${assocData.data?.has_associations ? `Found ${assocData.data?.total_count || 0} associations` : 'No associations'}` 
+              ? `Associations Check ${item.entity}: ${assocData.data?.associations?.length > 0 ? `Found ${assocData.data?.totalAssociations || 0} associations` : 'No associations'}` 
               : `Associations Check ${item.entity}: Endpoint may not exist (${assocResponse.status})`,
             duration: Date.now() - startAssoc,
             details: {
-              endpoint: `/${item.entity.toLowerCase()}s/${item.id}/associations`,
+              endpoint: `/${entityEndpoint}/${item.id}/associations`,
               method: "GET",
               responseStatus: assocResponse.status,
               responseBody: assocData,

@@ -126,7 +126,7 @@ class TeacherController {
         $stmt = $this->db->prepare("
             SELECT COUNT(*) as total_periods,
                    SUM(CASE WHEN day_of_week = DAYOFWEEK(CURDATE()) THEN 1 ELSE 0 END) as today_periods
-            FROM timetable
+            FROM timetables
             WHERE teacher_id = ?
         ");
         $stmt->execute([$id]);
@@ -138,18 +138,12 @@ class TeacherController {
     public function store($data) {
         $payload = RBACMiddleware::requirePermission('teachers.create');
 
-        $required = ['first_name', 'last_name', 'email'];
+        // Only first_name and last_name are required, email is optional
+        $required = ['first_name', 'last_name'];
         foreach ($required as $field) {
             if (empty($data[$field])) {
                 return $this->error("$field is required", 400);
             }
-        }
-
-        // Check email uniqueness
-        $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ?");
-        $stmt->execute([$data['email']]);
-        if ($stmt->fetch()) {
-            return $this->error('Email already exists', 409);
         }
 
         // Generate employee ID
@@ -162,28 +156,38 @@ class TeacherController {
         $count = $stmt->fetch()['count'] + 1;
         $employeeId = "TCH{$year}" . str_pad($count, 4, '0', STR_PAD_LEFT);
 
-        // Create user account
-        $stmt = $this->db->prepare("
-            INSERT INTO users (email, password, first_name, last_name, phone, school_id, status, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'active', NOW())
-        ");
-        $defaultPassword = password_hash('teacher123', PASSWORD_ARGON2ID);
-        $stmt->execute([
-            $data['email'],
-            $defaultPassword,
-            $data['first_name'],
-            $data['last_name'],
-            $data['phone'] ?? null,
-            $payload['school_id']
-        ]);
-        $userId = $this->db->lastInsertId();
+        // Create user account only if email provided
+        $userId = null;
+        if (!empty($data['email'])) {
+            // Check email uniqueness
+            $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ?");
+            $stmt->execute([$data['email']]);
+            if ($stmt->fetch()) {
+                return $this->error('Email already exists', 409);
+            }
 
-        // Assign teacher role
-        $stmt = $this->db->prepare("
-            INSERT INTO user_roles (user_id, role_id) 
-            SELECT ?, id FROM roles WHERE role_name = 'teacher'
-        ");
-        $stmt->execute([$userId]);
+            $stmt = $this->db->prepare("
+                INSERT INTO users (email, password, first_name, last_name, phone, school_id, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'active', NOW())
+            ");
+            $defaultPassword = password_hash('teacher123', PASSWORD_ARGON2ID);
+            $stmt->execute([
+                $data['email'],
+                $defaultPassword,
+                $data['first_name'],
+                $data['last_name'],
+                $data['phone'] ?? null,
+                $payload['school_id']
+            ]);
+            $userId = $this->db->lastInsertId();
+
+            // Assign teacher role
+            $stmt = $this->db->prepare("
+                INSERT INTO user_roles (user_id, role_id) 
+                SELECT ?, id FROM roles WHERE role_name = 'teacher'
+            ");
+            $stmt->execute([$userId]);
+        }
 
         // Create teacher record
         $stmt = $this->db->prepare("
@@ -352,7 +356,7 @@ class TeacherController {
         $canDelete = true;
 
         // Check timetable entries
-        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM timetable WHERE teacher_id = ?");
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM timetables WHERE teacher_id = ?");
         $stmt->execute([$id]);
         $timetableCount = $stmt->fetch()['count'];
         if ($timetableCount > 0) {
@@ -427,7 +431,7 @@ class TeacherController {
 
         $stmt = $this->db->prepare("
             SELECT tt.*, s.name as subject_name, c.name as class_name, r.name as room_name
-            FROM timetable tt
+            FROM timetables tt
             JOIN subjects s ON tt.subject_id = s.id
             JOIN classes c ON tt.class_id = c.id
             LEFT JOIN rooms r ON tt.room_id = r.id
