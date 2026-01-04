@@ -100,15 +100,15 @@ export function StatsShowcaseSection() {
 
   return (
     <section id="stats" ref={sectionRef} className="py-24 relative overflow-hidden">
-      {/* Background Image with Overlay */}
+      {/* Background Image with Soft Overlay */}
       <div className="absolute inset-0">
         <img 
           src={studentsSportsImage} 
           alt="Students playing sports" 
           className="w-full h-full object-cover"
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-background via-background/95 to-background/90" />
-        <div className="absolute inset-0 bg-primary/10" />
+        <div className="absolute inset-0 bg-gradient-to-r from-white/95 via-white/90 to-white/85" />
+        <div className="absolute inset-0 bg-primary/5" />
       </div>
 
       <div className="container mx-auto px-4 relative z-10">

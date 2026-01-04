@@ -2,14 +2,10 @@ import { motion } from "framer-motion";
 import { useState } from "react";
 import { 
   User, GraduationCap, Users, Briefcase, 
-  LayoutDashboard, BookOpen, CreditCard, Calendar,
-  MessageSquare, FileText, BarChart3, Shield,
-  CheckCircle2, Bell, Clock
+  Shield, CheckCircle2
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import teacherStudentImage from "@/assets/teacher-student.jpg";
 
 const roles = [
   {
@@ -91,16 +87,13 @@ export function RoleDemoSection() {
   const currentRole = roles.find(r => r.id === activeRole) || roles[0];
 
   return (
-    <section id="roles" className="py-24 bg-background relative overflow-hidden">
-      {/* Background image accent */}
-      <div className="absolute bottom-0 left-0 w-1/3 h-2/3 opacity-5">
-        <img src={teacherStudentImage} alt="" className="w-full h-full object-cover" />
-        <div className="absolute inset-0 bg-gradient-to-r from-transparent to-background" />
-      </div>
+    <section id="roles" className="py-24 bg-white relative overflow-hidden">
+      {/* Subtle green top border */}
+      <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-primary/20 to-transparent" />
       
-      {/* Subtle decorative elements */}
-      <div className="absolute top-20 right-20 w-72 h-72 bg-primary/5 rounded-full blur-3xl" />
-      <div className="absolute bottom-20 left-20 w-96 h-96 bg-accent/5 rounded-full blur-3xl" />
+      {/* Very subtle decorative elements */}
+      <div className="absolute top-20 right-20 w-72 h-72 bg-primary/3 rounded-full blur-3xl" />
+      <div className="absolute bottom-20 left-20 w-96 h-96 bg-primary/3 rounded-full blur-3xl" />
       
       <div className="container mx-auto px-4 relative z-10">
         {/* Section Header */}

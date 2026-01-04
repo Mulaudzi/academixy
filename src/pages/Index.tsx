@@ -17,7 +17,7 @@ const Index = () => {
   const [isDemoOpen, setIsDemoOpen] = useState(false);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-emerald-50/80 via-slate-50 to-emerald-50/50">
+    <div className="min-h-screen bg-gradient-to-b from-stone-50 via-white to-stone-50/80">
       <Navbar />
       <SectionIndicator />
       <LiveDemoModal isOpen={isDemoOpen} onClose={() => setIsDemoOpen(false)} />

@@ -1,6 +1,5 @@
 import { motion } from "framer-motion";
 import { Shield, Award, Globe, Users } from "lucide-react";
-import classroomImage from "@/assets/classroom-students.jpg";
 
 const values = [
   {
@@ -27,17 +26,13 @@ const values = [
 
 export function AboutSection() {
   return (
-    <section id="about" className="py-24 relative overflow-hidden">
-      {/* Background with image */}
-      <div className="absolute inset-0">
-        <div className="absolute inset-0 bg-gradient-to-br from-primary/10 via-background to-accent/10" />
-      </div>
+    <section id="about" className="py-24 relative overflow-hidden bg-white">
+      {/* Subtle green top border */}
+      <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-primary/20 to-transparent" />
       
-      {/* Decorative image */}
-      <div className="absolute top-0 left-0 w-1/2 h-full opacity-5">
-        <img src={classroomImage} alt="" className="w-full h-full object-cover" />
-        <div className="absolute inset-0 bg-gradient-to-r from-transparent to-background" />
-      </div>
+      {/* Very subtle decorative orbs */}
+      <div className="absolute top-1/4 right-0 w-72 h-72 bg-primary/3 rounded-full blur-3xl" />
+      <div className="absolute bottom-1/4 left-0 w-96 h-96 bg-primary/3 rounded-full blur-3xl" />
       
       <div className="container mx-auto px-4 relative z-10">
         <div className="grid lg:grid-cols-2 gap-16 items-center">

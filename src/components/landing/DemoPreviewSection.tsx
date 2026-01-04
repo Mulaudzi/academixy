@@ -2,13 +2,11 @@ import { motion, useScroll, useTransform } from "framer-motion";
 import { useRef } from "react";
 import { 
   Users, BookOpen, Calendar, CreditCard, TrendingUp, 
-  Bell, CheckCircle2, Clock, BarChart3, PieChart,
-  ArrowUpRight, ArrowDownRight, GraduationCap, Shield
+  Bell, CheckCircle2, Clock, BarChart3,
+  ArrowUpRight, GraduationCap, Shield
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
-import classroomImage from "@/assets/classroom-students.jpg";
 
 const attendanceData = [
   { day: "Mon", value: 96 },
@@ -51,18 +49,12 @@ export function DemoPreviewSection() {
   const opacity = useTransform(scrollYProgress, [0, 0.2, 0.8, 1], [0, 1, 1, 0]);
 
   return (
-    <section id="demo-preview" ref={sectionRef} className="py-24 relative overflow-hidden">
-      {/* Light gradient background */}
-      <div className="absolute inset-0 bg-gradient-to-b from-background via-primary/5 to-background" />
+    <section id="demo-preview" ref={sectionRef} className="py-24 relative overflow-hidden bg-gradient-to-b from-stone-50/50 via-white to-stone-50/50">
+      {/* Subtle grid pattern */}
+      <div className="absolute inset-0 bg-[linear-gradient(to_right,hsl(var(--border))_1px,transparent_1px),linear-gradient(to_bottom,hsl(var(--border))_1px,transparent_1px)] bg-[size:60px_60px] opacity-10" />
       
-      {/* Background Pattern */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,hsl(var(--border))_1px,transparent_1px),linear-gradient(to_bottom,hsl(var(--border))_1px,transparent_1px)] bg-[size:60px_60px] opacity-20" />
-      
-      {/* Decorative Image */}
-      <div className="absolute top-0 right-0 w-1/3 h-full opacity-10">
-        <img src={classroomImage} alt="" className="w-full h-full object-cover" />
-        <div className="absolute inset-0 bg-gradient-to-l from-transparent to-background" />
-      </div>
+      {/* Subtle green accent orb */}
+      <div className="absolute top-1/4 left-0 w-96 h-96 bg-primary/5 rounded-full blur-3xl" />
       
       <div className="container mx-auto px-4 relative z-10">
         {/* Section Header */}
