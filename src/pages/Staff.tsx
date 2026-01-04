@@ -53,7 +53,7 @@ import { useStaff } from "@/hooks/useApi";
 import { PageSkeleton } from "@/components/ui/loading-skeleton";
 import { ErrorDisplay } from "@/components/ui/error-boundary";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
-import { DeleteConfirmationModal } from "@/components/modals";
+import { DeleteConfirmationModal, EditStaffModal } from "@/components/modals";
 import api from "@/lib/api";
 
 interface Staff {
@@ -74,7 +74,7 @@ interface Staff {
 const departments = ["All", "Administration", "Front Office", "Technology", "Finance", "Security", "Maintenance"];
 
 const StaffPage = () => {
-  const { staff: apiStaff, loading, error, fetchStaff, createStaff } = useStaff();
+  const { staff: apiStaff, loading, error, fetchStaff, createStaff, updateStaff } = useStaff();
   const [searchTerm, setSearchTerm] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -82,6 +82,8 @@ const StaffPage = () => {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [staffToDelete, setStaffToDelete] = useState<Staff | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [staffToEdit, setStaffToEdit] = useState<Staff | null>(null);
 
   useEffect(() => {
     fetchStaff();
@@ -138,6 +140,30 @@ const StaffPage = () => {
   const handleDeleteClick = (member: Staff) => {
     setStaffToDelete(member);
     setDeleteModalOpen(true);
+  };
+
+  const handleEditClick = (member: Staff) => {
+    setStaffToEdit(member);
+    setEditModalOpen(true);
+  };
+
+  const handleEditSave = async (updatedStaff: Staff) => {
+    const result = await updateStaff(Number(updatedStaff.id), {
+      first_name: updatedStaff.first_name,
+      last_name: updatedStaff.last_name,
+      email: updatedStaff.email,
+      phone: updatedStaff.phone,
+      role: updatedStaff.role,
+      department: updatedStaff.department,
+      date_of_birth: updatedStaff.date_of_birth,
+      hire_date: updatedStaff.hire_date,
+      salary: updatedStaff.salary,
+      status: updatedStaff.status,
+      address: updatedStaff.address,
+    });
+    if (!result.success) {
+      throw new Error(result.error);
+    }
   };
 
   const handleDeleteConfirm = async () => {
@@ -383,7 +409,7 @@ const StaffPage = () => {
                               <Eye className="w-4 h-4 mr-2" /> View Profile
                             </Link>
                           </DropdownMenuItem>
-                          <DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleEditClick(member)}>
                             <Edit className="w-4 h-4 mr-2" /> Edit
                           </DropdownMenuItem>
                           <DropdownMenuItem className="text-destructive" onClick={() => handleDeleteClick(member)}>
@@ -406,6 +432,13 @@ const StaffPage = () => {
           description={`Are you sure you want to delete ${staffToDelete?.first_name} ${staffToDelete?.last_name}? This action cannot be undone.`}
           onConfirm={handleDeleteConfirm}
           isLoading={isDeleting}
+        />
+
+        <EditStaffModal
+          open={editModalOpen}
+          onOpenChange={setEditModalOpen}
+          staff={staffToEdit}
+          onSave={handleEditSave}
         />
       </div>
     </DashboardLayout>
