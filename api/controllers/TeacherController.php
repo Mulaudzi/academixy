@@ -239,6 +239,14 @@ class TeacherController {
     public function update($id, $data) {
         $payload = RBACMiddleware::requirePermission('teachers.update');
 
+        // Input validation
+        if (isset($data['first_name']) && strlen(trim($data['first_name'])) < 2) {
+            return $this->error('First name must be at least 2 characters', 400);
+        }
+        if (isset($data['last_name']) && strlen(trim($data['last_name'])) < 2) {
+            return $this->error('Last name must be at least 2 characters', 400);
+        }
+
         $stmt = $this->db->prepare("SELECT * FROM teachers WHERE id = ? AND school_id = ?");
         $stmt->execute([$id, $payload['school_id']]);
         $teacher = $stmt->fetch();

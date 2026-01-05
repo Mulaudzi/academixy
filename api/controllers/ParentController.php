@@ -122,6 +122,11 @@ class ParentController {
             return $this->error('Invalid email format', 400);
         }
 
+        // Validate phone if provided (basic check - digits, spaces, plus, hyphens)
+        if (!empty($data['phone']) && !preg_match('/^[\d\s\+\-\(\)]{7,20}$/', $data['phone'])) {
+            return $this->error('Invalid phone number format', 400);
+        }
+
         // Generate parent ID
         $parentId = 'PAR' . date('Y') . str_pad(rand(1, 99999), 5, '0', STR_PAD_LEFT);
 

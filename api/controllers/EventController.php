@@ -185,6 +185,42 @@ class EventController {
         return $this->success($events);
     }
 
+    public function getAssociations($id) {
+        $payload = RBACMiddleware::requirePermission('events.view');
+
+        $stmt = $this->db->prepare("SELECT * FROM events WHERE id = ? AND school_id = ?");
+        $stmt->execute([$id, $payload['school_id']]);
+        $event = $stmt->fetch();
+
+        if (!$event) {
+            return $this->error('Event not found', 404);
+        }
+
+        $associations = [];
+        $warnings = [];
+        $canDelete = true;
+
+        // Check event participants/attendees (if table exists)
+        try {
+            $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM event_participants WHERE event_id = ?");
+            $stmt->execute([$id]);
+            $participantsCount = $stmt->fetch()['count'];
+            if ($participantsCount > 0) {
+                $associations[] = ['label' => 'Participants', 'count' => (int)$participantsCount];
+                $warnings[] = "Event has {$participantsCount} registered participant(s)";
+            }
+        } catch (Exception $e) {
+            // Table may not exist, skip
+        }
+
+        return $this->success([
+            'associations' => $associations,
+            'warnings' => $warnings,
+            'canDelete' => $canDelete,
+            'totalAssociations' => array_sum(array_column($associations, 'count'))
+        ]);
+    }
+
     private function logAudit($userId, $action, $details) {
         $stmt = $this->db->prepare("
             INSERT INTO audit_logs (user_id, action, details, ip_address, created_at)

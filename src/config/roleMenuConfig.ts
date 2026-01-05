@@ -288,6 +288,26 @@ export const menuItems: MenuItem[] = [
     href: "/dashboard/tasks",
     roles: ["developer", "master", "admin"],
   },
+  // Staff-specific: Staff Management
+  {
+    icon: Users,
+    label: "Staff Management",
+    roles: ["staff"],
+    children: [
+      { label: "Users", href: "/dashboard/staff" },
+      { label: "Roles", href: "/dashboard/settings" },
+    ],
+  },
+  // Staff-specific: Campus
+  {
+    icon: Award,
+    label: "Campus",
+    roles: ["staff"],
+    children: [
+      { label: "Library", href: "/dashboard/library" },
+      { label: "Transport", href: "/dashboard/transport" },
+    ],
+  },
   // Staff-specific: My Work with Collaborate Hub
   {
     icon: Briefcase,
@@ -296,8 +316,6 @@ export const menuItems: MenuItem[] = [
     children: [
       { label: "My Tasks", href: "/dashboard/tasks" },
       { label: "Collaborate Hub", href: "/dashboard/tasks" },
-      { label: "Library", href: "/dashboard/library" },
-      { label: "Transport", href: "/dashboard/transport" },
       { label: "Resource Inventory", href: "/dashboard/library" },
       { label: "Health Records", href: "/dashboard/health" },
     ],

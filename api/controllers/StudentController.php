@@ -187,6 +187,13 @@ class StudentController {
         // Create user account if email provided
         $userId = null;
         if (!empty($data['email'])) {
+            // Check email uniqueness first
+            $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ?");
+            $stmt->execute([$data['email']]);
+            if ($stmt->fetch()) {
+                return $this->error('Email already exists', 409);
+            }
+
             $stmt = $this->db->prepare("
                 INSERT INTO users (email, password, first_name, last_name, phone, school_id, status, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, 'active', NOW())
@@ -251,6 +258,17 @@ class StudentController {
 
     public function update($id, $data) {
         $payload = RBACMiddleware::requirePermission('students.update');
+
+        // Input validation
+        if (isset($data['email']) && !empty($data['email']) && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
+            return $this->error('Invalid email format', 400);
+        }
+        if (isset($data['first_name']) && strlen(trim($data['first_name'])) < 2) {
+            return $this->error('First name must be at least 2 characters', 400);
+        }
+        if (isset($data['last_name']) && strlen(trim($data['last_name'])) < 2) {
+            return $this->error('Last name must be at least 2 characters', 400);
+        }
 
         // Check if student exists
         $stmt = $this->db->prepare("SELECT * FROM students WHERE id = ? AND school_id = ?");
@@ -320,8 +338,8 @@ class StudentController {
             return $this->error('Student not found', 404);
         }
 
-        // Soft delete - just change status
-        $stmt = $this->db->prepare("UPDATE students SET status = 'deleted', updated_at = NOW() WHERE id = ?");
+        // Soft delete - use 'inactive' status (valid enum value)
+        $stmt = $this->db->prepare("UPDATE students SET status = 'inactive', updated_at = NOW() WHERE id = ?");
         $stmt->execute([$id]);
 
         // Deactivate user account if exists
