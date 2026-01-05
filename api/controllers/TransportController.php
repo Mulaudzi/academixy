@@ -15,6 +15,36 @@ class TransportController {
         $this->rbac = new RBACMiddleware();
     }
 
+    // Index method for listing routes (works with or without school_id)
+    public function index($params = []) {
+        $schoolId = isset($params['school_id']) ? (int)$params['school_id'] : null;
+        
+        $where = "WHERE 1=1";
+        $bindParams = [];
+        
+        if ($schoolId) {
+            $where .= " AND r.school_id = ?";
+            $bindParams[] = $schoolId;
+        }
+        
+        $sql = "SELECT r.*, 
+                (SELECT COUNT(*) FROM transport_assignments ta WHERE ta.route_id = r.id AND ta.status = 'active') as student_count,
+                (SELECT COUNT(*) FROM transport_vehicles v WHERE v.route_id = r.id AND v.status = 'active') as vehicle_count
+                FROM transport_routes r {$where} ORDER BY r.route_name";
+        
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($bindParams);
+        $routes = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        
+        foreach ($routes as &$row) {
+            if (isset($row['pickup_points'])) {
+                $row['pickup_points'] = json_decode($row['pickup_points'], true);
+            }
+        }
+
+        return $this->success($routes);
+    }
+
     public function getRoutes($schoolId) {
         $sql = "SELECT r.*, 
                 (SELECT COUNT(*) FROM transport_assignments ta WHERE ta.route_id = r.id AND ta.status = 'active') as student_count,
@@ -26,7 +56,9 @@ class TransportController {
         $routes = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         
         foreach ($routes as &$row) {
-            $row['pickup_points'] = json_decode($row['pickup_points'], true);
+            if (isset($row['pickup_points'])) {
+                $row['pickup_points'] = json_decode($row['pickup_points'], true);
+            }
         }
 
         return $this->success($routes);

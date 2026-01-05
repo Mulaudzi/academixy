@@ -277,9 +277,9 @@ class ParentController {
             $warnings[] = "Parent is financially responsible for {$financialCount} student(s) - invoice assignments may be affected";
         }
 
-        // Check payments made
-        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM payments WHERE paid_by = ?");
-        $stmt->execute([$parent['user_id'] ?? 0]);
+        // Check payments made (via parent_id column)
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM payments WHERE parent_id = ?");
+        $stmt->execute([$id]);
         $paymentsCount = $stmt->fetch()['count'];
         if ($paymentsCount > 0) {
             $associations[] = ['label' => 'Payments Made', 'count' => (int)$paymentsCount];

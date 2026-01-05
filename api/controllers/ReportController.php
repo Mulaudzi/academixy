@@ -23,17 +23,23 @@ class ReportController {
         $payload = $this->auth->authenticate();
         $schoolId = $payload['school_id'] ?? 1;
         
-        // Get saved reports
-        $stmt = $this->db->prepare("
-            SELECT r.*, u.email as generated_by_email
-            FROM reports r
-            LEFT JOIN users u ON r.generated_by = u.id
-            WHERE r.school_id = ?
-            ORDER BY r.created_at DESC
-            LIMIT 50
-        ");
-        $stmt->execute([$schoolId]);
-        $reports = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        // Get saved reports - handle case where reports table may not exist or have limited columns
+        $reports = [];
+        try {
+            $stmt = $this->db->prepare("
+                SELECT r.*, u.email as generated_by_email
+                FROM reports r
+                LEFT JOIN users u ON r.generated_by = u.id
+                WHERE r.school_id = ?
+                ORDER BY r.id DESC
+                LIMIT 50
+            ");
+            $stmt->execute([$schoolId]);
+            $reports = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (Exception $e) {
+            // Table may not exist or have different structure, return empty array
+            $reports = [];
+        }
         
         // Return available report types and saved reports
         return $this->success([

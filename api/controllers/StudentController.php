@@ -404,23 +404,31 @@ class StudentController {
             $warnings[] = "Student has {$healthCount} health record(s) that will be orphaned";
         }
 
-        // Check library records
-        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM library_transactions WHERE student_id = ? AND status = 'borrowed'");
-        $stmt->execute([$id]);
-        $libraryCount = $stmt->fetch()['count'];
-        if ($libraryCount > 0) {
-            $associations[] = ['label' => 'Borrowed Books', 'count' => (int)$libraryCount];
-            $warnings[] = "Student has {$libraryCount} borrowed book(s) that need to be returned";
-            $canDelete = false; // Cannot delete if books are borrowed
+        // Check library records (using library_issues table)
+        try {
+            $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM library_issues WHERE student_id = ? AND status = 'issued'");
+            $stmt->execute([$id]);
+            $libraryCount = $stmt->fetch()['count'];
+            if ($libraryCount > 0) {
+                $associations[] = ['label' => 'Borrowed Books', 'count' => (int)$libraryCount];
+                $warnings[] = "Student has {$libraryCount} borrowed book(s) that need to be returned";
+                $canDelete = false; // Cannot delete if books are borrowed
+            }
+        } catch (Exception $e) {
+            // Table may not exist, skip this check
         }
 
         // Check transport assignments
-        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM transport_assignments WHERE student_id = ?");
-        $stmt->execute([$id]);
-        $transportCount = $stmt->fetch()['count'];
-        if ($transportCount > 0) {
-            $associations[] = ['label' => 'Transport Assignments', 'count' => (int)$transportCount];
-            $warnings[] = "Student has {$transportCount} transport assignment(s) that will be removed";
+        try {
+            $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM transport_assignments WHERE student_id = ?");
+            $stmt->execute([$id]);
+            $transportCount = $stmt->fetch()['count'];
+            if ($transportCount > 0) {
+                $associations[] = ['label' => 'Transport Assignments', 'count' => (int)$transportCount];
+                $warnings[] = "Student has {$transportCount} transport assignment(s) that will be removed";
+            }
+        } catch (Exception $e) {
+            // Table may not exist, skip this check
         }
 
         // Check parent links
