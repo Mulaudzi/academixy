@@ -56,7 +56,7 @@ class AttendanceController {
 
         // Parent can only see their children
         if ($payload['role'] === ROLE_PARENT) {
-            $where[] = "s.id IN (SELECT student_id FROM parent_students WHERE parent_id = ?)";
+            $where[] = "s.id IN (SELECT student_id FROM student_parents WHERE parent_id = ?)";
             $bindings[] = $payload['user_id'];
         }
 
@@ -431,11 +431,11 @@ class AttendanceController {
         $stmt = $this->db->prepare("
             SELECT u.email, u.phone, p.first_name as parent_name,
                    s.first_name as student_name, s.last_name as student_last
-            FROM parent_students ps
-            JOIN parents p ON ps.parent_id = p.id
+            FROM student_parents sp
+            JOIN parents p ON sp.parent_id = p.id
             JOIN users u ON p.user_id = u.id
-            JOIN students s ON ps.student_id = s.id
-            WHERE ps.student_id = ?
+            JOIN students s ON sp.student_id = s.id
+            WHERE sp.student_id = ?
         ");
         $stmt->execute([$studentId]);
         $parents = $stmt->fetchAll();

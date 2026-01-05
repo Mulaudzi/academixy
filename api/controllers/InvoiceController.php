@@ -45,7 +45,7 @@ class InvoiceController {
 
         // Parents can only see their children's invoices
         if ($payload['role'] === ROLE_PARENT) {
-            $where[] = "i.student_id IN (SELECT student_id FROM parent_students WHERE parent_id = ?)";
+            $where[] = "i.student_id IN (SELECT student_id FROM student_parents WHERE parent_id = ?)";
             $bindings[] = $payload['user_id'];
         }
 
@@ -376,8 +376,8 @@ class InvoiceController {
                    pu.email as parent_email, pu.phone as parent_phone
             FROM invoices i
             JOIN students s ON i.student_id = s.id
-            LEFT JOIN parent_students ps ON s.id = ps.student_id
-            LEFT JOIN parents p ON ps.parent_id = p.id
+            LEFT JOIN student_parents sp ON s.id = sp.student_id
+            LEFT JOIN parents p ON sp.parent_id = p.id
             LEFT JOIN users pu ON p.user_id = pu.id
             WHERE i.id = ? AND i.school_id = ?
         ");

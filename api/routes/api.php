@@ -194,7 +194,7 @@ function handleRoute($method, $uri, $params) {
         'GET:export/library/csv' => fn($p) => (new ExportController())->exportLibraryCsv($p),
         
         // ==================== TRANSPORT ====================
-        'GET:transport/routes' => fn($p) => (new TransportController())->getRoutes($p['school_id'] ?? null),
+        'GET:transport/routes' => fn($p) => (new TransportController())->index($p),
         'GET:transport/routes/{id}' => fn($p, $id) => (new TransportController())->getRoutes($id),
         'POST:transport/routes' => fn($p) => (new TransportController())->createRoute($p),
         'PUT:transport/routes/{id}' => fn($p, $id) => (new TransportController())->updateRoute($id, $p),

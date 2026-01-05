@@ -139,7 +139,7 @@ class ExportController {
     private function getParentsData($payload, $params) {
         $stmt = $this->db->prepare("
             SELECT p.*, u.email, u.phone,
-                   (SELECT COUNT(*) FROM parent_students ps WHERE ps.parent_id = p.id) as children_count
+                   (SELECT COUNT(*) FROM student_parents sp WHERE sp.parent_id = p.id) as children_count
             FROM parents p
             LEFT JOIN users u ON p.user_id = u.id
             WHERE p.school_id = ?
