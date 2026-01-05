@@ -80,6 +80,7 @@ const TestAgent = () => {
   const [results, setResults] = useState<TestResult[]>([]);
   const [autoCleanup, setAutoCleanup] = useState(true);
   const [expandedResults, setExpandedResults] = useState<Set<string>>(new Set());
+  const [storedRefreshToken, setStoredRefreshToken] = useState<string | null>(null);
 
   const [categories, setCategories] = useState<TestCategory[]>([
     { id: "navigation", name: "Navigation & Role Visibility", icon: Shield, tests: ["sidebar_visibility", "route_access", "role_switching"], enabled: true },
@@ -96,7 +97,7 @@ const TestAgent = () => {
   const apiEndpoints: EndpointTest[] = [
     // Auth - Use Test@123 password for all test users
     { name: "Auth Login", endpoint: "/auth/login", method: "POST", payload: { email: "developer@academixy.com", password: "Test@123" }, expectedStatus: [200] },
-    { name: "Auth Refresh", endpoint: "/auth/refresh", method: "POST", expectedStatus: [200, 401] },
+    // Auth Refresh is handled specially to use stored refresh token from login
     
     // Students - CRUD
     { name: "Get Students", endpoint: "/students", method: "GET", expectedStatus: [200] },
@@ -477,8 +478,75 @@ const TestAgent = () => {
 
   // Test all API endpoints
   const testAllEndpoints = async () => {
+    let refreshToken: string | null = null;
+    
     for (const endpoint of apiEndpoints) {
       await testApiEndpoint(endpoint);
+      
+      // After login, capture refresh token for the refresh test
+      if (endpoint.name === "Auth Login") {
+        // Perform login to get refresh token
+        try {
+          const loginResponse = await fetch(`${api.getBaseUrl()}/auth/login`, {
+            method: "POST",
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: "developer@academixy.com", password: "Test@123" }),
+          });
+          const loginData = await loginResponse.json();
+          refreshToken = loginData.data?.refresh_token || loginData.refresh_token || null;
+          setStoredRefreshToken(refreshToken);
+          
+          // Now test Auth Refresh with the valid token
+          if (refreshToken) {
+            const refreshResultId = addResult({ 
+              category: "api", 
+              name: "Auth Refresh", 
+              status: "running", 
+              message: "Testing POST /auth/refresh..." 
+            });
+            
+            const startTime = Date.now();
+            const refreshResponse = await fetch(`${api.getBaseUrl()}/auth/refresh`, {
+              method: "POST",
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ refresh_token: refreshToken }),
+            });
+            
+            const refreshData = await refreshResponse.json().catch(() => ({}));
+            const isSuccess = refreshResponse.status === 200 || refreshResponse.status === 401;
+            
+            updateResult(refreshResultId, {
+              status: isSuccess ? "pass" : "fail",
+              message: isSuccess 
+                ? `POST /auth/refresh → ${refreshResponse.status} OK`
+                : `POST /auth/refresh → ${refreshResponse.status} FAILED`,
+              duration: Date.now() - startTime,
+              details: {
+                endpoint: "/auth/refresh",
+                method: "POST",
+                requestPayload: { refresh_token: "***" },
+                responseStatus: refreshResponse.status,
+                responseBody: refreshData,
+              }
+            });
+          } else {
+            addResult({ 
+              category: "api", 
+              name: "Auth Refresh", 
+              status: "warning", 
+              message: "No refresh token returned from login - cannot test refresh endpoint" 
+            });
+          }
+        } catch (error: any) {
+          addResult({ 
+            category: "api", 
+            name: "Auth Refresh", 
+            status: "warning", 
+            message: `Auth Refresh: Could not get refresh token - ${error.message}` 
+          });
+        }
+      }
+      
       await delay(100);
     }
   };
@@ -1003,7 +1071,7 @@ const TestAgent = () => {
         name: "valid_student_create", 
         endpoint: "/students", 
         method: "POST",
-        payload: { first_name: "Valid", last_name: "Student", email: "valid@example.com", school_id: 1 },
+        payload: { first_name: "Valid", last_name: "Student", email: `valid_student_${Date.now()}@example.com`, school_id: 1 },
         expectValidationError: false,
         description: "Student form - Valid data should succeed"
       },
@@ -1011,7 +1079,7 @@ const TestAgent = () => {
         name: "valid_teacher_create", 
         endpoint: "/teachers", 
         method: "POST",
-        payload: { first_name: "Valid", last_name: "Teacher", email: "teacher@example.com", school_id: 1 },
+        payload: { first_name: "Valid", last_name: "Teacher", email: `valid_teacher_${Date.now()}@example.com`, school_id: 1 },
         expectValidationError: false,
         description: "Teacher form - Valid data should succeed"
       },
