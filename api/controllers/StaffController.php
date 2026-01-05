@@ -109,6 +109,11 @@ class StaffController {
             }
         }
 
+        // Validate department if provided - must not be empty if set
+        if (isset($data['department']) && trim($data['department']) === '') {
+            return $this->error('Department cannot be empty', 400);
+        }
+
         $employeeId = 'STF' . date('Y') . str_pad(rand(1, 99999), 5, '0', STR_PAD_LEFT);
 
         $sql = "INSERT INTO staff (employee_id, school_id, first_name, last_name, email, phone, 

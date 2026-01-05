@@ -229,6 +229,7 @@ function handleRoute($method, $uri, $params) {
         // ==================== EVENTS ====================
         'GET:events' => fn($p) => (new EventController())->index($p),
         'GET:events/{id}' => fn($p, $id) => (new EventController())->show($id),
+        'GET:events/{id}/associations' => fn($p, $id) => (new EventController())->getAssociations($id),
         'POST:events' => fn($p) => (new EventController())->store($p),
         'PUT:events/{id}' => fn($p, $id) => (new EventController())->update($id, $p),
         'DELETE:events/{id}' => fn($p, $id) => (new EventController())->destroy($id),
