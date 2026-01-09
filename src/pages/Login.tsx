@@ -134,12 +134,12 @@ const Login = () => {
           <div className="mt-8 p-4 rounded-lg bg-muted/50 border border-border">
             <p className="text-xs text-muted-foreground font-body mb-2">Demo Credentials:</p>
             <div className="space-y-1 text-xs font-mono text-muted-foreground">
-              <p>Developer: developer@academixy.com / dev123</p>
-              <p>Admin: admin@academixy.com / admin123</p>
-              <p>Teacher: teacher@academixy.com / teacher123</p>
-              <p>Student: student@academixy.com / student123</p>
-              <p>Parent: parent@academixy.com / parent123</p>
-              <p>Staff: staff@academixy.com / staff123</p>
+              <p>Developer: developer@academixy.com / Test@123</p>
+              <p>Admin: admin@academixy.com / Test@123</p>
+              <p>Teacher: teacher@academixy.com / Test@123</p>
+              <p>Student: student@academixy.com / Test@123</p>
+              <p>Parent: parent@academixy.com / Test@123</p>
+              <p>Staff: staff@academixy.com / Test@123</p>
             </div>
           </div>
 

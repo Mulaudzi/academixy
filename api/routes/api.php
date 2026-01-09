@@ -31,6 +31,8 @@ require_once __DIR__ . '/../controllers/UploadController.php';
 require_once __DIR__ . '/../controllers/TestController.php';
 require_once __DIR__ . '/../controllers/DashboardController.php';
 require_once __DIR__ . '/../controllers/ExportController.php';
+require_once __DIR__ . '/../controllers/SetupController.php';
+require_once __DIR__ . '/../controllers/NotificationController.php';
 
 function handleRoute($method, $uri, $params) {
     $uri = trim($uri, '/');
@@ -296,6 +298,14 @@ function handleRoute($method, $uri, $params) {
         'GET:dashboard/{role}/metrics' => fn($p, $role) => (new DashboardController())->getMetrics($role),
         'GET:messages/unread' => fn($p) => (new DashboardController())->getUnreadMessages(),
         'GET:dashboard/activity' => fn($p) => (new DashboardController())->getRecentActivity(),
+        
+        // ==================== NOTIFICATIONS ====================
+        'GET:notifications' => fn($p) => (new NotificationController())->index($p),
+        'POST:notifications/{id}/read' => fn($p, $id) => (new NotificationController())->markRead($id),
+        'POST:notifications/read-all' => fn($p) => (new NotificationController())->markAllRead(),
+        
+        // ==================== SETUP/SEED ====================
+        'POST:setup/seed' => fn($p) => (new SetupController())->seed($p),
     ];
     
     $routeKey = "{$method}:{$uri}";

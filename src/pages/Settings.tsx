@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { useAuth, UserRole } from "@/contexts/AuthContext";
+import { AddUserModal } from "@/components/modals/AddUserModal";
 import api from "@/lib/api";
 
 // Define which tabs each role can access
@@ -100,6 +101,7 @@ const Settings = () => {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
+  const [addUserModalOpen, setAddUserModalOpen] = useState(false);
 
   const [schoolSettings, setSchoolSettings] = useState<SchoolSettings>({
     name: "",
@@ -455,7 +457,7 @@ const Settings = () => {
                     </CardTitle>
                     <CardDescription>Manage system users and their roles</CardDescription>
                   </div>
-                  <Button className="flex items-center gap-2" onClick={() => toast.success("Add user dialog would open")}>
+                  <Button className="flex items-center gap-2" onClick={() => setAddUserModalOpen(true)}>
                     <Plus className="h-4 w-4" />
                     Add User
                   </Button>
@@ -878,6 +880,26 @@ const Settings = () => {
           )}
         </Tabs>
       </div>
+      
+      <AddUserModal
+        isOpen={addUserModalOpen}
+        onClose={() => setAddUserModalOpen(false)}
+        onSuccess={() => {
+          // Refresh users list
+          api.getStaff().then(response => {
+            if (response.success && Array.isArray(response.data)) {
+              setUsers(response.data.map((u: any) => ({
+                id: u.id,
+                name: `${u.first_name} ${u.last_name}`,
+                email: u.email,
+                role: u.role || 'staff',
+                status: u.status || 'active',
+                last_login: u.last_login || 'Never'
+              })));
+            }
+          });
+        }}
+      />
     </DashboardLayout>
   );
 };
