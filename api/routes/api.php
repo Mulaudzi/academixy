@@ -33,11 +33,17 @@ require_once __DIR__ . '/../controllers/DashboardController.php';
 require_once __DIR__ . '/../controllers/ExportController.php';
 require_once __DIR__ . '/../controllers/SetupController.php';
 require_once __DIR__ . '/../controllers/NotificationController.php';
+require_once __DIR__ . '/../controllers/SystemHealthController.php';
 
 function handleRoute($method, $uri, $params) {
     $uri = trim($uri, '/');
     
     $routes = [
+        // ==================== HEALTH CHECK ENDPOINTS ====================
+        'GET:health' => fn($p) => (new SystemHealthController())->check(),
+        'GET:health/detailed' => fn($p) => (new SystemHealthController())->detailed(),
+        'GET:ping' => fn($p) => (new SystemHealthController())->ping(),
+        
         // ==================== TEST ENDPOINT ====================
         'GET:test' => fn($p) => ['success' => true, 'message' => 'API is working', 'timestamp' => date('Y-m-d H:i:s')],
         'POST:test' => fn($p) => ['success' => true, 'message' => 'POST is working', 'data' => $p],
