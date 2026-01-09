@@ -6,7 +6,6 @@ import {
   ChevronDown,
   Menu,
   X,
-  Bell,
   Search,
   User,
   LogOut,
@@ -18,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { RoleSwitcher, roleConfigs } from "./RoleSwitcher";
+import { NotificationDropdown } from "./NotificationDropdown";
 import { useAuth } from "@/contexts/AuthContext";
 import { getMenuItemsForRole } from "@/config/roleMenuConfig";
 import ChatPanelWithPolling from "@/components/chat/ChatPanelWithPolling";
@@ -393,10 +393,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
               </Button>
 
               {/* Notifications */}
-              <Button variant="ghost" size="icon" className="relative">
-                <Bell className="w-5 h-5" />
-                <span className="absolute top-2 right-2 w-2 h-2 bg-destructive rounded-full" />
-              </Button>
+              <NotificationDropdown />
 
               {/* User Menu */}
               <div className="flex items-center gap-3 pl-3 border-l border-border">

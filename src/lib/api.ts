@@ -110,7 +110,7 @@ class ApiService {
     return response;
   }
 
-  async register(data: { email: string; password: string; first_name: string; last_name: string }) {
+  async register(data: { email: string; password: string; first_name: string; last_name: string; role?: string }) {
     return this.request('/auth/register', { method: 'POST', body: data });
   }
 
@@ -693,6 +693,24 @@ class ApiService {
 
   async deleteEvent(id: number) {
     return this.request(`/events/${id}`, { method: 'DELETE' });
+  }
+
+  // Notifications
+  async getNotifications(params?: { limit?: number }) {
+    return this.request('/notifications', { params });
+  }
+
+  async markNotificationRead(id: number) {
+    return this.request(`/notifications/${id}/read`, { method: 'POST' });
+  }
+
+  async markAllNotificationsRead() {
+    return this.request('/notifications/read-all', { method: 'POST' });
+  }
+
+  // Setup/Seed
+  async seedDatabase() {
+    return this.request('/setup/seed', { method: 'POST' });
   }
 }
 
