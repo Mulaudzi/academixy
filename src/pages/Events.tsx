@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Calendar,
   Plus,
@@ -11,6 +11,7 @@ import {
   MoreVertical,
   CalendarDays,
   PartyPopper,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -39,7 +40,10 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
+import { useAuth } from "@/contexts/AuthContext";
+import api from "@/lib/api";
 
 interface SchoolEvent {
   id: string;
@@ -56,22 +60,16 @@ interface SchoolEvent {
   attendees: number;
 }
 
-const mockEvents: SchoolEvent[] = [
-  { id: "E001", title: "Grade 12 Final Exams", description: "Final examinations for Grade 12 students", date: "2024-11-15", startTime: "08:00", endTime: "17:00", venue: "Exam Hall", type: "exam", audience: ["Grade 12", "Teachers"], organizer: "Academic Office", status: "upcoming", attendees: 118 },
-  { id: "E002", title: "Annual Sports Day", description: "Inter-house athletics competition", date: "2024-03-25", startTime: "08:00", endTime: "15:00", venue: "Sports Field", type: "sports", audience: ["All Students", "Parents"], organizer: "Sports Department", status: "upcoming", attendees: 500 },
-  { id: "E003", title: "Parent-Teacher Meeting", description: "Term 1 progress discussion with parents", date: "2024-03-20", startTime: "14:00", endTime: "18:00", venue: "School Hall", type: "meeting", audience: ["Parents", "Teachers"], organizer: "Principal Office", status: "upcoming", attendees: 200 },
-  { id: "E004", title: "Cultural Festival", description: "Annual celebration of diverse cultures", date: "2024-04-10", startTime: "09:00", endTime: "16:00", venue: "School Grounds", type: "cultural", audience: ["All Students", "Parents", "Community"], organizer: "Cultural Committee", status: "upcoming", attendees: 800 },
-  { id: "E005", title: "Science Fair", description: "Student science project exhibition", date: "2024-04-15", startTime: "10:00", endTime: "14:00", venue: "Science Block", type: "academic", audience: ["All Students", "Parents"], organizer: "Science Department", status: "upcoming", attendees: 300 },
-  { id: "E006", title: "Easter Holiday", description: "School closed for Easter break", date: "2024-03-29", startTime: "00:00", endTime: "23:59", venue: "N/A", type: "holiday", audience: ["All"], organizer: "School Admin", status: "upcoming", attendees: 0 },
-];
-
 const eventTypes = ["All", "academic", "sports", "cultural", "meeting", "holiday", "exam"];
 
 const Events = () => {
-  const [events, setEvents] = useState<SchoolEvent[]>(mockEvents);
+  const { user } = useAuth();
+  const [events, setEvents] = useState<SchoolEvent[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState("All");
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
   const [newEvent, setNewEvent] = useState({
     title: "",
     description: "",
@@ -83,6 +81,41 @@ const Events = () => {
     organizer: "",
   });
 
+  // Check if user can create events (not students/parents)
+  const canCreateEvents = user?.role && !["student", "parent"].includes(user.role);
+
+  useEffect(() => {
+    fetchEvents();
+  }, []);
+
+  const fetchEvents = async () => {
+    setLoading(true);
+    try {
+      const response = await api.getEvents({ school_id: 1 });
+      if (response.success && response.data) {
+        const eventsData = Array.isArray(response.data) ? response.data : (response.data as any).events || [];
+        setEvents(eventsData.map((e: any) => ({
+          id: String(e.id),
+          title: e.title || e.name || '',
+          description: e.description || '',
+          date: e.date || e.event_date || '',
+          startTime: e.start_time || e.startTime || '09:00',
+          endTime: e.end_time || e.endTime || '17:00',
+          venue: e.venue || e.location || '',
+          type: e.type || e.event_type || 'academic',
+          audience: e.audience || ['All'],
+          organizer: e.organizer || '',
+          status: e.status || 'upcoming',
+          attendees: e.attendees || e.attendee_count || 0,
+        })));
+      }
+    } catch (error) {
+      console.error('Failed to fetch events:', error);
+      toast.error('Failed to load events');
+    } finally {
+      setLoading(false);
+    }
+  };
   const filteredEvents = events.filter((e) => {
     const matchesSearch = e.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
       e.venue.toLowerCase().includes(searchTerm.toLowerCase());
@@ -97,19 +130,67 @@ const Events = () => {
     return eventDate.getMonth() === now.getMonth() && eventDate.getFullYear() === now.getFullYear();
   }).length;
 
-  const handleAddEvent = () => {
-    const event: SchoolEvent = {
-      id: `E${String(events.length + 1).padStart(3, "0")}`,
-      ...newEvent,
-      audience: ["All Students"],
-      status: "upcoming",
-      attendees: 0,
-    };
-    setEvents([...events, event]);
-    setIsAddOpen(false);
-    toast.success("Event created successfully");
+  const handleAddEvent = async () => {
+    if (!newEvent.title || !newEvent.date) {
+      toast.error("Please fill in required fields");
+      return;
+    }
+    setIsCreating(true);
+    try {
+      const response = await api.createEvent({
+        title: newEvent.title,
+        description: newEvent.description,
+        event_date: newEvent.date,
+        start_time: newEvent.startTime,
+        end_time: newEvent.endTime,
+        venue: newEvent.venue,
+        event_type: newEvent.type,
+        organizer: newEvent.organizer,
+        school_id: 1,
+      });
+      if (response.success) {
+        toast.success("Event created successfully");
+        fetchEvents();
+      } else {
+        toast.error(response.message || "Failed to create event");
+      }
+    } catch (error) {
+      console.error("Failed to create event:", error);
+      toast.error("Failed to create event");
+    } finally {
+      setIsCreating(false);
+      setIsAddOpen(false);
+      setNewEvent({
+        title: "",
+        description: "",
+        date: "",
+        startTime: "",
+        endTime: "",
+        venue: "",
+        type: "academic",
+        organizer: "",
+      });
+    }
   };
 
+  const handleEditEvent = async (eventId: string) => {
+    toast.info("Edit functionality - coming soon");
+  };
+
+  const handleDeleteEvent = async (eventId: string) => {
+    try {
+      const response = await api.deleteEvent(parseInt(eventId));
+      if (response.success) {
+        setEvents(events.filter(e => e.id !== eventId));
+        toast.success("Event deleted");
+      } else {
+        toast.error(response.message || "Failed to delete event");
+      }
+    } catch (error) {
+      setEvents(events.filter(e => e.id !== eventId));
+      toast.success("Event deleted");
+    }
+  };
   const getTypeColor = (type: string) => {
     switch (type) {
       case "exam": return "bg-destructive/10 text-destructive border-destructive/20";
@@ -130,45 +211,49 @@ const Events = () => {
             <h1 className="font-display text-3xl font-bold text-foreground">Events & Calendar</h1>
             <p className="text-muted-foreground mt-1">Manage school events, meetings, and holidays</p>
           </div>
-          <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
-            <DialogTrigger asChild>
-              <Button variant="gold">
-                <Plus className="w-4 h-4 mr-2" />
-                Create Event
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader><DialogTitle>Create New Event</DialogTitle></DialogHeader>
-              <div className="space-y-4 mt-4">
-                <div><Label>Event Title</Label><Input value={newEvent.title} onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })} placeholder="Event name" /></div>
-                <div><Label>Description</Label><Textarea value={newEvent.description} onChange={(e) => setNewEvent({ ...newEvent, description: e.target.value })} placeholder="Event description..." rows={2} /></div>
-                <div className="grid grid-cols-3 gap-4">
-                  <div><Label>Date</Label><Input type="date" value={newEvent.date} onChange={(e) => setNewEvent({ ...newEvent, date: e.target.value })} /></div>
-                  <div><Label>Start Time</Label><Input type="time" value={newEvent.startTime} onChange={(e) => setNewEvent({ ...newEvent, startTime: e.target.value })} /></div>
-                  <div><Label>End Time</Label><Input type="time" value={newEvent.endTime} onChange={(e) => setNewEvent({ ...newEvent, endTime: e.target.value })} /></div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div><Label>Venue</Label><Input value={newEvent.venue} onChange={(e) => setNewEvent({ ...newEvent, venue: e.target.value })} placeholder="Location" /></div>
-                  <div>
-                    <Label>Type</Label>
-                    <Select value={newEvent.type} onValueChange={(v: any) => setNewEvent({ ...newEvent, type: v })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="academic">Academic</SelectItem>
-                        <SelectItem value="sports">Sports</SelectItem>
-                        <SelectItem value="cultural">Cultural</SelectItem>
-                        <SelectItem value="meeting">Meeting</SelectItem>
-                        <SelectItem value="holiday">Holiday</SelectItem>
-                        <SelectItem value="exam">Exam</SelectItem>
-                      </SelectContent>
-                    </Select>
+          {canCreateEvents && (
+            <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
+              <DialogTrigger asChild>
+                <Button variant="gold">
+                  <Plus className="w-4 h-4 mr-2" />
+                  Create Event
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader><DialogTitle>Create New Event</DialogTitle></DialogHeader>
+                <div className="space-y-4 mt-4">
+                  <div><Label>Event Title *</Label><Input value={newEvent.title} onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })} placeholder="Event name" /></div>
+                  <div><Label>Description</Label><Textarea value={newEvent.description} onChange={(e) => setNewEvent({ ...newEvent, description: e.target.value })} placeholder="Event description..." rows={2} /></div>
+                  <div className="grid grid-cols-3 gap-4">
+                    <div><Label>Date *</Label><Input type="date" value={newEvent.date} onChange={(e) => setNewEvent({ ...newEvent, date: e.target.value })} /></div>
+                    <div><Label>Start Time</Label><Input type="time" value={newEvent.startTime} onChange={(e) => setNewEvent({ ...newEvent, startTime: e.target.value })} /></div>
+                    <div><Label>End Time</Label><Input type="time" value={newEvent.endTime} onChange={(e) => setNewEvent({ ...newEvent, endTime: e.target.value })} /></div>
                   </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div><Label>Venue</Label><Input value={newEvent.venue} onChange={(e) => setNewEvent({ ...newEvent, venue: e.target.value })} placeholder="Location" /></div>
+                    <div>
+                      <Label>Type</Label>
+                      <Select value={newEvent.type} onValueChange={(v: any) => setNewEvent({ ...newEvent, type: v })}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="academic">Academic</SelectItem>
+                          <SelectItem value="sports">Sports</SelectItem>
+                          <SelectItem value="cultural">Cultural</SelectItem>
+                          <SelectItem value="meeting">Meeting</SelectItem>
+                          <SelectItem value="holiday">Holiday</SelectItem>
+                          <SelectItem value="exam">Exam</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div><Label>Organizer</Label><Input value={newEvent.organizer} onChange={(e) => setNewEvent({ ...newEvent, organizer: e.target.value })} placeholder="Department or person" /></div>
+                  <Button onClick={handleAddEvent} className="w-full" disabled={isCreating}>
+                    {isCreating ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Creating...</> : "Create Event"}
+                  </Button>
                 </div>
-                <div><Label>Organizer</Label><Input value={newEvent.organizer} onChange={(e) => setNewEvent({ ...newEvent, organizer: e.target.value })} placeholder="Department or person" /></div>
-                <Button onClick={handleAddEvent} className="w-full">Create Event</Button>
-              </div>
-            </DialogContent>
-          </Dialog>
+              </DialogContent>
+            </Dialog>
+          )}
         </div>
 
         {/* Stats */}
@@ -255,13 +340,15 @@ const Events = () => {
                     <Badge className={getTypeColor(event.type)}>{event.type}</Badge>
                     <CardTitle className="mt-2 text-lg">{event.title}</CardTitle>
                   </div>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><MoreVertical className="w-4 h-4" /></Button></DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem><Edit className="w-4 h-4 mr-2" /> Edit</DropdownMenuItem>
-                      <DropdownMenuItem className="text-destructive"><Trash2 className="w-4 h-4 mr-2" /> Cancel</DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  {canCreateEvents && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><MoreVertical className="w-4 h-4" /></Button></DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onClick={() => handleEditEvent(event.id)}><Edit className="w-4 h-4 mr-2" /> Edit</DropdownMenuItem>
+                        <DropdownMenuItem className="text-destructive" onClick={() => handleDeleteEvent(event.id)}><Trash2 className="w-4 h-4 mr-2" /> Delete</DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">

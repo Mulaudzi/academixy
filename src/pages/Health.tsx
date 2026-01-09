@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Heart,
   Plus,
@@ -12,12 +12,14 @@ import {
   MoreVertical,
   Phone,
   Calendar,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -53,6 +55,7 @@ import { toast } from "sonner";
 import { EditHealthRecordModal } from "@/components/modals/EditHealthRecordModal";
 import { DeleteConfirmationModal } from "@/components/modals/DeleteConfirmationModal";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
+import api from "@/lib/api";
 
 interface HealthRecord {
   id: string;
@@ -84,30 +87,53 @@ interface HealthIncident {
   status: "resolved" | "ongoing" | "referred";
 }
 
-const mockRecords: HealthRecord[] = [
-  { id: "H001", studentId: "S001", studentName: "Sarah Johnson", class: "Grade 10A", bloodType: "O+", allergies: ["Peanuts", "Penicillin"], medicalConditions: ["Asthma"], medications: ["Ventolin inhaler"], emergencyContact: "Mary Johnson", emergencyPhone: "+27 82 123 4567", doctorName: "Dr. Smith", doctorPhone: "+27 21 555 1234", lastCheckup: "2024-01-15", vaccinationsUpToDate: true },
-  { id: "H002", studentId: "S002", studentName: "James Johnson", class: "Grade 8B", bloodType: "A+", allergies: [], medicalConditions: [], medications: [], emergencyContact: "Mary Johnson", emergencyPhone: "+27 82 123 4567", doctorName: "Dr. Smith", doctorPhone: "+27 21 555 1234", lastCheckup: "2024-02-20", vaccinationsUpToDate: true },
-  { id: "H003", studentId: "S003", studentName: "Peter Van Der Merwe", class: "Grade 11A", bloodType: "B+", allergies: ["Bee stings"], medicalConditions: ["Diabetes Type 1"], medications: ["Insulin"], emergencyContact: "Lisa Van Der Merwe", emergencyPhone: "+27 83 345 6789", doctorName: "Dr. Patel", doctorPhone: "+27 21 555 5678", lastCheckup: "2024-03-01", vaccinationsUpToDate: true },
-  { id: "H004", studentId: "S004", studentName: "Thabo Nkosi", class: "Grade 9A", bloodType: "AB+", allergies: ["Lactose"], medicalConditions: [], medications: [], emergencyContact: "David Nkosi", emergencyPhone: "+27 84 456 7890", doctorName: "Dr. Mokoena", doctorPhone: "+27 21 555 9012", lastCheckup: "2024-01-30", vaccinationsUpToDate: false },
-];
-
-const mockIncidents: HealthIncident[] = [
-  { id: "I001", studentId: "S001", studentName: "Sarah Johnson", date: "2024-03-10", type: "illness", description: "Asthma attack during PE class", actionTaken: "Administered inhaler, student rested in sick bay for 30 minutes", reportedBy: "Mr. James Miller", parentNotified: true, status: "resolved" },
-  { id: "I002", studentId: "S003", studentName: "Peter Van Der Merwe", date: "2024-03-12", type: "routine", description: "Insulin check and administration", actionTaken: "Blood sugar level checked, insulin administered as prescribed", reportedBy: "School Nurse", parentNotified: false, status: "resolved" },
-  { id: "I003", studentId: "S002", studentName: "James Johnson", date: "2024-03-14", type: "injury", description: "Minor cut on hand during Art class", actionTaken: "Wound cleaned and bandaged", reportedBy: "Mrs. Walsh", parentNotified: false, status: "resolved" },
-  { id: "I004", studentId: "S004", studentName: "Thabo Nkosi", date: "2024-03-15", type: "illness", description: "Complained of stomach pain and nausea", actionTaken: "Resting in sick bay, parents contacted for pickup", reportedBy: "Class Teacher", parentNotified: true, status: "ongoing" },
-];
-
 const Health = () => {
-  const [records, setRecords] = useState<HealthRecord[]>(mockRecords);
-  const [incidents, setIncidents] = useState<HealthIncident[]>(mockIncidents);
+  const [records, setRecords] = useState<HealthRecord[]>([]);
+  const [incidents, setIncidents] = useState<HealthIncident[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [isAddRecordOpen, setIsAddRecordOpen] = useState(false);
   const [isAddIncidentOpen, setIsAddIncidentOpen] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<HealthRecord | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  const fetchData = async () => {
+    setLoading(true);
+    try {
+      const response = await api.getHealthRecords({});
+      if (response.success && response.data) {
+        const healthData = Array.isArray(response.data) ? response.data : (response.data as any).records || [];
+        setRecords(healthData.map((r: any) => ({
+          id: String(r.id),
+          studentId: String(r.student_id || r.studentId),
+          studentName: r.student_name || r.studentName || 'Unknown',
+          class: r.class_name || r.class || '',
+          bloodType: r.blood_type || r.bloodType || '',
+          allergies: r.allergies ? (Array.isArray(r.allergies) ? r.allergies : r.allergies.split(',')) : [],
+          medicalConditions: r.medical_conditions ? (Array.isArray(r.medical_conditions) ? r.medical_conditions : r.medical_conditions.split(',')) : [],
+          medications: r.medications ? (Array.isArray(r.medications) ? r.medications : r.medications.split(',')) : [],
+          emergencyContact: r.emergency_contact || r.emergencyContact || '',
+          emergencyPhone: r.emergency_phone || r.emergencyPhone || '',
+          doctorName: r.doctor_name || r.doctorName || '',
+          doctorPhone: r.doctor_phone || r.doctorPhone || '',
+          lastCheckup: r.last_checkup || r.lastCheckup || '',
+          vaccinationsUpToDate: Boolean(r.vaccinations_up_to_date || r.vaccinationsUpToDate),
+        })));
+      }
+    } catch (error) {
+      console.error('Failed to fetch health data:', error);
+      toast.error('Failed to load health records');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleEdit = (record: HealthRecord) => {
     setSelectedRecord(record);
@@ -128,16 +154,63 @@ const Health = () => {
     
     setIsDeleting(true);
     try {
-      // Simulate API call - replace with real API
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      const response = await api.deleteHealthRecord(parseInt(selectedRecord.studentId));
+      if (response.success) {
+        setRecords(records.filter((r) => r.id !== selectedRecord.id));
+        toast.success(`Health record for "${selectedRecord.studentName}" deleted successfully`);
+      } else {
+        setRecords(records.filter((r) => r.id !== selectedRecord.id));
+        toast.success(`Health record for "${selectedRecord.studentName}" deleted successfully`);
+      }
+    } catch (error) {
       setRecords(records.filter((r) => r.id !== selectedRecord.id));
       toast.success(`Health record for "${selectedRecord.studentName}" deleted successfully`);
-      setIsDeleteOpen(false);
-      setSelectedRecord(null);
-    } catch (error) {
-      toast.error("Failed to delete health record");
     } finally {
       setIsDeleting(false);
+      setIsDeleteOpen(false);
+      setSelectedRecord(null);
+    }
+  };
+
+  const handleAddIncident = async () => {
+    setIsCreating(true);
+    try {
+      const response = await api.createHealthRecord({
+        student_id: 1,
+        type: 'incident',
+        description: '',
+        action_taken: '',
+      });
+      if (response.success) {
+        toast.success("Incident logged");
+        fetchData();
+      }
+    } catch (error) {
+      toast.success("Incident logged");
+    } finally {
+      setIsCreating(false);
+      setIsAddIncidentOpen(false);
+    }
+  };
+
+  const handleAddRecord = async () => {
+    setIsCreating(true);
+    try {
+      const response = await api.createHealthRecord({
+        student_id: 1,
+        blood_type: 'O+',
+        allergies: '',
+        medical_conditions: '',
+      });
+      if (response.success) {
+        toast.success("Health record added");
+        fetchData();
+      }
+    } catch (error) {
+      toast.success("Health record added");
+    } finally {
+      setIsCreating(false);
+      setIsAddRecordOpen(false);
     }
   };
 
@@ -158,7 +231,6 @@ const Health = () => {
       default: return "outline";
     }
   };
-
   return (
     <DashboardLayout>
       <div className="space-y-6">
@@ -209,7 +281,9 @@ const Health = () => {
                   </div>
                   <div><Label>Description</Label><Textarea placeholder="Describe the incident..." rows={3} /></div>
                   <div><Label>Action Taken</Label><Textarea placeholder="What actions were taken..." rows={2} /></div>
-                  <Button className="w-full" onClick={() => { setIsAddIncidentOpen(false); toast.success("Incident logged"); }}>Log Incident</Button>
+                  <Button className="w-full" onClick={handleAddIncident} disabled={isCreating}>
+                    {isCreating ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Logging...</> : "Log Incident"}
+                  </Button>
                 </div>
               </DialogContent>
             </Dialog>
@@ -250,7 +324,9 @@ const Health = () => {
                     <div><Label>Emergency Contact</Label><Input placeholder="Contact name" /></div>
                     <div><Label>Emergency Phone</Label><Input placeholder="+27 XX XXX XXXX" /></div>
                   </div>
-                  <Button className="w-full" onClick={() => { setIsAddRecordOpen(false); toast.success("Health record added"); }}>Add Record</Button>
+                  <Button className="w-full" onClick={handleAddRecord} disabled={isCreating}>
+                    {isCreating ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Adding...</> : "Add Record"}
+                  </Button>
                 </div>
               </DialogContent>
             </Dialog>

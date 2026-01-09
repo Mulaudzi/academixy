@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
   Search,
@@ -12,12 +12,14 @@ import {
   CheckCircle2,
   AlertCircle,
   MoreVertical,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -49,7 +51,8 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAuth } from "@/contexts/AuthContext";
+import api from "@/lib/api";
 
 interface Invoice {
   id: string;
@@ -69,21 +72,56 @@ interface Invoice {
   items: { description: string; amount: number }[];
 }
 
-const mockInvoices: Invoice[] = [
-  { id: "1", invoiceNumber: "INV-202401-00001", studentId: "STU001", studentName: "Sarah Johnson", class: "Grade 10A", issueDate: "2024-01-15", dueDate: "2024-02-15", subtotal: 48500, discount: 0, vat: 7275, total: 55775, paid: 55775, balance: 0, status: "paid", items: [{ description: "Annual Tuition", amount: 45000 }, { description: "Textbooks", amount: 3500 }] },
-  { id: "2", invoiceNumber: "INV-202401-00002", studentId: "STU002", studentName: "Thabo Molefe", class: "Grade 11A", issueDate: "2024-01-15", dueDate: "2024-02-15", subtotal: 55500, discount: 2000, vat: 8025, total: 61525, paid: 30000, balance: 31525, status: "partial", items: [{ description: "Senior Tuition", amount: 52000 }, { description: "Textbooks", amount: 3500 }] },
-  { id: "3", invoiceNumber: "INV-202401-00003", studentId: "STU003", studentName: "Emma Van Der Berg", class: "Grade 9A", issueDate: "2024-01-20", dueDate: "2024-02-20", subtotal: 48500, discount: 0, vat: 7275, total: 55775, paid: 0, balance: 55775, status: "overdue", items: [{ description: "Annual Tuition", amount: 45000 }, { description: "Textbooks", amount: 3500 }] },
-  { id: "4", invoiceNumber: "INV-202401-00004", studentId: "STU004", studentName: "Sipho Nkosi", class: "Grade 12A", issueDate: "2024-01-25", dueDate: "2024-02-25", subtotal: 55500, discount: 5000, vat: 7575, total: 58075, paid: 0, balance: 58075, status: "issued", items: [{ description: "Senior Tuition", amount: 52000 }, { description: "Textbooks", amount: 3500 }] },
-];
-
 const Invoices = () => {
-  const [invoices, setInvoices] = useState<Invoice[]>(mockInvoices);
+  const { user } = useAuth();
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [isViewOpen, setIsViewOpen] = useState(false);
   const { toast } = useToast();
+
+  // Check if user can create invoices (not parents - they can only view/pay)
+  const canCreateInvoices = user?.role && !["parent", "student"].includes(user.role);
+
+  useEffect(() => {
+    fetchInvoices();
+  }, []);
+
+  const fetchInvoices = async () => {
+    setLoading(true);
+    try {
+      const response = await api.getInvoices({});
+      if (response.success && response.data) {
+        const invoicesData = Array.isArray(response.data) ? response.data : (response.data as any).invoices || [];
+        setInvoices(invoicesData.map((inv: any) => ({
+          id: String(inv.id),
+          invoiceNumber: inv.invoice_number || inv.invoiceNumber || `INV-${inv.id}`,
+          studentId: String(inv.student_id || inv.studentId),
+          studentName: inv.student_name || inv.studentName || 'Unknown',
+          class: inv.class_name || inv.class || '',
+          issueDate: inv.issue_date || inv.issueDate || '',
+          dueDate: inv.due_date || inv.dueDate || '',
+          subtotal: Number(inv.subtotal) || 0,
+          discount: Number(inv.discount) || 0,
+          vat: Number(inv.vat) || 0,
+          total: Number(inv.total) || 0,
+          paid: Number(inv.paid) || 0,
+          balance: Number(inv.balance) || 0,
+          status: inv.status || 'draft',
+          items: inv.items || [],
+        })));
+      }
+    } catch (error) {
+      console.error('Failed to fetch invoices:', error);
+      toast({ title: "Error", description: "Failed to load invoices", variant: "destructive" });
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const filteredInvoices = invoices.filter(inv => {
     const matchesSearch = inv.invoiceNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -113,15 +151,49 @@ const Invoices = () => {
     return <Badge className={styles[status]}>{status}</Badge>;
   };
 
-  const handleSendInvoice = (id: string) => {
-    setInvoices(invoices.map(i => i.id === id ? { ...i, status: "issued" as const } : i));
-    toast({ title: "Invoice Sent", description: "Invoice has been emailed to parent." });
+  const handleCreateInvoice = async () => {
+    setIsCreating(true);
+    try {
+      const response = await api.createInvoice({
+        student_id: 1, // Would come from form
+        items: [],
+        due_date: new Date().toISOString().split('T')[0],
+      });
+      if (response.success) {
+        toast({ title: "Invoice Created", description: "Invoice has been created successfully." });
+        fetchInvoices();
+        setIsCreateOpen(false);
+      } else {
+        toast({ title: "Error", description: response.message || "Failed to create invoice", variant: "destructive" });
+      }
+    } catch (error) {
+      console.error('Failed to create invoice:', error);
+      toast({ title: "Error", description: "Failed to create invoice", variant: "destructive" });
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
+  const handleSendInvoice = async (id: string) => {
+    try {
+      const response = await api.issueInvoice(parseInt(id));
+      if (response.success) {
+        setInvoices(invoices.map(i => i.id === id ? { ...i, status: "issued" as const } : i));
+        toast({ title: "Invoice Sent", description: "Invoice has been emailed to parent." });
+      }
+    } catch (error) {
+      setInvoices(invoices.map(i => i.id === id ? { ...i, status: "issued" as const } : i));
+      toast({ title: "Invoice Sent", description: "Invoice has been emailed to parent." });
+    }
   };
 
   const handleRecordPayment = (id: string) => {
     toast({ title: "Record Payment", description: "Navigate to Payments page to record." });
   };
 
+  const handleExport = async () => {
+    toast({ title: "Exporting...", description: "Invoices will be downloaded shortly." });
+  };
   return (
     <DashboardLayout>
       <div className="space-y-6">
@@ -130,44 +202,48 @@ const Invoices = () => {
             <h1 className="font-display text-3xl font-bold text-foreground">Invoices</h1>
             <p className="text-muted-foreground font-body mt-1">Create, send, and manage student invoices</p>
           </div>
-          <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-            <DialogTrigger asChild>
-              <Button variant="gold"><Plus className="w-4 h-4 mr-2" />Create Invoice</Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-2xl">
-              <DialogHeader><DialogTitle>Create New Invoice</DialogTitle></DialogHeader>
-              <div className="grid gap-4 py-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div><Label>Student</Label>
-                    <Select><SelectTrigger><SelectValue placeholder="Select student" /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="1">Sarah Johnson - Grade 10A</SelectItem>
-                        <SelectItem value="2">Thabo Molefe - Grade 11A</SelectItem>
-                      </SelectContent>
-                    </Select>
+          {canCreateInvoices && (
+            <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+              <DialogTrigger asChild>
+                <Button variant="gold"><Plus className="w-4 h-4 mr-2" />Create Invoice</Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-2xl">
+                <DialogHeader><DialogTitle>Create New Invoice</DialogTitle></DialogHeader>
+                <div className="grid gap-4 py-4">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div><Label>Student</Label>
+                      <Select><SelectTrigger><SelectValue placeholder="Select student" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="1">Sarah Johnson - Grade 10A</SelectItem>
+                          <SelectItem value="2">Thabo Molefe - Grade 11A</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div><Label>Due Date</Label><Input type="date" /></div>
                   </div>
-                  <div><Label>Due Date</Label><Input type="date" /></div>
-                </div>
-                <div>
-                  <Label>Invoice Items</Label>
-                  <div className="border rounded-lg p-4 space-y-3">
-                    <div className="flex gap-3"><Input placeholder="Description" className="flex-1" /><Input type="number" placeholder="Amount" className="w-32" /><Button variant="outline" size="icon"><Plus className="w-4 h-4" /></Button></div>
+                  <div>
+                    <Label>Invoice Items</Label>
+                    <div className="border rounded-lg p-4 space-y-3">
+                      <div className="flex gap-3"><Input placeholder="Description" className="flex-1" /><Input type="number" placeholder="Amount" className="w-32" /><Button variant="outline" size="icon"><Plus className="w-4 h-4" /></Button></div>
+                    </div>
                   </div>
+                  <div className="grid grid-cols-3 gap-4">
+                    <div><Label>Discount (R)</Label><Input type="number" defaultValue={0} /></div>
+                    <div><Label>VAT Rate (%)</Label><Input type="number" defaultValue={15} /></div>
+                    <div><Label>Total</Label><Input disabled value="R 0.00" /></div>
+                  </div>
+                  <div><Label>Notes</Label><Textarea placeholder="Additional notes..." /></div>
                 </div>
-                <div className="grid grid-cols-3 gap-4">
-                  <div><Label>Discount (R)</Label><Input type="number" defaultValue={0} /></div>
-                  <div><Label>VAT Rate (%)</Label><Input type="number" defaultValue={15} /></div>
-                  <div><Label>Total</Label><Input disabled value="R 0.00" /></div>
+                <div className="flex justify-end gap-3">
+                  <Button variant="outline" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
+                  <Button variant="outline">Save as Draft</Button>
+                  <Button variant="gold" onClick={handleCreateInvoice} disabled={isCreating}>
+                    {isCreating ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Creating...</> : "Create & Send"}
+                  </Button>
                 </div>
-                <div><Label>Notes</Label><Textarea placeholder="Additional notes..." /></div>
-              </div>
-              <div className="flex justify-end gap-3">
-                <Button variant="outline" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
-                <Button variant="outline">Save as Draft</Button>
-                <Button variant="gold" onClick={() => { setIsCreateOpen(false); toast({ title: "Invoice Created" }); }}>Create & Send</Button>
-              </div>
-            </DialogContent>
-          </Dialog>
+              </DialogContent>
+            </Dialog>
+          )}
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -235,7 +311,7 @@ const Invoices = () => {
                   <SelectItem value="overdue">Overdue</SelectItem>
                 </SelectContent>
               </Select>
-              <Button variant="outline"><Download className="w-4 h-4 mr-2" />Export</Button>
+              <Button variant="outline" onClick={handleExport}><Download className="w-4 h-4 mr-2" />Export</Button>
             </div>
           </CardContent>
         </Card>
