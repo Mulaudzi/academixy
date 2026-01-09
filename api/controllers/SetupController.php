@@ -1,18 +1,30 @@
 <?php
 /**
- * Setup Controller - Database seeding and initialization
+ * Setup Controller - Database seeding and initialization (PDO Version)
  */
 
-require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 
 class SetupController {
-    private $conn;
+    private $db;
     
     public function __construct() {
-        $this->conn = getDBConnection();
+        $this->db = getDB();
     }
     
     public function seed($params = []) {
+        // Verify developer role
+        $user = AuthMiddleware::authenticate();
+        if (!$user || $user['role'] !== 'developer') {
+            http_response_code(403);
+            return [
+                'success' => false,
+                'message' => 'Only developers can seed the database',
+                'data' => null
+            ];
+        }
+        
         $results = [
             'users' => 0,
             'students' => 0,
@@ -73,31 +85,25 @@ class SetupController {
         
         foreach ($users as $user) {
             // Check if user exists
-            $stmt = $this->conn->prepare("SELECT id FROM users WHERE email = ?");
-            $stmt->bind_param("s", $user[0]);
-            $stmt->execute();
-            $result = $stmt->get_result();
+            $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ?");
+            $stmt->execute([$user[0]]);
             
-            if ($result->num_rows === 0) {
-                $stmt = $this->conn->prepare(
-                    "INSERT INTO users (email, first_name, last_name, password_hash, status, school_id) VALUES (?, ?, ?, ?, 'active', 1)"
+            if (!$stmt->fetch()) {
+                $insertStmt = $this->db->prepare(
+                    "INSERT INTO users (email, first_name, last_name, password, status, school_id) VALUES (?, ?, ?, ?, 'active', 1)"
                 );
-                $stmt->bind_param("ssss", $user[0], $user[1], $user[2], $password);
-                $stmt->execute();
+                $insertStmt->execute([$user[0], $user[1], $user[2], $password]);
                 
-                $userId = $this->conn->insert_id;
+                $userId = $this->db->lastInsertId();
                 
                 // Assign role
-                $roleStmt = $this->conn->prepare("SELECT id FROM roles WHERE name = ?");
-                $roleStmt->bind_param("s", $user[3]);
-                $roleStmt->execute();
-                $roleResult = $roleStmt->get_result();
+                $roleStmt = $this->db->prepare("SELECT id FROM roles WHERE role_name = ?");
+                $roleStmt->execute([$user[3]]);
+                $role = $roleStmt->fetch();
                 
-                if ($roleResult->num_rows > 0) {
-                    $roleId = $roleResult->fetch_assoc()['id'];
-                    $assignStmt = $this->conn->prepare("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)");
-                    $assignStmt->bind_param("ii", $userId, $roleId);
-                    $assignStmt->execute();
+                if ($role) {
+                    $assignStmt = $this->db->prepare("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)");
+                    $assignStmt->execute([$userId, $role['id']]);
                 }
                 
                 $count++;
@@ -119,16 +125,14 @@ class SetupController {
         $count = 0;
         
         foreach ($classes as $class) {
-            $stmt = $this->conn->prepare("SELECT id FROM classes WHERE name = ? AND school_id = 1");
-            $stmt->bind_param("s", $class[0]);
-            $stmt->execute();
+            $stmt = $this->db->prepare("SELECT id FROM classes WHERE name = ? AND school_id = 1");
+            $stmt->execute([$class[0]]);
             
-            if ($stmt->get_result()->num_rows === 0) {
-                $insertStmt = $this->conn->prepare(
+            if (!$stmt->fetch()) {
+                $insertStmt = $this->db->prepare(
                     "INSERT INTO classes (name, grade, section, capacity, school_id) VALUES (?, ?, ?, ?, 1)"
                 );
-                $insertStmt->bind_param("sssi", $class[0], $class[1], $class[2], $class[3]);
-                $insertStmt->execute();
+                $insertStmt->execute([$class[0], $class[1], $class[2], $class[3]]);
                 $count++;
             }
         }
@@ -148,16 +152,14 @@ class SetupController {
         $count = 0;
         
         foreach ($subjects as $subject) {
-            $stmt = $this->conn->prepare("SELECT id FROM subjects WHERE code = ? AND school_id = 1");
-            $stmt->bind_param("s", $subject[1]);
-            $stmt->execute();
+            $stmt = $this->db->prepare("SELECT id FROM subjects WHERE code = ? AND school_id = 1");
+            $stmt->execute([$subject[1]]);
             
-            if ($stmt->get_result()->num_rows === 0) {
-                $insertStmt = $this->conn->prepare(
+            if (!$stmt->fetch()) {
+                $insertStmt = $this->db->prepare(
                     "INSERT INTO subjects (name, code, description, school_id) VALUES (?, ?, ?, 1)"
                 );
-                $insertStmt->bind_param("sss", $subject[0], $subject[1], $subject[2]);
-                $insertStmt->execute();
+                $insertStmt->execute([$subject[0], $subject[1], $subject[2]]);
                 $count++;
             }
         }
@@ -178,36 +180,31 @@ class SetupController {
         $password = password_hash('Test@123', PASSWORD_ARGON2ID);
         
         foreach ($students as $student) {
-            $stmt = $this->conn->prepare("SELECT id FROM users WHERE email = ?");
-            $stmt->bind_param("s", $student[2]);
-            $stmt->execute();
+            $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ?");
+            $stmt->execute([$student[2]]);
             
-            if ($stmt->get_result()->num_rows === 0) {
+            if (!$stmt->fetch()) {
                 // Create user
-                $userStmt = $this->conn->prepare(
-                    "INSERT INTO users (email, first_name, last_name, password_hash, status, school_id) VALUES (?, ?, ?, ?, 'active', 1)"
+                $userStmt = $this->db->prepare(
+                    "INSERT INTO users (email, first_name, last_name, password, status, school_id) VALUES (?, ?, ?, ?, 'active', 1)"
                 );
-                $userStmt->bind_param("ssss", $student[2], $student[0], $student[1], $password);
-                $userStmt->execute();
-                $userId = $this->conn->insert_id;
+                $userStmt->execute([$student[2], $student[0], $student[1], $password]);
+                $userId = $this->db->lastInsertId();
                 
                 // Create student record
-                $studentStmt = $this->conn->prepare(
+                $studentStmt = $this->db->prepare(
                     "INSERT INTO students (user_id, admission_number, enrollment_date, school_id) VALUES (?, ?, CURDATE(), 1)"
                 );
-                $studentStmt->bind_param("is", $userId, $student[3]);
-                $studentStmt->execute();
+                $studentStmt->execute([$userId, $student[3]]);
                 
                 // Assign student role
-                $roleStmt = $this->conn->prepare("SELECT id FROM roles WHERE name = 'student'");
+                $roleStmt = $this->db->prepare("SELECT id FROM roles WHERE role_name = 'student'");
                 $roleStmt->execute();
-                $roleResult = $roleStmt->get_result();
+                $role = $roleStmt->fetch();
                 
-                if ($roleResult->num_rows > 0) {
-                    $roleId = $roleResult->fetch_assoc()['id'];
-                    $assignStmt = $this->conn->prepare("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)");
-                    $assignStmt->bind_param("ii", $userId, $roleId);
-                    $assignStmt->execute();
+                if ($role) {
+                    $assignStmt = $this->db->prepare("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)");
+                    $assignStmt->execute([$userId, $role['id']]);
                 }
                 
                 $count++;
@@ -228,36 +225,31 @@ class SetupController {
         $password = password_hash('Test@123', PASSWORD_ARGON2ID);
         
         foreach ($teachers as $teacher) {
-            $stmt = $this->conn->prepare("SELECT id FROM users WHERE email = ?");
-            $stmt->bind_param("s", $teacher[2]);
-            $stmt->execute();
+            $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ?");
+            $stmt->execute([$teacher[2]]);
             
-            if ($stmt->get_result()->num_rows === 0) {
+            if (!$stmt->fetch()) {
                 // Create user
-                $userStmt = $this->conn->prepare(
-                    "INSERT INTO users (email, first_name, last_name, password_hash, status, school_id) VALUES (?, ?, ?, ?, 'active', 1)"
+                $userStmt = $this->db->prepare(
+                    "INSERT INTO users (email, first_name, last_name, password, status, school_id) VALUES (?, ?, ?, ?, 'active', 1)"
                 );
-                $userStmt->bind_param("ssss", $teacher[2], $teacher[0], $teacher[1], $password);
-                $userStmt->execute();
-                $userId = $this->conn->insert_id;
+                $userStmt->execute([$teacher[2], $teacher[0], $teacher[1], $password]);
+                $userId = $this->db->lastInsertId();
                 
                 // Create teacher record
-                $teacherStmt = $this->conn->prepare(
+                $teacherStmt = $this->db->prepare(
                     "INSERT INTO teachers (user_id, employee_id, hire_date, school_id) VALUES (?, ?, CURDATE(), 1)"
                 );
-                $teacherStmt->bind_param("is", $userId, $teacher[3]);
-                $teacherStmt->execute();
+                $teacherStmt->execute([$userId, $teacher[3]]);
                 
                 // Assign teacher role
-                $roleStmt = $this->conn->prepare("SELECT id FROM roles WHERE name = 'teacher'");
+                $roleStmt = $this->db->prepare("SELECT id FROM roles WHERE role_name = 'teacher'");
                 $roleStmt->execute();
-                $roleResult = $roleStmt->get_result();
+                $role = $roleStmt->fetch();
                 
-                if ($roleResult->num_rows > 0) {
-                    $roleId = $roleResult->fetch_assoc()['id'];
-                    $assignStmt = $this->conn->prepare("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)");
-                    $assignStmt->bind_param("ii", $userId, $roleId);
-                    $assignStmt->execute();
+                if ($role) {
+                    $assignStmt = $this->db->prepare("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)");
+                    $assignStmt->execute([$userId, $role['id']]);
                 }
                 
                 $count++;
@@ -278,16 +270,14 @@ class SetupController {
         $count = 0;
         
         foreach ($events as $event) {
-            $stmt = $this->conn->prepare("SELECT id FROM events WHERE title = ? AND school_id = 1");
-            $stmt->bind_param("s", $event[0]);
-            $stmt->execute();
+            $stmt = $this->db->prepare("SELECT id FROM events WHERE title = ? AND school_id = 1");
+            $stmt->execute([$event[0]]);
             
-            if ($stmt->get_result()->num_rows === 0) {
-                $insertStmt = $this->conn->prepare(
+            if (!$stmt->fetch()) {
+                $insertStmt = $this->db->prepare(
                     "INSERT INTO events (title, description, event_date, event_type, school_id) VALUES (?, ?, ?, ?, 1)"
                 );
-                $insertStmt->bind_param("ssss", $event[0], $event[1], $event[2], $event[3]);
-                $insertStmt->execute();
+                $insertStmt->execute([$event[0], $event[1], $event[2], $event[3]]);
                 $count++;
             }
         }

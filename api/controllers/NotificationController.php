@@ -3,20 +3,18 @@
  * Notification Controller - Handle user notifications
  */
 
-require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 
 class NotificationController {
-    private $conn;
-    private $auth;
+    private $db;
     
     public function __construct() {
-        $this->conn = getDBConnection();
-        $this->auth = new AuthMiddleware();
+        $this->db = getDB();
     }
     
     public function index($params = []) {
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         if (!$user) return;
         
         $limit = isset($params['limit']) ? (int)$params['limit'] : 20;
@@ -66,7 +64,7 @@ class NotificationController {
     }
     
     public function markRead($id) {
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         if (!$user) return;
         
         // In production, this would update the notification in the database
@@ -78,7 +76,7 @@ class NotificationController {
     }
     
     public function markAllRead() {
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         if (!$user) return;
         
         // In production, this would update all notifications in the database
