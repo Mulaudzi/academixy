@@ -264,7 +264,9 @@ function handleRoute($method, $uri, $params) {
         // ==================== COMMUNICATION ====================
         'GET:templates/{id}' => fn($p, $id) => (new CommunicationController())->getTemplates($id),
         'POST:templates' => fn($p) => (new CommunicationController())->createTemplate($p),
+        'GET:communication/recipients/options' => fn($p) => (new CommunicationController())->getRecipientOptions($p),
         'POST:messaging/send' => fn($p) => (new CommunicationController())->sendBulkMessage($p),
+        'POST:communication/bulk-send' => fn($p) => (new CommunicationController())->sendBulkMessage($p),
         'GET:logs/sms' => fn($p) => (new CommunicationController())->getSmsLogs($p),
         'GET:logs/email' => fn($p) => (new CommunicationController())->getEmailLogs($p),
         
