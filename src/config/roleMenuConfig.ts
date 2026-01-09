@@ -230,10 +230,19 @@ export const menuItems: MenuItem[] = [
   {
     icon: MessageSquare,
     label: "Communication",
-    roles: ["developer", "master", "admin", "teacher"],
+    roles: ["developer", "master", "admin"],
     children: [
       { label: "Templates", href: "/dashboard/templates" },
-      { label: "Bulk Messaging", href: "/dashboard/bulk-messaging" },
+      { label: "Bulk Send SMS/Email", href: "/dashboard/bulk-messaging" },
+      { label: "Notification Logs", href: "/dashboard/notification-logs" },
+    ],
+  },
+  {
+    icon: MessageSquare,
+    label: "Communication",
+    roles: ["teacher"],
+    children: [
+      { label: "Templates", href: "/dashboard/templates" },
       { label: "Notification Logs", href: "/dashboard/notification-logs" },
     ],
   },
