@@ -9,13 +9,9 @@ require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 
 class CommunicationController {
     private $db;
-    private $auth;
-    private $rbac;
 
     public function __construct() {
         $this->db = getDB();
-        $this->auth = new AuthMiddleware();
-        $this->rbac = new RBACMiddleware();
     }
 
     // Templates
@@ -33,8 +29,8 @@ class CommunicationController {
     }
 
     public function createTemplate($data) {
-        $this->rbac->requirePermission('templates.create');
-        $user = $this->auth->authenticate();
+        RBACMiddleware::requirePermission('templates.create');
+        $user = AuthMiddleware::authenticate();
 
         $sql = "INSERT INTO message_templates (school_id, name, type, subject, content, variables, created_by)
                 VALUES (?, ?, ?, ?, ?, ?, ?)";
@@ -56,7 +52,7 @@ class CommunicationController {
 
     // Get recipient options (grades, classes, custom groups)
     public function getRecipientOptions($params = []) {
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         if (!$user) return;
         
         $schoolId = $params['school_id'] ?? $user['school_id'] ?? 1;
@@ -94,7 +90,7 @@ class CommunicationController {
     
     // Bulk Messaging
     public function sendBulkMessage($data) {
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         if (!$user) return;
         
         // Check role - only admin, master, developer allowed
@@ -411,7 +407,7 @@ class CommunicationController {
 
     // Logs
     public function getSmsLogs($params = []) {
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         if (!$user) return;
         
         $page = isset($params['page']) ? (int)$params['page'] : 1;
@@ -439,7 +435,7 @@ class CommunicationController {
     }
 
     public function getEmailLogs($params = []) {
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         if (!$user) return;
         
         $page = isset($params['page']) ? (int)$params['page'] : 1;
