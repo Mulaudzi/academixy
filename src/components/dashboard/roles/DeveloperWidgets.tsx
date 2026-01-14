@@ -10,6 +10,7 @@ import { RealtimeActivity } from "../widgets/RealtimeActivity";
 import { SystemHealthWidget } from "../widgets/SystemHealthWidget";
 import { ApiErrorWidget } from "../widgets/ApiErrorWidget";
 import { UserSessionsWidget } from "../widgets/UserSessionsWidget";
+import { QuickTestWidget } from "../widgets/QuickTestWidget";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 
@@ -70,6 +71,9 @@ export const DeveloperWidgets = () => {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {/* Quick Test Widget - Prominent Position */}
+      <QuickTestWidget />
+
       <SystemHealthWidget 
         uptime="99.9%"
         activeSessions={45}
@@ -80,8 +84,6 @@ export const DeveloperWidgets = () => {
       />
 
       <ApiErrorWidget onRefresh={() => {}} onViewAll={() => navigate("/dashboard/developer/api-tester")} />
-
-      <UserSessionsWidget totalActive={45} onViewAll={() => navigate("/dashboard/analytics")} />
 
       <MetricChart
         title="System Health Trend"
