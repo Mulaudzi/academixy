@@ -48,6 +48,7 @@ import TestAgent from "./pages/developer/TestAgent";
 import SchemaEditor from "./pages/developer/SchemaEditor";
 import ApiTester from "./pages/developer/ApiTester";
 import SeedDatabase from "./pages/developer/SeedDatabase";
+import AutomatedTestDashboard from "./pages/developer/AutomatedTestDashboard";
 import Schools from "./pages/Schools";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
@@ -119,6 +120,7 @@ const App = () => (
             <Route path="/dashboard/developer/schema" element={<SchemaEditor />} />
             <Route path="/dashboard/developer/api-tester" element={<ApiTester />} />
             <Route path="/dashboard/developer/seed" element={<SeedDatabase />} />
+            <Route path="/dashboard/developer/automated-tests" element={<AutomatedTestDashboard />} />
             <Route path="/dashboard/developer/backups" element={<Settings />} />
             <Route path="/dashboard/schools" element={<Schools />} />
             <Route path="/dashboard/help" element={<HelpCenter />} />
