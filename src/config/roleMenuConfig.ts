@@ -28,6 +28,7 @@ import {
   UsersRound,
   BookMarked,
   Bus,
+  FlaskConical,
 } from "lucide-react";
 import { UserRole } from "@/contexts/AuthContext";
 
@@ -63,6 +64,7 @@ export const menuItems: MenuItem[] = [
     label: "Developer Tools",
     roles: ["developer"],
     children: [
+      { label: "Automated Tests", href: "/dashboard/developer/automated-tests" },
       { label: "Test Agent", href: "/dashboard/developer/test-agent" },
       { label: "API Tester", href: "/dashboard/developer/api-tester" },
       { label: "Schema Editor", href: "/dashboard/developer/schema" },
