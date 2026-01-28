@@ -109,9 +109,9 @@ export function HeroSection({ onOpenDemo }: HeroSectionProps) {
 
             {/* CTA Buttons */}
             <div className="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start mb-12">
-              <Link to="/demo">
+              <Link to="/register">
                 <Button variant="gold" size="xl" className="w-full sm:w-auto group">
-                  Request Free Demo
+                  Start Free Trial
                   <ArrowRight className="w-5 h-5 transition-transform group-hover:translate-x-1" />
                 </Button>
               </Link>
@@ -122,7 +122,7 @@ export function HeroSection({ onOpenDemo }: HeroSectionProps) {
                 onClick={onOpenDemo}
               >
                 <Play className="w-5 h-5" />
-                Try Live Demo
+                Try Free Demo
               </Button>
             </div>
 

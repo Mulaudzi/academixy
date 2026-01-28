@@ -5,14 +5,14 @@ import {
   Plus,
   Search,
   Filter,
-  MoreVertical,
+  Eye,
   Edit,
   Trash2,
-  Eye,
   Phone,
   Mail,
   Briefcase,
   DollarSign,
+  Zap,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -27,12 +27,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   Dialog,
   DialogContent,
@@ -49,16 +43,18 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { StaffFormWizard } from "@/components/forms";
+import { testDataGenerators } from "@/lib/testData";
 import { useStaff } from "@/hooks/useApi";
 import { useReferentialCheck, type AssociatedData } from "@/hooks/useReferentialCheck";
 import { PageSkeleton } from "@/components/ui/loading-skeleton";
 import { ErrorDisplay } from "@/components/ui/error-boundary";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
 import { DeleteConfirmationModal, EditStaffModal } from "@/components/modals";
+import { SmartPagination } from "@/components/pagination/SmartPagination";
 import api from "@/lib/api";
 
 interface Staff {
-  id: string;
+  entity_code: string;
   first_name: string;
   last_name: string;
   email: string;
@@ -75,10 +71,12 @@ interface Staff {
 const departments = ["All", "Administration", "Front Office", "Technology", "Finance", "Security", "Maintenance"];
 
 const StaffPage = () => {
-  const { staff: apiStaff, loading, error, fetchStaff, createStaff, updateStaff } = useStaff();
+  const { staff: apiStaff, pagination, loading, error, fetchStaff, createStaff, updateStaff } = useStaff();
   const [searchTerm, setSearchTerm] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(33);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [staffToDelete, setStaffToDelete] = useState<Staff | null>(null);
@@ -91,8 +89,8 @@ const StaffPage = () => {
   const [staffToEdit, setStaffToEdit] = useState<Staff | null>(null);
 
   useEffect(() => {
-    fetchStaff();
-  }, [fetchStaff]);
+    fetchStaff({ page: currentPage, limit: pageSize });
+  }, [currentPage, pageSize]);
 
   // Transform API data to component format
   const staff: Staff[] = apiStaff.map((s: any) => ({
@@ -135,6 +133,9 @@ const StaffPage = () => {
     });
 
     if (result.success) {
+      // Refetch with current pagination
+      setCurrentPage(1);
+      await fetchStaff({ page: 1, limit: pageSize });
       setIsAddOpen(false);
       toast.success("Staff member added successfully");
     } else {
@@ -190,7 +191,9 @@ const StaffPage = () => {
       const response = await api.deleteStaff(Number(staffToDelete.id));
       if (response.success) {
         toast.success(`${staffToDelete.first_name} ${staffToDelete.last_name} has been deleted.`);
-        fetchStaff();
+        // Refetch with pagination
+        await fetchStaff({ page: 1, limit: pageSize });
+        setCurrentPage(1);
       } else {
         toast.error(response.message || "Failed to delete staff member");
       }
@@ -225,10 +228,24 @@ const StaffPage = () => {
           </div>
           <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
             <DialogTrigger asChild>
-              <Button variant="gold">
-                <Plus className="w-4 h-4 mr-2" />
-                Add Staff
-              </Button>
+              <div className="flex gap-2">
+                <Button variant="gold">
+                  <Plus className="w-4 h-4 mr-2" />
+                  Add Staff
+                </Button>
+                <Button 
+                  variant="outline" 
+                  size="sm"
+                  onClick={() => {
+                    const testData = testDataGenerators.generateStaffData();
+                    setIsAddOpen(true);
+                  }}
+                  title="Populate form with test data for testing"
+                >
+                  <Zap className="w-4 h-4" />
+                  <span className="text-xs">Test Data</span>
+                </Button>
+              </div>
             </DialogTrigger>
             <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
@@ -251,7 +268,7 @@ const StaffPage = () => {
                   <Users className="w-5 h-5 text-primary" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">{staff.length}</p>
+                  <p className="text-2xl font-bold">{pagination?.total || staff.length}</p>
                   <p className="text-sm text-muted-foreground">Total Staff</p>
                 </div>
               </div>
@@ -358,6 +375,7 @@ const StaffPage = () => {
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead className="w-12">#</TableHead>
                   <TableHead>Staff Member</TableHead>
                   <TableHead>Contact</TableHead>
                   <TableHead>Role</TableHead>
@@ -369,8 +387,11 @@ const StaffPage = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredStaff.map((member) => (
-                  <TableRow key={member.id}>
+                {filteredStaff.map((member, index) => (
+                  <TableRow key={member.entity_code}>
+                    <TableCell className="font-medium text-muted-foreground">
+                      {(currentPage - 1) * pageSize + index + 1}
+                    </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-full bg-gradient-hero flex items-center justify-center">
@@ -380,26 +401,26 @@ const StaffPage = () => {
                         </div>
                         <div>
                           <p className="font-medium">{member.first_name} {member.last_name}</p>
-                          <p className="text-sm text-muted-foreground">{member.id}</p>
+                          <p className="text-sm text-muted-foreground">{member.entity_code}</p>
                         </div>
                       </div>
                     </TableCell>
                     <TableCell>
                       <div className="text-sm">
                         <p className="flex items-center gap-1">
-                          <Mail className="w-3 h-3" /> {member.email}
+                          <Mail className="w-3 h-3" /> {member.email || 'N/A'}
                         </p>
                         <p className="flex items-center gap-1 text-muted-foreground">
-                          <Phone className="w-3 h-3" /> {member.phone}
+                          <Phone className="w-3 h-3" /> {member.phone || 'N/A'}
                         </p>
                       </div>
                     </TableCell>
-                    <TableCell>{member.role}</TableCell>
+                    <TableCell>{member.role || 'N/A'}</TableCell>
                     <TableCell>
                       <Badge variant="outline">{member.department}</Badge>
                     </TableCell>
                     <TableCell>{new Date(member.hire_date).toLocaleDateString()}</TableCell>
-                    <TableCell>R{member.salary.toLocaleString()}</TableCell>
+                    <TableCell>R{member.salary ? member.salary.toLocaleString() : '0.00'}</TableCell>
                     <TableCell>
                       <Badge
                         variant={
@@ -414,32 +435,36 @@ const StaffPage = () => {
                       </Badge>
                     </TableCell>
                     <TableCell className="text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="sm">
-                            <MoreVertical className="w-4 h-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem asChild>
-                            <Link to={`/dashboard/staff/${member.id}`}>
-                              <Eye className="w-4 h-4 mr-2" /> View Profile
-                            </Link>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => handleEditClick(member)}>
-                            <Edit className="w-4 h-4 mr-2" /> Edit
-                          </DropdownMenuItem>
-                          <DropdownMenuItem className="text-destructive" onClick={() => handleDeleteClick(member)}>
-                            <Trash2 className="w-4 h-4 mr-2" /> Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      <Link to={`/dashboard/staff/${member.id || member.staff_code}`}>
+                        <Button variant="ghost" size="sm">
+                          <Eye className="w-4 h-4 mr-2" />
+                          View
+                        </Button>
+                      </Link>
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           </CardContent>
+          {pagination && (
+            <SmartPagination
+              currentPage={currentPage}
+              totalPages={Math.ceil((pagination.total || 0) / pageSize)}
+              pageSize={pageSize}
+              totalItems={pagination.total || 0}
+              onPageChange={(page) => {
+                setCurrentPage(page);
+                fetchStaff({ page, limit: pageSize });
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setCurrentPage(1);
+                fetchStaff({ page: 1, limit: size });
+              }}
+            />
+          )}
         </Card>
 
         <DeleteConfirmationModal

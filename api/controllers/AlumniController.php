@@ -5,6 +5,8 @@
 
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class AlumniController {
     private $db;
@@ -12,7 +14,6 @@ class AlumniController {
 
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
-        $this->rbac = new RBACMiddleware();
     }
 
     public function index($params = []) {
@@ -49,8 +50,7 @@ class AlumniController {
         $stmt->execute($bindParams);
         $alumni = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return $this->success([
-            'alumni' => $alumni,
+        return ApiResponse::wrap(['alumni' => $alumni,
             'pagination' => ['total' => $total, 'page' => $page, 'limit' => $limit, 'pages' => ceil($total / $limit)]
         ]);
     }
@@ -65,14 +65,14 @@ class AlumniController {
             return $this->error('Alumni not found', 404);
         }
 
-        return $this->success($alumni);
+        return ApiResponse::wrap($alumni, 'alumni');
     }
 
     public function store($data) {
-        $this->rbac->requirePermission('alumni.create');
+        RBACMiddleware::requirePermission('alumni.create');
         
-        $sql = "INSERT INTO alumni (school_id, student_id, first_name, last_name, email, phone, graduation_year, class_name, current_occupation, current_employer, higher_education, achievements, linkedin_url, address, city, country)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        $sql = "INSERT INTO alumni (school_id, student_id, first_name, last_name, email, phone, graduation_year, class_name, alumni_code, current_occupation, current_employer, higher_education, achievements, linkedin_url, address, city, country)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
@@ -84,6 +84,7 @@ class AlumniController {
             $data['phone'] ?? null,
             $data['graduation_year'],
             $data['class_name'] ?? null,
+            $this->generateCode(),
             $data['current_occupation'] ?? null,
             $data['current_employer'] ?? null,
             $data['higher_education'] ?? null,
@@ -103,7 +104,7 @@ class AlumniController {
     }
 
     public function update($id, $data) {
-        $this->rbac->requirePermission('alumni.update');
+        RBACMiddleware::requirePermission('alumni.update');
         
         $fields = [];
         $values = [];
@@ -134,7 +135,7 @@ class AlumniController {
     }
 
     public function destroy($id) {
-        $this->rbac->requirePermission('alumni.delete');
+        RBACMiddleware::requirePermission('alumni.delete');
         
         $stmt = $this->db->prepare("DELETE FROM alumni WHERE id = ?");
         if ($stmt->execute([$id])) {
@@ -163,7 +164,16 @@ class AlumniController {
         $stmt->execute([$schoolId]);
         $stats['by_year'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return $this->success($stats);
+        return ApiResponse::wrap($stats, 'alumni');
+    }
+
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
     }
 
     private function success($data, $message = 'Success') {

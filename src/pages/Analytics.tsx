@@ -53,7 +53,7 @@ interface AnalyticsMetrics {
 }
 
 interface Prediction {
-  id: number;
+  entity_code: string;
   type: "warning" | "success" | "info";
   title: string;
   description: string;
@@ -290,7 +290,7 @@ const Analytics = () => {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 {predictions.map((pred) => (
-                  <div key={pred.id} className={`p-4 rounded-lg border ${
+                  <div key={pred.entity_code} className={`p-4 rounded-lg border ${
                     pred.type === "warning" ? "border-warning/50 bg-warning/5" :
                     pred.type === "success" ? "border-success/50 bg-success/5" :
                     "border-primary/50 bg-primary/5"

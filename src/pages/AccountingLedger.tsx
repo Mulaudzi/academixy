@@ -35,7 +35,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 
 interface LedgerEntry {
-  id: string;
+  entity_code: string;
   date: string;
   reference: string;
   description: string;
@@ -223,7 +223,7 @@ const AccountingLedger = () => {
                   </TableHeader>
                   <TableBody>
                     {filteredLedger.map((entry, index) => (
-                      <motion.tr key={entry.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }}>
+                      <motion.tr key={entry.entity_code} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }}>
                         <TableCell>{entry.date}</TableCell>
                         <TableCell className="font-mono text-sm">{entry.reference}</TableCell>
                         <TableCell>{entry.description}</TableCell>

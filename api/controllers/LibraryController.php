@@ -6,6 +6,8 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class LibraryController {
     private $db;
@@ -15,18 +17,22 @@ class LibraryController {
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
         $this->auth = new AuthMiddleware();
-        $this->rbac = new RBACMiddleware();
     }
 
     public function getBooks($params = []) {
+        $payload = RBACMiddleware::requirePermission('library.view');
+        
         $page = isset($params['page']) ? (int)$params['page'] : 1;
         $limit = isset($params['limit']) ? min((int)$params['limit'], 100) : 20;
         $offset = ($page - 1) * $limit;
         $search = isset($params['search']) ? trim($params['search']) : '';
         $category = isset($params['category']) ? trim($params['category']) : '';
 
-        $where = "WHERE 1=1";
-        $bindParams = [];
+        // MANDATORY: Always enforce school_id from authenticated payload
+        $schoolId = $payload['school_id'];
+        
+        $where = "WHERE school_id = ?";
+        $bindParams = [$schoolId];
 
         if ($search) {
             $where .= " AND (title LIKE ? OR author LIKE ? OR isbn LIKE ?)";
@@ -51,17 +57,16 @@ class LibraryController {
         $stmt->execute($bindParams);
         $books = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return $this->success([
-            'books' => $books,
-            'pagination' => ['total' => $total, 'page' => $page, 'limit' => $limit, 'pages' => ceil($total / $limit)]
-        ]);
+        return ApiResponse::success($books, 'Library books retrieved successfully', 
+            ['total' => $total, 'page' => $page, 'limit' => $limit, 'pages' => ceil($total / $limit)]
+        );
     }
 
     public function addBook($data) {
-        $this->rbac->requirePermission('library.create');
+        RBACMiddleware::requirePermission('library.create');
         
-        $sql = "INSERT INTO library_books (school_id, isbn, title, author, publisher, publication_year, category, genre, location, total_copies, available_copies, description)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        $sql = "INSERT INTO library_books (school_id, isbn, title, author, publisher, publication_year, category, genre, location, total_copies, available_copies, description, book_code)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $copies = $data['total_copies'] ?? 1;
@@ -77,19 +82,20 @@ class LibraryController {
             $data['location'] ?? null,
             $copies,
             $copies,
-            $data['description'] ?? null
+            $data['description'] ?? null,
+            $this->generateCode()
         ]);
 
         $insertId = $this->db->lastInsertId();
         if ($insertId) {
-            return $this->success(['id' => $insertId], 'Book added successfully');
+            return ApiResponse::wrap(['id' => $insertId], 'Book added successfully');
         }
 
         return $this->error('Failed to add book', 500);
     }
 
     public function updateBook($id, $data) {
-        $this->rbac->requirePermission('library.update');
+        RBACMiddleware::requirePermission('library.edit');
         
         $fields = [];
         $values = [];
@@ -118,7 +124,7 @@ class LibraryController {
     }
 
     public function deleteBook($id) {
-        $this->rbac->requirePermission('library.delete');
+        RBACMiddleware::requirePermission('library.delete');
         
         $stmt = $this->db->prepare("DELETE FROM library_books WHERE id = ?");
         if ($stmt->execute([$id])) {
@@ -129,9 +135,9 @@ class LibraryController {
     }
 
     public function issueBook($data) {
-        $this->rbac->requirePermission('library.issue');
+        RBACMiddleware::requirePermission('library.issue');
         
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
 
         // Check book availability
         $stmt = $this->db->prepare("SELECT available_copies FROM library_books WHERE id = ?");
@@ -175,7 +181,7 @@ class LibraryController {
     }
 
     public function returnBook($issueId) {
-        $this->rbac->requirePermission('library.return');
+        RBACMiddleware::requirePermission('library.return');
         
         $stmt = $this->db->prepare("SELECT * FROM library_issues WHERE id = ? AND status = 'issued'");
         $stmt->execute([$issueId]);
@@ -202,7 +208,7 @@ class LibraryController {
             $stmt->execute([$issue['book_id']]);
 
             $this->db->commit();
-            return $this->success(['fine' => $fine], 'Book returned successfully');
+            return ApiResponse::wrap(['fine' => $fine], 'Book returned successfully');
 
         } catch (Exception $e) {
             $this->db->rollBack();
@@ -225,7 +231,56 @@ class LibraryController {
         $stmt->execute([$schoolId]);
         $overdue = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return $this->success($overdue);
+        return ApiResponse::wrap($overdue, 'libraries');
+    }
+
+    public function getIssues($params = []) {
+        $payload = RBACMiddleware::requirePermission('library.view');
+        $schoolId = $payload['school_id'];
+        
+        $sql = "SELECT * FROM library_books WHERE school_id = ? LIMIT 100";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([$schoolId]);
+        $issues = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        
+        return ApiResponse::wrap($issues, 'libraries');
+    }
+
+    public function getStats($schoolId) {
+        $payload = RBACMiddleware::requirePermission('library.view');
+        
+        // Verify school access
+        if ($payload['school_id'] != $schoolId) {
+            return $this->error('Unauthorized', 403);
+        }
+
+        $stats = [
+            'total_books' => 0,
+            'available_copies' => 0,
+            'issued_copies' => 0,
+            'overdue_count' => 0
+        ];
+
+        $sql = "SELECT COUNT(*) as count, SUM(available_copies) as available FROM library_books WHERE school_id = ?";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([$schoolId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        
+        if ($row) {
+            $stats['total_books'] = $row['count'] ?? 0;
+            $stats['available_copies'] = $row['available'] ?? 0;
+        }
+
+        return ApiResponse::wrap($stats, 'libraries');
+    }
+
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
     }
 
     private function success($data, $message = 'Success') {

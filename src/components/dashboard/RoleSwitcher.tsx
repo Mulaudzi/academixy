@@ -12,7 +12,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 
-export type UserRole = "developer" | "master" | "admin" | "teacher" | "student" | "parent" | "staff";
+export type UserRole = "developer" | "owner" | "master" | "admin" | "teacher" | "student" | "parent" | "staff";
 
 interface RoleConfig {
   label: string;
@@ -27,6 +27,12 @@ const roleConfigs: Record<UserRole, RoleConfig> = {
     icon: Code2,
     color: "bg-purple-500/10 text-purple-500 border-purple-500/20",
     description: "Full system access with dev tools",
+  },
+  owner: {
+    label: "Owner",
+    icon: Crown,
+    color: "bg-rose-500/10 text-rose-500 border-rose-500/20",
+    description: "Platform owner & business management",
   },
   master: {
     label: "Master",

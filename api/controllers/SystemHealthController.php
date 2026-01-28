@@ -119,7 +119,12 @@ class SystemHealthController {
             http_response_code(503);
         }
         
-        return $health;
+        // Wrap in proper response format
+        return [
+            'success' => true,
+            'message' => 'System health check',
+            'data' => $health
+        ];
     }
     
     /**
@@ -213,7 +218,12 @@ class SystemHealthController {
         // Update response time
         $health['response_time_ms'] = round((microtime(true) - $startTime) * 1000, 2);
         
-        return $health;
+        // Wrap in proper response format
+        return [
+            'success' => true,
+            'message' => 'Detailed health check',
+            'data' => $health
+        ];
     }
     
     /**

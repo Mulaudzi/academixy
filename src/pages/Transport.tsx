@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import {
   Bus,
   Plus,
@@ -7,6 +8,7 @@ import {
   Users,
   Clock,
   Phone,
+  Eye,
   Edit,
   Trash2,
   MoreVertical,
@@ -55,7 +57,7 @@ import { DeleteConfirmationModal } from "@/components/modals";
 import api from "@/lib/api";
 
 interface Vehicle {
-  id: string;
+  entity_code: string;
   registration: string;
   make: string;
   model: string;
@@ -68,7 +70,7 @@ interface Vehicle {
 }
 
 interface Route {
-  id: string;
+  entity_code: string;
   name: string;
   start_point: string;
   end_point: string;
@@ -112,6 +114,15 @@ const Transport = () => {
     route_id: ""
   });
 
+  const [newRoute, setNewRoute] = useState({
+    name: "",
+    start_point: "",
+    end_point: "",
+    morning_departure: "",
+    afternoon_departure: "",
+    stops: ""
+  });
+
   useEffect(() => {
     fetchData();
   }, []);
@@ -119,10 +130,11 @@ const Transport = () => {
   const fetchData = async () => {
     setLoading(true);
     try {
+      const schoolId = localStorage.getItem("school_id") || "1";
       const [vehiclesRes, routesRes, statsRes] = await Promise.all([
-        api.getVehicles({ school_id: 1 }),
-        api.getRoutes({ school_id: 1 }),
-        api.getTransportStats(1)
+        api.getVehicles({ school_id: schoolId }),
+        api.getRoutes({ school_id: schoolId }),
+        api.getTransportStats(schoolId)
       ]);
 
       if (vehiclesRes.success) {
@@ -155,9 +167,10 @@ const Transport = () => {
   const handleAddVehicle = async () => {
     setIsSaving(true);
     try {
+      const schoolId = localStorage.getItem("school_id") || "1";
       const response = await api.addVehicle({
         ...newVehicle,
-        school_id: 1,
+        school_id: schoolId,
         status: "active",
         current_students: 0
       });
@@ -178,6 +191,39 @@ const Transport = () => {
     }
   };
 
+  const handleAddRoute = async () => {
+    setIsSaving(true);
+    try {
+      if (!newRoute.name || !newRoute.start_point || !newRoute.end_point || !newRoute.morning_departure || !newRoute.afternoon_departure) {
+        toast.error("Please fill in all required fields");
+        setIsSaving(false);
+        return;
+      }
+
+      const schoolId = localStorage.getItem("school_id") || "1";
+      const response = await api.addRoute({
+        ...newRoute,
+        school_id: schoolId,
+        stops: newRoute.stops ? newRoute.stops.split(",").map(s => s.trim()).filter(s => s) : [],
+        status: "active"
+      });
+
+      if (response.success) {
+        toast.success("Route added successfully");
+        setIsAddRouteOpen(false);
+        setNewRoute({ name: "", start_point: "", end_point: "", morning_departure: "", afternoon_departure: "", stops: "" });
+        fetchData();
+      } else {
+        toast.error(response.message || "Failed to add route");
+      }
+    } catch (error) {
+      console.error("Failed to add route:", error);
+      toast.error("Failed to add route");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const handleDeleteClick = (vehicle: Vehicle) => {
     setVehicleToDelete(vehicle);
     setDeleteModalOpen(true);
@@ -187,9 +233,9 @@ const Transport = () => {
     if (!vehicleToDelete) return;
     setIsDeleting(true);
     try {
-      const response = await api.deleteVehicle(vehicleToDelete.id);
+      const response = await api.deleteVehicle(vehicleToDelete.entity_code);
       if (response.success) {
-        setVehicles(vehicles.filter(v => v.id !== vehicleToDelete.id));
+        setVehicles(vehicles.filter(v => v.entity_code !== vehicleToDelete.entity_code));
         toast.success(`Vehicle ${vehicleToDelete.registration} has been deleted.`);
       } else {
         toast.error(response.message || "Failed to delete vehicle");
@@ -223,16 +269,62 @@ const Transport = () => {
               <DialogContent>
                 <DialogHeader><DialogTitle>Add New Route</DialogTitle></DialogHeader>
                 <div className="space-y-4 mt-4">
-                  <div><Label>Route Name</Label><Input placeholder="e.g., Route A - Northern Suburbs" /></div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div><Label>Start Point</Label><Input placeholder="School" /></div>
-                    <div><Label>End Point</Label><Input placeholder="Final destination" /></div>
+                  <div>
+                    <Label>Route Name</Label>
+                    <Input 
+                      value={newRoute.name}
+                      onChange={(e) => setNewRoute({...newRoute, name: e.target.value})}
+                      placeholder="e.g., Route A - Northern Suburbs" 
+                    />
                   </div>
                   <div className="grid grid-cols-2 gap-4">
-                    <div><Label>Morning Departure</Label><Input type="time" /></div>
-                    <div><Label>Afternoon Departure</Label><Input type="time" /></div>
+                    <div>
+                      <Label>Start Point</Label>
+                      <Input 
+                        value={newRoute.start_point}
+                        onChange={(e) => setNewRoute({...newRoute, start_point: e.target.value})}
+                        placeholder="School" 
+                      />
+                    </div>
+                    <div>
+                      <Label>End Point</Label>
+                      <Input 
+                        value={newRoute.end_point}
+                        onChange={(e) => setNewRoute({...newRoute, end_point: e.target.value})}
+                        placeholder="Final destination" 
+                      />
+                    </div>
                   </div>
-                  <Button className="w-full" onClick={() => { setIsAddRouteOpen(false); toast.success("Route added"); }}>Add Route</Button>
+                  <div>
+                    <Label>Stops (comma-separated)</Label>
+                    <Input 
+                      value={newRoute.stops}
+                      onChange={(e) => setNewRoute({...newRoute, stops: e.target.value})}
+                      placeholder="Stop 1, Stop 2, Stop 3" 
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <Label>Morning Departure</Label>
+                      <Input 
+                        type="time"
+                        value={newRoute.morning_departure}
+                        onChange={(e) => setNewRoute({...newRoute, morning_departure: e.target.value})}
+                      />
+                    </div>
+                    <div>
+                      <Label>Afternoon Departure</Label>
+                      <Input 
+                        type="time"
+                        value={newRoute.afternoon_departure}
+                        onChange={(e) => setNewRoute({...newRoute, afternoon_departure: e.target.value})}
+                      />
+                    </div>
+                  </div>
+                  <Button className="w-full" onClick={handleAddRoute} disabled={isSaving}>
+                    {isSaving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                    Add Route
+                  </Button>
                 </div>
               </DialogContent>
             </Dialog>
@@ -302,7 +394,7 @@ const Transport = () => {
                     <Select value={newVehicle.route_id} onValueChange={(v) => setNewVehicle({...newVehicle, route_id: v})}>
                       <SelectTrigger><SelectValue placeholder="Select route" /></SelectTrigger>
                       <SelectContent>
-                        {routes.map((r) => (<SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>))}
+                        {routes.map((r) => (<SelectItem key={r.entity_code} value={r.entity_code}>{r.name}</SelectItem>))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -438,7 +530,7 @@ const Transport = () => {
                     </TableHeader>
                     <TableBody>
                       {filteredVehicles.map((vehicle) => (
-                        <TableRow key={vehicle.id}>
+                        <TableRow key={vehicle.entity_code}>
                           <TableCell>
                             <div>
                               <p className="font-medium">{vehicle.registration}</p>
@@ -464,6 +556,11 @@ const Transport = () => {
                             <DropdownMenu>
                               <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><MoreVertical className="w-4 h-4" /></Button></DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
+                                <DropdownMenuItem asChild>
+                                  <Link to={`/dashboard/transport/${vehicle.entity_code}`}>
+                                    <Eye className="w-4 h-4 mr-2" /> View
+                                  </Link>
+                                </DropdownMenuItem>
                                 <DropdownMenuItem><Edit className="w-4 h-4 mr-2" /> Edit</DropdownMenuItem>
                                 <DropdownMenuItem className="text-destructive" onClick={() => handleDeleteClick(vehicle)}>
                                   <Trash2 className="w-4 h-4 mr-2" /> Delete
@@ -510,7 +607,7 @@ const Transport = () => {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {routes.map((route) => (
-                  <Card key={route.id}>
+                  <Card key={route.entity_code}>
                     <CardHeader className="pb-3">
                       <div className="flex items-center justify-between">
                         <CardTitle className="text-lg">{route.name}</CardTitle>

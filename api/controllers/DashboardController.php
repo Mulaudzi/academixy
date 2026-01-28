@@ -20,7 +20,7 @@ class DashboardController {
      * GET /api/dashboard/{role}/metrics
      */
     public function getMetrics($role) {
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         $schoolId = $_GET['school_id'] ?? $user['school_id'] ?? 1;
 
         try {
@@ -56,7 +56,7 @@ class DashboardController {
      * GET /api/messages/unread
      */
     public function getUnreadMessages() {
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         
         try {
             // Get unread message count from chat_messages
@@ -105,7 +105,7 @@ class DashboardController {
      * GET /api/dashboard/activity
      */
     public function getRecentActivity() {
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         $limit = $_GET['limit'] ?? 10;
 
         try {
@@ -706,17 +706,56 @@ class DashboardController {
     }
 
     private function getStudentAttendanceHistory($studentId) {
-        $weeks = ['Week 1', 'Week 2', 'Week 3', 'Week 4', 'Week 5', 'Week 6'];
-        return array_map(function($week) {
-            return ['name' => $week, 'value' => rand(80, 100)];
-        }, $weeks);
+        try {
+            // Get attendance for last 6 weeks
+            $stmt = $this->db->prepare("
+                SELECT DATE_FORMAT(DATE_SUB(a.date, INTERVAL (WEEKDAY(a.date)) DAY), '%Y-W%u') as week,
+                       COUNT(*) as total_days,
+                       SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END) as present_days,
+                       ROUND((SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END) / COUNT(*)) * 100) as percentage
+                FROM attendance a
+                WHERE a.student_id = ? AND a.date >= DATE_SUB(NOW(), INTERVAL 6 WEEK)
+                GROUP BY week
+                ORDER BY week DESC
+            ");
+            $stmt->execute([$studentId]);
+            $results = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            
+            // Format for chart
+            return array_map(function($row, $index) {
+                return [
+                    'name' => 'Week ' . ($index + 1),
+                    'value' => (int)$row['percentage'] ?? 80,
+                    'total_days' => (int)$row['total_days'],
+                    'present_days' => (int)$row['present_days']
+                ];
+            }, $results, array_keys($results));
+        } catch (Exception $e) {
+            return [];
+        }
     }
 
     private function getStudentDeadlines($studentId) {
-        return [
-            ['id' => 1, 'title' => 'Math Assignment Ch. 5', 'due' => 'Tomorrow', 'status' => 'in_progress'],
-            ['id' => 2, 'title' => 'Science Lab Report', 'due' => 'Dec 5', 'status' => 'pending']
-        ];
+        try {
+            // Get pending assignments and tasks with deadlines
+            $stmt = $this->db->prepare("
+                SELECT a.id, a.title, a.due_date, 'assignment' as type,
+                       CASE WHEN a.due_date <= DATE_ADD(NOW(), INTERVAL 1 DAY) THEN 'urgent'
+                            WHEN a.due_date <= DATE_ADD(NOW(), INTERVAL 7 DAY) THEN 'soon'
+                            ELSE 'pending' END as status
+                FROM assignments a
+                JOIN assignment_students asn ON a.id = asn.assignment_id
+                WHERE asn.student_id = ? 
+                      AND a.due_date > NOW()
+                      AND asn.submission_id IS NULL
+                ORDER BY a.due_date ASC
+                LIMIT 10
+            ");
+            $stmt->execute([$studentId]);
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Exception $e) {
+            return [];
+        }
     }
 
     private function getStudentExtracurriculars($studentId) {
@@ -750,18 +789,88 @@ class DashboardController {
     }
 
     private function getChildAttendanceAlerts($studentId) {
-        return [];
+        try {
+            // Get current month attendance rate
+            $stmt = $this->db->prepare("
+                SELECT 
+                    ROUND((SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) / COUNT(*)) * 100) as current_rate,
+                    COUNT(*) as total_days,
+                    SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) as absent_days
+                FROM attendance
+                WHERE student_id = ? AND MONTH(date) = MONTH(NOW()) AND YEAR(date) = YEAR(NOW())
+            ");
+            $stmt->execute([$studentId]);
+            $result = $stmt->fetch(PDO::FETCH_ASSOC);
+            
+            $alerts = [];
+            if ($result && $result['current_rate'] < 75) {
+                $alerts[] = [
+                    'type' => 'low_attendance',
+                    'message' => 'Attendance below 75%',
+                    'current_rate' => $result['current_rate'],
+                    'absent_days' => $result['absent_days']
+                ];
+            }
+            
+            return $alerts;
+        } catch (Exception $e) {
+            return [];
+        }
     }
 
     private function getParentPaymentHistory($userId) {
-        $months = ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-        return array_map(function($month) {
-            return ['name' => $month, 'value' => rand(10000, 20000)];
-        }, $months);
+        try {
+            // Get payment history for last 6 months grouped by month
+            $stmt = $this->db->prepare("
+                SELECT 
+                    DATE_FORMAT(p.payment_date, '%b') as month,
+                    SUM(p.amount) as total_amount,
+                    COUNT(*) as payment_count
+                FROM payments p
+                JOIN students s ON p.student_id = s.id
+                JOIN student_parents sp ON s.id = sp.student_id
+                JOIN parents par ON sp.parent_id = par.id
+                WHERE par.user_id = ? AND p.payment_date >= DATE_SUB(NOW(), INTERVAL 6 MONTH)
+                GROUP BY DATE_FORMAT(p.payment_date, '%Y-%m')
+                ORDER BY p.payment_date DESC
+            ");
+            $stmt->execute([$userId]);
+            $results = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            
+            return array_map(function($row) {
+                return [
+                    'name' => $row['month'],
+                    'value' => (int)$row['total_amount'],
+                    'payment_count' => (int)$row['payment_count']
+                ];
+            }, $results);
+        } catch (Exception $e) {
+            return [];
+        }
     }
 
     private function getChildrenEvents($children) {
-        return [];
+        if (empty($children)) {
+            return [];
+        }
+        
+        try {
+            $childIds = array_column($children, 'id');
+            $placeholders = implode(',', array_fill(0, count($childIds), '?'));
+            
+            $stmt = $this->db->prepare("
+                SELECT e.id, e.title, e.description, e.event_date, e.location, 'event' as type
+                FROM events e
+                JOIN event_attendees ea ON e.id = ea.event_id
+                WHERE ea.student_id IN ($placeholders) AND e.event_date > NOW()
+                ORDER BY e.event_date ASC
+                LIMIT 10
+            ");
+            $stmt->execute($childIds);
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Exception $e) {
+            return [];
+        }
     }
 
     private function getParentOutstandingFees($userId) {

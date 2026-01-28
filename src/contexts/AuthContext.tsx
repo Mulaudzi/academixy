@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import api from "@/lib/api";
 import { toast } from "sonner";
 
-export type UserRole = "developer" | "master" | "admin" | "teacher" | "student" | "parent" | "staff";
+export type UserRole = "developer" | "owner" | "master" | "admin" | "teacher" | "student" | "parent" | "staff";
 
 export interface User {
   id: number;
@@ -43,6 +43,12 @@ export const roleVisibility: Record<UserRole, {
     widgets: ["all"],
     canManage: ["all"],
     canView: ["all"],
+  },
+  owner: {
+    sidebar: ["dashboard", "school_groups", "people", "academics", "finance", "communication", "settings", "reports", "subscriptions"],
+    widgets: ["all_schools_stats", "school_groups", "subscriptions", "platform_analytics"],
+    canManage: ["school_groups", "subscriptions", "users", "settings"],
+    canView: ["all_schools", "all_students", "all_parents", "all_staff", "all_teachers", "financial_reports", "platform_reports"],
   },
   master: {
     sidebar: ["dashboard", "people", "academics", "attendance", "finance", "communication", "campus", "advanced", "settings", "schools"],

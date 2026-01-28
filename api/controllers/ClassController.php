@@ -5,6 +5,8 @@
 
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
 
 class ClassController {
     private $db;
@@ -61,8 +63,7 @@ class ClassController {
         $stmt->execute($bindings);
         $classes = $stmt->fetchAll();
 
-        return $this->success([
-            'classes' => $classes,
+        return ApiResponse::wrap(['classes' => $classes,
             'meta' => [
                 'total' => $total,
                 'page' => $page,
@@ -138,7 +139,7 @@ class ClassController {
         $stmt->execute([$id]);
         $class['timetable'] = $stmt->fetchAll();
 
-        return $this->success($class);
+        return ApiResponse::wrap($class, 'classes');
     }
 
     public function store($data) {
@@ -164,8 +165,8 @@ class ClassController {
         $stmt = $this->db->prepare("
             INSERT INTO classes (
                 school_id, name, grade, section, class_teacher_id,
-                capacity, academic_year, status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', NOW())
+                capacity, academic_year, class_code, status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
         ");
         $stmt->execute([
             $payload['school_id'],
@@ -174,7 +175,8 @@ class ClassController {
             $data['section'] ?? null,
             $data['class_teacher_id'] ?? null,
             $data['capacity'] ?? 40,
-            $data['academic_year'] ?? date('Y')
+            $data['academic_year'] ?? date('Y'),
+            $this->generateCode()
         ]);
 
         $classId = $this->db->lastInsertId();
@@ -189,7 +191,12 @@ class ClassController {
 
         $this->logAudit($payload['user_id'], 'class_create', "Created class: {$data['name']}");
 
-        return $this->success(['id' => $classId], 'Class created successfully', 201);
+        // Fetch and return the created class with code
+        $stmt = $this->db->prepare("SELECT * FROM classes WHERE id = ? AND school_id = ?");
+        $stmt->execute([$classId, $payload['school_id']]);
+        $newClass = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return ApiResponse::wrap($newClass, 'Class created successfully', 201);
     }
 
     public function update($id, $data) {
@@ -304,7 +311,7 @@ class ClassController {
             'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Grade 9',
             'Grade 10', 'Grade 11', 'Grade 12'
         ];
-        return $this->success($grades);
+        return ApiResponse::wrap($grades, 'classes');
     }
 
     public function getAssociations($id) {
@@ -386,20 +393,31 @@ class ClassController {
             $warnings[] = "Class has {$assignmentsCount} assignment(s) that will be orphaned";
         }
 
-        return $this->success([
-            'associations' => $associations,
+        return ApiResponse::wrap(['associations' => $associations,
             'warnings' => $warnings,
             'canDelete' => $canDelete,
             'totalAssociations' => array_sum(array_column($associations, 'count'))
         ]);
     }
 
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
+    }
+
     private function logAudit($userId, $action, $details) {
+        // Generate unique identifier (13 characters: alphanumeric)
+        $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
+        
         $stmt = $this->db->prepare("
-            INSERT INTO audit_logs (user_id, action, details, ip_address, created_at)
-            VALUES (?, ?, ?, ?, NOW())
+            INSERT INTO audit_logs (log_code, user_id, action, details, ip_address, created_at)
+            VALUES (?, ?, ?, ?, ?, NOW())
         ");
-        $stmt->execute([$userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
+        $stmt->execute([$logCode, $userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
     }
 
     private function success($data, $message = 'Success', $code = 200) {

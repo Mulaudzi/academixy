@@ -28,7 +28,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import api from "@/lib/api";
 
 interface ReportTemplate {
-  id: number;
+  entity_code: string;
   name: string;
   description: string;
   category: string;
@@ -276,7 +276,7 @@ const Reports = () => {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {filteredReports.map((report) => (
-                  <Card key={report.id} className="hover:shadow-lg transition-shadow">
+                  <Card key={report.entity_code} className="hover:shadow-lg transition-shadow">
                     <CardHeader className="pb-3">
                       <div className="flex items-start justify-between">
                         <Badge className={getCategoryColor(report.category)}>{report.category}</Badge>
@@ -296,9 +296,9 @@ const Reports = () => {
                             size="sm" 
                             variant="outline" 
                             onClick={() => handleGenerate(report, "PDF")}
-                            disabled={generating === report.id}
+                            disabled={generating === report.entity_code}
                           >
-                            {generating === report.id ? (
+                            {generating === report.entity_code ? (
                               <Loader2 className="w-4 h-4 mr-1 animate-spin" />
                             ) : (
                               <FileText className="w-4 h-4 mr-1" />
@@ -311,9 +311,9 @@ const Reports = () => {
                             size="sm" 
                             variant="outline" 
                             onClick={() => handleGenerate(report, "Excel")}
-                            disabled={generating === report.id}
+                            disabled={generating === report.entity_code}
                           >
-                            {generating === report.id ? (
+                            {generating === report.entity_code ? (
                               <Loader2 className="w-4 h-4 mr-1 animate-spin" />
                             ) : (
                               <FileSpreadsheet className="w-4 h-4 mr-1" />

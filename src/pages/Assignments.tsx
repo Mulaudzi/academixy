@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import {
   ClipboardList,
   Plus,
   Search,
   Calendar,
   Clock,
+  Eye,
   Edit,
   Trash2,
   MoreVertical,
@@ -52,7 +54,7 @@ import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
 
 interface Assignment {
-  id: string;
+  entity_code: string;
   title: string;
   subject: string;
   class: string;
@@ -146,11 +148,16 @@ const mockAssignments: Assignment[] = [
 ];
 
 const Assignments = () => {
-  const [assignments, setAssignments] = useState<Assignment[]>(mockAssignments);
+  const [assignments, setAssignments] = useState<Assignment[]>(() => {
+    const stored = localStorage.getItem("assignments");
+    return stored ? JSON.parse(stored) : mockAssignments;
+  });
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isSubmissionsOpen, setIsSubmissionsOpen] = useState(false);
+  const [selectedAssignment, setSelectedAssignment] = useState<Assignment | null>(null);
   const [newAssignment, setNewAssignment] = useState({
     title: "",
     subject: "",
@@ -160,6 +167,11 @@ const Assignments = () => {
     totalMarks: 50,
     type: "homework" as const,
   });
+
+  // Save assignments to localStorage whenever they change
+  useEffect(() => {
+    localStorage.setItem("assignments", JSON.stringify(assignments));
+  }, [assignments]);
 
   const filteredAssignments = assignments.filter((assignment) => {
     const matchesSearch =
@@ -188,6 +200,11 @@ const Assignments = () => {
   const handleDelete = (id: string) => {
     setAssignments(assignments.filter((a) => a.id !== id));
     toast.success("Assignment deleted");
+  };
+
+  const handleViewSubmissions = (assignment: Assignment) => {
+    setSelectedAssignment(assignment);
+    setIsSubmissionsOpen(true);
   };
 
   const getTypeColor = (type: string) => {
@@ -280,11 +297,14 @@ const Assignments = () => {
                 <div className="grid grid-cols-3 gap-4">
                   <div>
                     <Label>Due Date</Label>
-                    <Input
-                      type="date"
-                      value={newAssignment.dueDate}
-                      onChange={(e) => setNewAssignment({ ...newAssignment, dueDate: e.target.value })}
-                    />
+                    <div className="relative">
+                      <Input
+                        type="date"
+                        value={newAssignment.dueDate}
+                        onChange={(e) => setNewAssignment({ ...newAssignment, dueDate: e.target.value })}
+                        className="w-full cursor-pointer"
+                      />
+                    </div>
                   </div>
                   <div>
                     <Label>Total Marks</Label>
@@ -439,7 +459,7 @@ const Assignments = () => {
               </TableHeader>
               <TableBody>
                 {filteredAssignments.map((assignment) => (
-                  <TableRow key={assignment.id}>
+                  <TableRow key={assignment.entity_code}>
                     <TableCell>
                       <div>
                         <p className="font-medium">{assignment.title}</p>
@@ -498,7 +518,12 @@ const Assignments = () => {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem>
+                          <DropdownMenuItem asChild>
+                            <Link to={`/dashboard/assignments/${assignment.entity_code}`}>
+                              <Eye className="w-4 h-4 mr-2" /> View
+                            </Link>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleViewSubmissions(assignment)}>
                             <FileText className="w-4 h-4 mr-2" /> View Submissions
                           </DropdownMenuItem>
                           <DropdownMenuItem>
@@ -519,6 +544,45 @@ const Assignments = () => {
             </Table>
           </CardContent>
         </Card>
+
+        {/* Submissions Dialog */}
+        <Dialog open={isSubmissionsOpen} onOpenChange={setIsSubmissionsOpen}>
+          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="font-display text-xl">
+                {selectedAssignment?.title} - Submissions
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="grid grid-cols-3 gap-4">
+                <Card>
+                  <CardContent className="p-4 text-center">
+                    <p className="text-2xl font-bold">{selectedAssignment?.totalStudents}</p>
+                    <p className="text-sm text-muted-foreground">Total Students</p>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardContent className="p-4 text-center">
+                    <p className="text-2xl font-bold text-success">{selectedAssignment?.submitted}</p>
+                    <p className="text-sm text-muted-foreground">Submitted</p>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardContent className="p-4 text-center">
+                    <p className="text-2xl font-bold text-primary">{selectedAssignment?.graded}</p>
+                    <p className="text-sm text-muted-foreground">Graded</p>
+                  </CardContent>
+                </Card>
+              </div>
+              <div className="text-sm text-muted-foreground">
+                <p><strong>Class:</strong> {selectedAssignment?.class}</p>
+                <p><strong>Subject:</strong> {selectedAssignment?.subject}</p>
+                <p><strong>Due Date:</strong> {selectedAssignment?.dueDate}</p>
+                <p><strong>Total Marks:</strong> {selectedAssignment?.totalMarks}</p>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
     </DashboardLayout>
   );

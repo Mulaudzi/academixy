@@ -33,6 +33,9 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [chatOpen, setChatOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(() => {
     if (typeof window !== 'undefined') {
+      const stored = localStorage.getItem('theme-mode');
+      if (stored === 'dark') return true;
+      if (stored === 'light') return false;
       return document.documentElement.classList.contains('dark');
     }
     return false;
@@ -56,8 +59,10 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     setDarkMode(newMode);
     if (newMode) {
       document.documentElement.classList.add('dark');
+      localStorage.setItem('theme-mode', 'dark');
     } else {
       document.documentElement.classList.remove('dark');
+      localStorage.setItem('theme-mode', 'light');
     }
   };
 

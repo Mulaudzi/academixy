@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   User,
@@ -19,6 +19,7 @@ import {
   Star,
   FileText,
   Loader2,
+  Trash2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -33,7 +34,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 
 interface TeacherData {
-  id: string;
+  entity_code: string;
   firstName: string;
   lastName: string;
   dateOfBirth: string;
@@ -61,9 +62,12 @@ interface TeacherData {
 
 const TeacherProfile = () => {
   const { id } = useParams();
+  const navigate = useNavigate();
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [teacher, setTeacher] = useState<TeacherData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -75,11 +79,11 @@ const TeacherProfile = () => {
       setError(null);
       
       try {
-        const response = await api.getTeacher(parseInt(id));
+        const response = await api.getTeacher(String(id));
         if (response.success && response.data) {
           const data = (response.data as any).teacher || response.data;
           setTeacher({
-            id: String(data.id || id),
+            id: String(data.entity_code || id),
             firstName: data.first_name || '',
             lastName: data.last_name || '',
             dateOfBirth: data.date_of_birth || '',
@@ -123,17 +127,17 @@ const TeacherProfile = () => {
     
     setSaving(true);
     try {
-      const response = await api.updateTeacher(parseInt(teacher.id), {
-        first_name: teacher.firstName,
-        last_name: teacher.lastName,
-        email: teacher.email,
-        phone: teacher.phone,
-        address: teacher.address,
-        date_of_birth: teacher.dateOfBirth,
-        gender: teacher.gender,
-        department: teacher.department,
-        designation: teacher.designation,
-        status: teacher.status,
+      const response = await api.updateTeacher(String(teacher?.id || ''), {
+        first_name: teacher?.firstName,
+        last_name: teacher?.lastName,
+        email: teacher?.email,
+        phone: teacher?.phone,
+        address: teacher?.address,
+        date_of_birth: teacher?.dateOfBirth,
+        gender: teacher?.gender,
+        department: teacher?.department,
+        designation: teacher?.designation,
+        status: teacher?.status,
       });
       
       if (response.success) {
@@ -147,6 +151,27 @@ const TeacherProfile = () => {
       toast.error("Failed to update profile");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!teacher) return;
+    setIsDeleting(true);
+    try {
+      const response = await api.deleteTeacher(String(teacher.id || teacher.entity_code));
+      if (response && response.success) {
+        toast.success("Teacher deleted successfully");
+        navigate("/dashboard/teachers");
+      } else {
+        toast.error("Failed to delete teacher");
+        setShowDeleteConfirm(false);
+        setIsDeleting(false);
+      }
+    } catch (err) {
+      console.error("Error deleting teacher:", err);
+      toast.error("Failed to delete teacher");
+      setShowDeleteConfirm(false);
+      setIsDeleting(false);
     }
   };
 
@@ -223,7 +248,7 @@ const TeacherProfile = () => {
             </Link>
             <div>
               <h1 className="font-display text-2xl font-bold text-foreground">Teacher Profile</h1>
-              <p className="text-muted-foreground">ID: {teacher.employeeId}</p>
+              <p className="text-muted-foreground">ID: {teacher?.employeeId || 'N/A'}</p>
             </div>
           </div>
           <div className="flex gap-2">
@@ -233,10 +258,16 @@ const TeacherProfile = () => {
                 Save Changes
               </Button>
             ) : (
-              <Button variant="outline" onClick={() => setIsEditing(true)}>
-                <Edit className="w-4 h-4 mr-2" />
-                Edit Profile
-              </Button>
+              <>
+                <Button variant="outline" onClick={() => setIsEditing(true)}>
+                  <Edit className="w-4 h-4 mr-2" />
+                  Edit Profile
+                </Button>
+                <Button variant="destructive" onClick={() => setShowDeleteConfirm(true)}>
+                  <Trash2 className="w-4 h-4 mr-2" />
+                  Delete
+                </Button>
+              </>
             )}
           </div>
         </div>
@@ -247,9 +278,9 @@ const TeacherProfile = () => {
             <div className="flex flex-col md:flex-row gap-6 items-start">
               <div className="relative">
                 <Avatar className="w-32 h-32 border-4 border-primary/20">
-                  <AvatarImage src={teacher.photo} />
+                  <AvatarImage src={teacher?.photo} />
                   <AvatarFallback className="text-3xl bg-primary/10 text-primary">
-                    {teacher.firstName?.[0] || 'T'}{teacher.lastName?.[0] || 'E'}
+                    {teacher?.firstName?.[0] || 'T'}{teacher?.lastName?.[0] || 'E'}
                   </AvatarFallback>
                 </Avatar>
                 {isEditing && (
@@ -261,46 +292,46 @@ const TeacherProfile = () => {
               <div className="flex-1 space-y-4">
                 <div>
                   <h2 className="font-display text-2xl font-bold text-foreground">
-                    {teacher.firstName} {teacher.lastName}
+                    {teacher?.firstName || ''} {teacher?.lastName || ''}
                   </h2>
-                  <p className="text-muted-foreground">{teacher.designation} • {teacher.department}</p>
+                  <p className="text-muted-foreground">{teacher?.designation || 'N/A'} • {teacher?.department || 'N/A'}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Badge variant={teacher.status === "Active" ? "default" : "secondary"}>
-                    {teacher.status}
+                  <Badge variant={teacher?.status === "Active" ? "default" : "secondary"}>
+                    {teacher?.status || 'Unknown'}
                   </Badge>
-                  <Badge variant="outline">{teacher.employeeId}</Badge>
-                  {teacher.yearsExperience > 0 && (
+                  <Badge variant="outline">{teacher?.employeeId || 'N/A'}</Badge>
+                  {(teacher?.yearsExperience || 0) > 0 && (
                     <Badge variant="outline" className="bg-accent/10 text-accent border-accent/20">
-                      {teacher.yearsExperience} Years Experience
+                      {teacher?.yearsExperience || 0} Years Experience
                     </Badge>
                   )}
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <Mail className="w-4 h-4" />
-                    {teacher.email || 'No email'}
+                    {teacher?.email || 'N/A'}
                   </div>
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <Phone className="w-4 h-4" />
-                    {teacher.phone || 'No phone'}
+                    {teacher?.phone || 'N/A'}
                   </div>
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <Calendar className="w-4 h-4" />
-                    Joined: {teacher.hireDate ? new Date(teacher.hireDate).toLocaleDateString() : 'N/A'}
+                    Joined: {teacher?.hireDate ? new Date(teacher.hireDate).toLocaleDateString() : 'N/A'}
                   </div>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4 text-center">
                 <div className="p-4 rounded-lg bg-primary/10">
-                  <p className="text-2xl font-bold text-primary">{teacher.attendance.percentage || 0}%</p>
+                  <p className="text-2xl font-bold text-primary">{teacher?.attendance?.percentage || 0}%</p>
                   <p className="text-xs text-muted-foreground">Attendance</p>
                 </div>
                 <div className="p-4 rounded-lg bg-accent/10">
                   <div className="flex items-center justify-center gap-1">
                     <Star className="w-5 h-5 text-accent fill-accent" />
                     <p className="text-2xl font-bold text-accent">
-                      {teacher.performanceReviews.length > 0 ? teacher.performanceReviews[0].rating.toFixed(1) : 'N/A'}
+                      {(teacher?.performanceReviews?.length || 0) > 0 && teacher?.performanceReviews?.[0]?.rating ? teacher.performanceReviews[0].rating.toFixed(1) : 'N/A'}
                     </p>
                   </div>
                   <p className="text-xs text-muted-foreground">Rating</p>
@@ -312,12 +343,13 @@ const TeacherProfile = () => {
 
         {/* Tabs */}
         <Tabs defaultValue="personal" className="space-y-6">
-          <TabsList className="grid grid-cols-5 w-full max-w-2xl">
+          <TabsList className="grid grid-cols-6 w-full max-w-3xl">
             <TabsTrigger value="personal">Personal</TabsTrigger>
             <TabsTrigger value="qualifications">Qualifications</TabsTrigger>
             <TabsTrigger value="classes">Classes</TabsTrigger>
             <TabsTrigger value="salary">Salary</TabsTrigger>
             <TabsTrigger value="performance">Performance</TabsTrigger>
+            <TabsTrigger value="documents">Documents</TabsTrigger>
           </TabsList>
 
           <TabsContent value="personal" className="space-y-6">
@@ -655,7 +687,88 @@ const TeacherProfile = () => {
               </Card>
             )}
           </TabsContent>
+
+          <TabsContent value="documents" className="space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <FileText className="w-5 h-5" />
+                  Uploaded Documents
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {[
+                    { name: "CV / Resume", icon: FileText },
+                    { name: "Qualifications", icon: FileText },
+                    { name: "Police Clearance", icon: FileText },
+                    { name: "SACE Certificate", icon: FileText },
+                    { name: "Employment Contract", icon: FileText },
+                  ].map((doc) => (
+                    <Card key={doc.name} className="border">
+                      <CardContent className="p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-start gap-3 flex-1">
+                            <doc.icon className="w-5 h-5 text-blue-500 mt-1 flex-shrink-0" />
+                            <div className="flex-1 min-w-0">
+                              <p className="font-medium text-sm">{doc.name}</p>
+                              <p className="text-xs text-muted-foreground mt-1">No document uploaded</p>
+                            </div>
+                          </div>
+                          {isEditing ? (
+                            <Button variant="outline" size="sm">
+                              <Upload className="w-4 h-4" />
+                            </Button>
+                          ) : (
+                            <Badge variant="outline" className="text-xs">Not Available</Badge>
+                          )}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+                
+                {isEditing && (
+                  <div className="mt-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
+                    <p className="text-sm text-blue-800">
+                      <span className="font-medium">Tip:</span> You can upload documents to keep your profile complete and up-to-date.
+                    </p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
         </Tabs>
+
+        {/* Delete Confirmation Dialog */}
+        {showDeleteConfirm && !isEditing && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+            <div className="bg-white p-6 rounded-lg shadow-lg max-w-sm">
+              <h2 className="text-lg font-bold mb-4">Confirm Delete</h2>
+              <p className="text-gray-600 mb-6">
+                Are you sure you want to delete {teacher.firstName} {teacher.lastName}? This action cannot be undone.
+              </p>
+              <div className="flex gap-3 justify-end">
+                <Button
+                  variant="outline"
+                  onClick={() => setShowDeleteConfirm(false)}
+                  disabled={isDeleting}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  onClick={handleDelete}
+                  disabled={isDeleting}
+                  className="gap-2"
+                >
+                  {isDeleting && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Delete Teacher
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </DashboardLayout>
   );

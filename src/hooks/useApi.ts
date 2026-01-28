@@ -7,6 +7,39 @@ interface UseApiState<T> {
   error: string | null;
 }
 
+// Helper function to extract data from nested API response structure
+// The API returns: { success, data: { data: { data: [] } }, meta: { total, page, limit, pages } }
+function extractApiData(response: any): { items: any[]; pagination: any } {
+  if (!response || !response.data) {
+    return { items: [], pagination: null };
+  }
+
+  let data = response.data;
+  
+  // Unwrap nested data structure (data.data.data pattern)
+  if (data && typeof data === 'object' && data.data && !Array.isArray(data)) {
+    data = data.data;
+  }
+  if (data && typeof data === 'object' && data.data && !Array.isArray(data)) {
+    data = data.data;
+  }
+
+  // Extract array (could be the data itself or in a named property)
+  let items: any[] = [];
+  if (Array.isArray(data)) {
+    items = data;
+  } else if (data && typeof data === 'object') {
+    // Try common property names for the array
+    items = data.students || data.teachers || data.parents || data.staff || 
+            data.drivers || data.data || data.items || [];
+  }
+
+  // Get pagination from meta
+  const pagination = response.meta || null;
+
+  return { items, pagination };
+}
+
 export function useApiMutation<T, P = any>() {
   const [state, setState] = useState<UseApiState<T>>({
     data: null,
@@ -40,6 +73,7 @@ export function useApiMutation<T, P = any>() {
 
 export function useStudents() {
   const [students, setStudents] = useState<any[]>([]);
+  const [pagination, setPagination] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,10 +81,15 @@ export function useStudents() {
     setLoading(true);
     setError(null);
     try {
-      const response = await api.getStudents(params);
-      if (response.success && response.data) {
-        const data = response.data as any;
-        setStudents(data?.students || (Array.isArray(data) ? data : []));
+      const response = await api.getStudents({ 
+        page: params?.page || 1, 
+        limit: params?.limit || 500,
+        ...params 
+      });
+      if (response.success) {
+        const { items, pagination } = extractApiData(response);
+        setStudents(items);
+        setPagination(pagination);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch students');
@@ -63,46 +102,47 @@ export function useStudents() {
     try {
       const response = await api.createStudent(data);
       if (response.success) {
-        await fetchStudents();
+        // Don't fetch here - let component handle pagination-aware refetch
         return { success: true, data: response.data };
       }
       return { success: false, error: response.message };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to create student' };
     }
-  }, [fetchStudents]);
+  }, []);
 
-  const updateStudent = useCallback(async (id: number, data: any) => {
+  const updateStudent = useCallback(async (code: string, data: any) => {
     try {
-      const response = await api.updateStudent(id, data);
+      const response = await api.updateStudent(code, data);
       if (response.success) {
-        await fetchStudents();
+        // Don't fetch here - let component handle pagination-aware refetch
         return { success: true, data: response.data };
       }
       return { success: false, error: response.message };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to update student' };
     }
-  }, [fetchStudents]);
+  }, []);
 
-  const deleteStudent = useCallback(async (id: number) => {
+  const deleteStudent = useCallback(async (code: string) => {
     try {
-      const response = await api.deleteStudent(id);
+      const response = await api.deleteStudent(code);
       if (response.success) {
-        await fetchStudents();
+        // Don't fetch here - let component handle pagination-aware refetch
         return { success: true };
       }
       return { success: false, error: response.message };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to delete student' };
     }
-  }, [fetchStudents]);
+  }, []);
 
-  return { students, loading, error, fetchStudents, createStudent, updateStudent, deleteStudent };
+  return { students, pagination, loading, error, fetchStudents, createStudent, updateStudent, deleteStudent };
 }
 
 export function useTeachers() {
   const [teachers, setTeachers] = useState<any[]>([]);
+  const [pagination, setPagination] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -110,10 +150,15 @@ export function useTeachers() {
     setLoading(true);
     setError(null);
     try {
-      const response = await api.getTeachers(params);
-      if (response.success && response.data) {
-        const data = response.data as any;
-        setTeachers(data?.teachers || (Array.isArray(data) ? data : []));
+      const response = await api.getTeachers({ 
+        page: params?.page || 1, 
+        limit: params?.limit || 500,
+        ...params 
+      });
+      if (response.success) {
+        const { items, pagination } = extractApiData(response);
+        setTeachers(items);
+        setPagination(pagination);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch teachers');
@@ -126,33 +171,34 @@ export function useTeachers() {
     try {
       const response = await api.createTeacher(data);
       if (response.success) {
-        await fetchTeachers();
+        // Don't fetch here - let component handle pagination-aware refetch
         return { success: true, data: response.data };
       }
       return { success: false, error: response.message };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to create teacher' };
     }
-  }, [fetchTeachers]);
+  }, []);
 
   const updateTeacher = useCallback(async (id: number, data: any) => {
     try {
       const response = await api.updateTeacher(id, data);
       if (response.success) {
-        await fetchTeachers();
+        // Don't fetch here - let component handle pagination-aware refetch
         return { success: true, data: response.data };
       }
       return { success: false, error: response.message };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to update teacher' };
     }
-  }, [fetchTeachers]);
+  }, []);
 
-  return { teachers, loading, error, fetchTeachers, createTeacher, updateTeacher };
+  return { teachers, pagination, loading, error, fetchTeachers, createTeacher, updateTeacher };
 }
 
 export function useParents() {
   const [parents, setParents] = useState<any[]>([]);
+  const [pagination, setPagination] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -160,10 +206,15 @@ export function useParents() {
     setLoading(true);
     setError(null);
     try {
-      const response = await api.getParents(params);
-      if (response.success && response.data) {
-        const data = response.data as any;
-        setParents(data?.parents || (Array.isArray(data) ? data : []));
+      const response = await api.getParents({ 
+        page: params?.page || 1, 
+        limit: params?.limit || 500,
+        ...params 
+      });
+      if (response.success) {
+        const { items, pagination } = extractApiData(response);
+        setParents(items);
+        setPagination(pagination);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch parents');
@@ -176,46 +227,53 @@ export function useParents() {
     try {
       const response = await api.createParent(data);
       if (response.success) {
-        await fetchParents();
+        // Don't fetch here - let component handle pagination-aware refetch
         return { success: true, data: response.data };
       }
       return { success: false, error: response.message };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to create parent' };
     }
-  }, [fetchParents]);
+  }, []);
 
   const updateParent = useCallback(async (id: number, data: any) => {
     try {
       const response = await api.updateParent(id, data);
       if (response.success) {
-        await fetchParents();
+        // Don't fetch here - let component handle pagination-aware refetch
         return { success: true, data: response.data };
       }
       return { success: false, error: response.message };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to update parent' };
     }
-  }, [fetchParents]);
+  }, []);
 
-  const linkParentToStudent = useCallback(async (parentId: number, data: { student_id: number; relation: string }) => {
+  const linkParentToStudent = useCallback(async (parentId: number, data: { student_id: number | string; relation: string }) => {
     try {
-      const response = await api.linkParentToStudent(parentId, data);
+      // Send student_id directly (not student_code)
+      const parentCode = String(parentId);
+      
+      const response = await api.linkParentToStudent(parentCode, {
+        student_id: Number(data.student_id),
+        relation: data.relation,
+      });
       if (response.success) {
-        await fetchParents();
+        // Don't fetch here - let component handle pagination-aware refetch
         return { success: true };
       }
       return { success: false, error: response.message };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to link parent' };
     }
-  }, [fetchParents]);
+  }, []);
 
-  return { parents, loading, error, fetchParents, createParent, updateParent, linkParentToStudent };
+  return { parents, pagination, loading, error, fetchParents, createParent, updateParent, linkParentToStudent };
 }
 
 export function useStaff() {
   const [staff, setStaff] = useState<any[]>([]);
+  const [pagination, setPagination] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -223,10 +281,15 @@ export function useStaff() {
     setLoading(true);
     setError(null);
     try {
-      const response = await api.getStaff(params);
-      if (response.success && response.data) {
-        const data = response.data as any;
-        setStaff(data?.staff || (Array.isArray(data) ? data : []));
+      const response = await api.getStaff({ 
+        page: params?.page || 1, 
+        limit: params?.limit || 500,
+        ...params 
+      });
+      if (response.success) {
+        const { items, pagination } = extractApiData(response);
+        setStaff(items);
+        setPagination(pagination);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch staff');
@@ -239,29 +302,29 @@ export function useStaff() {
     try {
       const response = await api.createStaff(data);
       if (response.success) {
-        await fetchStaff();
+        // Don't fetch here - let component handle pagination-aware refetch
         return { success: true, data: response.data };
       }
       return { success: false, error: response.message };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to create staff' };
     }
-  }, [fetchStaff]);
+  }, []);
 
   const updateStaff = useCallback(async (id: number, data: any) => {
     try {
       const response = await api.updateStaff(id, data);
       if (response.success) {
-        await fetchStaff();
+        // Don't fetch here - let component handle pagination-aware refetch
         return { success: true, data: response.data };
       }
       return { success: false, error: response.message };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to update staff' };
     }
-  }, [fetchStaff]);
+  }, []);
 
-  return { staff, loading, error, fetchStaff, createStaff, updateStaff };
+  return { staff, pagination, loading, error, fetchStaff, createStaff, updateStaff };
 }
 
 export function useChat() {
@@ -322,4 +385,518 @@ export function useChat() {
   }, [fetchThreads]);
 
   return { threads, messages, loading, fetchThreads, fetchMessages, sendMessage, createThread };
+}
+
+// ============================================================================
+// MISSING HOOKS - Added for complete API coverage
+// ============================================================================
+
+export function useClasses() {
+  const [classes, setClasses] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchClasses = useCallback(async (params?: { page?: number; limit?: number; search?: string }) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await api.getClasses(params);
+      if (response.success && response.data) {
+        const data = response.data as any;
+        setClasses(data?.classes || (Array.isArray(data) ? data : []));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch classes');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const createClass = useCallback(async (data: any) => {
+    try {
+      const response = await api.createClass(data);
+      if (response.success) {
+        await fetchClasses();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to create class' };
+    }
+  }, [fetchClasses]);
+
+  const updateClass = useCallback(async (code: string, data: any) => {
+    try {
+      const response = await api.updateClass(code, data);
+      if (response.success) {
+        await fetchClasses();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to update class' };
+    }
+  }, [fetchClasses]);
+
+  const deleteClass = useCallback(async (code: string) => {
+    try {
+      const response = await api.deleteClass(code);
+      if (response.success) {
+        await fetchClasses();
+        return { success: true };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to delete class' };
+    }
+  }, [fetchClasses]);
+
+  return { classes, loading, error, fetchClasses, createClass, updateClass, deleteClass };
+}
+
+export function useSubjects() {
+  const [subjects, setSubjects] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchSubjects = useCallback(async (params?: { page?: number; limit?: number; search?: string }) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await api.getSubjects(params);
+      if (response.success && response.data) {
+        const data = response.data as any;
+        setSubjects(data?.subjects || (Array.isArray(data) ? data : []));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch subjects');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const createSubject = useCallback(async (data: any) => {
+    try {
+      const response = await api.createSubject(data);
+      if (response.success) {
+        await fetchSubjects();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to create subject' };
+    }
+  }, [fetchSubjects]);
+
+  const updateSubject = useCallback(async (code: string, data: any) => {
+    try {
+      const response = await api.updateSubject(code, data);
+      if (response.success) {
+        await fetchSubjects();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to update subject' };
+    }
+  }, [fetchSubjects]);
+
+  const deleteSubject = useCallback(async (code: string) => {
+    try {
+      const response = await api.deleteSubject(code);
+      if (response.success) {
+        await fetchSubjects();
+        return { success: true };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to delete subject' };
+    }
+  }, [fetchSubjects]);
+
+  return { subjects, loading, error, fetchSubjects, createSubject, updateSubject, deleteSubject };
+}
+
+export function useSchools() {
+  const [schools, setSchools] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchSchools = useCallback(async (params?: { page?: number; limit?: number; search?: string }) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await api.getSchools(params);
+      if (response.success && response.data) {
+        const data = response.data as any;
+        setSchools(data?.schools || (Array.isArray(data) ? data : []));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch schools');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const createSchool = useCallback(async (data: any) => {
+    try {
+      const response = await api.createSchool(data);
+      if (response.success) {
+        await fetchSchools();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to create school' };
+    }
+  }, [fetchSchools]);
+
+  const updateSchool = useCallback(async (code: string, data: any) => {
+    try {
+      const response = await api.updateSchool(code, data);
+      if (response.success) {
+        await fetchSchools();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to update school' };
+    }
+  }, [fetchSchools]);
+
+  const deleteSchool = useCallback(async (code: string) => {
+    try {
+      const response = await api.deleteSchool(code);
+      if (response.success) {
+        await fetchSchools();
+        return { success: true };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to delete school' };
+    }
+  }, [fetchSchools]);
+
+  return { schools, loading, error, fetchSchools, createSchool, updateSchool, deleteSchool };
+}
+
+export function useExams() {
+  const [exams, setExams] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchExams = useCallback(async (params?: { page?: number; limit?: number; search?: string }) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await api.getExams(params);
+      if (response.success && response.data) {
+        const data = response.data as any;
+        setExams(data?.exams || (Array.isArray(data) ? data : []));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch exams');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const createExam = useCallback(async (data: any) => {
+    try {
+      const response = await api.createExam(data);
+      if (response.success) {
+        await fetchExams();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to create exam' };
+    }
+  }, [fetchExams]);
+
+  const updateExam = useCallback(async (code: string, data: any) => {
+    try {
+      const response = await api.updateExam(code, data);
+      if (response.success) {
+        await fetchExams();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to update exam' };
+    }
+  }, [fetchExams]);
+
+  const deleteExam = useCallback(async (code: string) => {
+    try {
+      const response = await api.deleteExam(code);
+      if (response.success) {
+        await fetchExams();
+        return { success: true };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to delete exam' };
+    }
+  }, [fetchExams]);
+
+  return { exams, loading, error, fetchExams, createExam, updateExam, deleteExam };
+}
+
+export function useGrades() {
+  const [grades, setGrades] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchGrades = useCallback(async (params?: { page?: number; limit?: number; search?: string }) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await api.getGrades(params);
+      if (response.success && response.data) {
+        const data = response.data as any;
+        setGrades(data?.grades || (Array.isArray(data) ? data : []));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch grades');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const createGrade = useCallback(async (data: any) => {
+    try {
+      const response = await api.createGrade(data);
+      if (response.success) {
+        await fetchGrades();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to create grade' };
+    }
+  }, [fetchGrades]);
+
+  const updateGrade = useCallback(async (code: string, data: any) => {
+    try {
+      const response = await api.updateGrade(code, data);
+      if (response.success) {
+        await fetchGrades();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to update grade' };
+    }
+  }, [fetchGrades]);
+
+  const deleteGrade = useCallback(async (code: string) => {
+    try {
+      const response = await api.deleteGrade(code);
+      if (response.success) {
+        await fetchGrades();
+        return { success: true };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to delete grade' };
+    }
+  }, [fetchGrades]);
+
+  return { grades, loading, error, fetchGrades, createGrade, updateGrade, deleteGrade };
+}
+
+export function useInvoices() {
+  const [invoices, setInvoices] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchInvoices = useCallback(async (params?: { page?: number; limit?: number; search?: string }) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await api.getInvoices(params);
+      if (response.success && response.data) {
+        const data = response.data as any;
+        setInvoices(data?.invoices || (Array.isArray(data) ? data : []));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch invoices');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const createInvoice = useCallback(async (data: any) => {
+    try {
+      const response = await api.createInvoice(data);
+      if (response.success) {
+        await fetchInvoices();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to create invoice' };
+    }
+  }, [fetchInvoices]);
+
+  const updateInvoice = useCallback(async (code: string, data: any) => {
+    try {
+      const response = await api.updateInvoice(code, data);
+      if (response.success) {
+        await fetchInvoices();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to update invoice' };
+    }
+  }, [fetchInvoices]);
+
+  const deleteInvoice = useCallback(async (code: string) => {
+    try {
+      const response = await api.deleteInvoice(code);
+      if (response.success) {
+        await fetchInvoices();
+        return { success: true };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to delete invoice' };
+    }
+  }, [fetchInvoices]);
+
+  return { invoices, loading, error, fetchInvoices, createInvoice, updateInvoice, deleteInvoice };
+}
+
+export function usePayments() {
+  const [payments, setPayments] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchPayments = useCallback(async (params?: { page?: number; limit?: number; search?: string }) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await api.getPayments(params);
+      if (response.success && response.data) {
+        const data = response.data as any;
+        setPayments(data?.payments || (Array.isArray(data) ? data : []));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch payments');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const createPayment = useCallback(async (data: any) => {
+    try {
+      const response = await api.createPayment(data);
+      if (response.success) {
+        await fetchPayments();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to create payment' };
+    }
+  }, [fetchPayments]);
+
+  const updatePayment = useCallback(async (code: string, data: any) => {
+    try {
+      const response = await api.updatePayment(code, data);
+      if (response.success) {
+        await fetchPayments();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to update payment' };
+    }
+  }, [fetchPayments]);
+
+  const deletePayment = useCallback(async (code: string) => {
+    try {
+      const response = await api.deletePayment(code);
+      if (response.success) {
+        await fetchPayments();
+        return { success: true };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to delete payment' };
+    }
+  }, [fetchPayments]);
+
+  return { payments, loading, error, fetchPayments, createPayment, updatePayment, deletePayment };
+}
+
+export function useDrivers() {
+  const [drivers, setDrivers] = useState<any[]>([]);
+  const [pagination, setPagination] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchDrivers = useCallback(async (params?: { page?: number; limit?: number; search?: string }) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await api.getDrivers({ 
+        page: params?.page || 1, 
+        limit: params?.limit || 500,
+        ...params 
+      });
+      if (response.success) {
+        const { items, pagination } = extractApiData(response);
+        setDrivers(items);
+        setPagination(pagination);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch drivers');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const createDriver = useCallback(async (data: any) => {
+    try {
+      const response = await api.createDriver(data);
+      if (response.success) {
+        await fetchDrivers();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to create driver' };
+    }
+  }, [fetchDrivers]);
+
+  const updateDriver = useCallback(async (code: string, data: any) => {
+    try {
+      const response = await api.updateDriver(code, data);
+      if (response.success) {
+        await fetchDrivers();
+        return { success: true, data: response.data };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to update driver' };
+    }
+  }, [fetchDrivers]);
+
+  const deleteDriver = useCallback(async (code: string) => {
+    try {
+      const response = await api.deleteDriver(code);
+      if (response.success) {
+        await fetchDrivers();
+        return { success: true };
+      }
+      return { success: false, error: response.message };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to delete driver' };
+    }
+  }, [fetchDrivers]);
+
+  return { drivers, pagination, loading, error, fetchDrivers, createDriver, updateDriver, deleteDriver };
 }

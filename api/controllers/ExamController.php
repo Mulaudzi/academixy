@@ -7,6 +7,8 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class ExamController {
     private $db;
@@ -16,26 +18,22 @@ class ExamController {
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
         $this->auth = new AuthMiddleware();
-        $this->rbac = new RBACMiddleware();
     }
 
     public function index($params = []) {
-        $this->rbac->requirePermission('exams.view');
+        $payload = RBACMiddleware::requirePermission('exams.view');
         
         $page = isset($params['page']) ? (int)$params['page'] : 1;
         $limit = isset($params['limit']) ? min((int)$params['limit'], 100) : 20;
         $offset = ($page - 1) * $limit;
-        $schoolId = isset($params['school_id']) ? (int)$params['school_id'] : null;
         $classId = isset($params['class_id']) ? (int)$params['class_id'] : null;
         $subjectId = isset($params['subject_id']) ? (int)$params['subject_id'] : null;
+        
+        // CRITICAL: Always enforce school_id
+        $schoolId = $payload['school_id'];
 
-        $where = "WHERE 1=1";
-        $bindParams = [];
-
-        if ($schoolId) {
-            $where .= " AND e.school_id = ?";
-            $bindParams[] = $schoolId;
-        }
+        $where = "WHERE e.school_id = ?";
+        $bindParams = [$schoolId];
 
         if ($classId) {
             $where .= " AND e.class_id = ?";
@@ -66,8 +64,7 @@ class ExamController {
         $stmt->execute($bindParams);
         $exams = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return $this->success([
-            'exams' => $exams,
+        return ApiResponse::wrap(['exams' => $exams,
             'pagination' => [
                 'total' => $total,
                 'page' => $page,
@@ -78,16 +75,16 @@ class ExamController {
     }
 
     public function show($id) {
-        $this->rbac->requirePermission('exams.view');
+        $payload = RBACMiddleware::requirePermission('exams.view');
         
         $sql = "SELECT e.*, s.name as subject_name, c.name as class_name
                 FROM exams e
                 LEFT JOIN subjects s ON e.subject_id = s.id
                 LEFT JOIN classes c ON e.class_id = c.id
-                WHERE e.id = ?";
+                WHERE e.id = ? AND e.school_id = ?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$id]);
+        $stmt->execute([$id, $payload['school_id']]);
         $exam = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$exam) {
@@ -105,11 +102,11 @@ class ExamController {
         $stmt->execute([$id]);
         $exam['results'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return $this->success($exam, 'Exam retrieved successfully');
+        return ApiResponse::wrap($exam, 'exams');
     }
 
     public function store($data) {
-        $this->rbac->requirePermission('exams.create');
+        RBACMiddleware::requirePermission('exams.create');
         
         $required = ['name', 'exam_type', 'subject_id', 'class_id', 'date', 'total_marks', 'school_id'];
         foreach ($required as $field) {
@@ -118,12 +115,12 @@ class ExamController {
             }
         }
 
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
 
         $sql = "INSERT INTO exams (school_id, name, exam_type, subject_id, class_id, date, 
                 start_time, end_time, total_marks, passing_marks, term, academic_year, 
-                instructions, status, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                exam_code, instructions, status, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
@@ -139,6 +136,7 @@ class ExamController {
             $data['passing_marks'] ?? null,
             $data['term'] ?? 1,
             $data['academic_year'] ?? date('Y'),
+            $this->generateCode(),
             $data['instructions'] ?? null,
             $data['status'] ?? 'scheduled',
             $user['user_id']
@@ -153,7 +151,7 @@ class ExamController {
     }
 
     public function update($id, $data) {
-        $this->rbac->requirePermission('exams.update');
+        RBACMiddleware::requirePermission('exams.update');
         
         $stmt = $this->db->prepare("SELECT id FROM exams WHERE id = ?");
         $stmt->execute([$id]);
@@ -193,7 +191,7 @@ class ExamController {
     }
 
     public function destroy($id) {
-        $this->rbac->requirePermission('exams.delete');
+        RBACMiddleware::requirePermission('exams.delete');
         
         $stmt = $this->db->prepare("DELETE FROM exams WHERE id = ?");
 
@@ -205,7 +203,7 @@ class ExamController {
     }
 
     public function enterMarks($examId, $data) {
-        $this->rbac->requirePermission('grades.create');
+        RBACMiddleware::requirePermission('grades.create');
         
         if (empty($data['marks']) || !is_array($data['marks'])) {
             return $this->error('Marks data is required', 400);
@@ -220,7 +218,7 @@ class ExamController {
             return $this->error('Exam not found', 404);
         }
 
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         $insertedCount = 0;
 
         foreach ($data['marks'] as $mark) {
@@ -261,7 +259,7 @@ class ExamController {
             }
         }
 
-        return $this->success(['count' => $insertedCount], "Marks entered for {$insertedCount} students");
+        return ApiResponse::wrap(['count' => $insertedCount], "Marks entered for {$insertedCount} students");
     }
 
     private function calculateGrade($percentage) {
@@ -271,6 +269,15 @@ class ExamController {
         if ($percentage >= 50) return 'D';
         if ($percentage >= 40) return 'E';
         return 'F';
+    }
+
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
     }
 
     private function success($data, $message = 'Success', $code = 200) {

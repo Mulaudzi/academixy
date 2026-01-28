@@ -59,7 +59,7 @@ import { toast } from "sonner";
 import api from "@/lib/api";
 
 interface PayrollRecord {
-  id: string;
+  entity_code: string;
   employee_id: string;
   employee_name: string;
   employee_type: "teacher" | "staff";
@@ -78,7 +78,7 @@ interface PayrollRecord {
 }
 
 interface PayrollPeriod {
-  id: string;
+  entity_code: string;
   name: string;
   start_date: string;
   end_date: string;
@@ -246,7 +246,7 @@ const Payroll = () => {
                       </SelectTrigger>
                       <SelectContent>
                         {periods.map((period) => (
-                          <SelectItem key={period.id} value={period.name}>
+                          <SelectItem key={period.entity_code} value={period.name}>
                             {period.name}
                           </SelectItem>
                         ))}
@@ -391,7 +391,7 @@ const Payroll = () => {
                     </SelectTrigger>
                     <SelectContent>
                       {periods.map((period) => (
-                        <SelectItem key={period.id} value={period.name}>
+                        <SelectItem key={period.entity_code} value={period.name}>
                           {period.name}
                         </SelectItem>
                       ))}
@@ -436,7 +436,7 @@ const Payroll = () => {
                     </TableHeader>
                     <TableBody>
                       {filteredRecords.map((record) => (
-                        <TableRow key={record.id}>
+                        <TableRow key={record.entity_code}>
                           <TableCell>
                             <div>
                               <p className="font-medium">{record.employee_name}</p>
@@ -520,7 +520,7 @@ const Payroll = () => {
                     </TableHeader>
                     <TableBody>
                       {periods.map((period) => (
-                        <TableRow key={period.id}>
+                        <TableRow key={period.entity_code}>
                           <TableCell className="font-medium">{period.name}</TableCell>
                           <TableCell>{new Date(period.pay_date).toLocaleDateString()}</TableCell>
                           <TableCell>{period.total_employees}</TableCell>

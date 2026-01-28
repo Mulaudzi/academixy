@@ -6,6 +6,8 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class EventController {
     private $db;
@@ -18,23 +20,9 @@ class EventController {
         $payload = RBACMiddleware::requirePermission('events.view');
         
         $schoolId = $payload['school_id'];
-        $startDate = isset($params['start_date']) ? $params['start_date'] : date('Y-m-01');
-        $endDate = isset($params['end_date']) ? $params['end_date'] : date('Y-m-t');
-        $eventType = isset($params['event_type']) ? trim($params['event_type']) : '';
 
-        $where = ["start_date >= ?", "start_date <= ?", "school_id = ?"];
-        $bindParams = [$startDate, $endDate, $schoolId];
-
-        if ($eventType) {
-            $where[] = "event_type = ?";
-            $bindParams[] = $eventType;
-        }
-
-        $whereClause = implode(' AND ', $where);
-        $sql = "SELECT * FROM events WHERE {$whereClause} ORDER BY start_date, start_time";
-
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute($bindParams);
+        $stmt = $this->db->prepare("SELECT * FROM events WHERE school_id = ? ORDER BY start_date");
+        $stmt->execute([$schoolId]);
         $events = $stmt->fetchAll();
         
         // Decode JSON fields
@@ -42,7 +30,7 @@ class EventController {
             $event['target_audience'] = json_decode($event['target_audience'] ?? '[]', true);
         }
 
-        return $this->success($events);
+        return ApiResponse::wrap($events, 'events');
     }
 
     public function show($id) {
@@ -62,7 +50,7 @@ class EventController {
         }
 
         $event['target_audience'] = json_decode($event['target_audience'] ?? '[]', true);
-        return $this->success($event);
+        return ApiResponse::wrap($event, 'events');
     }
 
     public function store($data) {
@@ -79,8 +67,8 @@ class EventController {
             INSERT INTO events (
                 school_id, title, description, event_type, start_date, end_date,
                 start_time, end_time, location, is_all_day, is_public, target_audience,
-                status, created_by, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, NOW())
+                event_code, status, created_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, NOW())
         ");
         
         $targetAudience = json_encode($data['target_audience'] ?? []);
@@ -97,6 +85,7 @@ class EventController {
             $data['is_all_day'] ?? 0,
             $data['is_public'] ?? 1,
             $targetAudience,
+            $this->generateCode(),
             $payload['user_id']
         ]);
 
@@ -104,7 +93,12 @@ class EventController {
         
         $this->logAudit($payload['user_id'], 'event_create', "Created event: {$data['title']}");
 
-        return $this->success(['id' => $eventId], 'Event created successfully', 201);
+        // Fetch and return the created event with code
+        $stmt = $this->db->prepare("SELECT * FROM events WHERE id = ? AND school_id = ?");
+        $stmt->execute([$eventId, $payload['school_id']]);
+        $newEvent = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return ApiResponse::wrap($newEvent, 'Event created successfully', 201);
     }
 
     public function update($id, $data) {
@@ -182,7 +176,7 @@ class EventController {
         $stmt->execute([$schoolId, $limit]);
         $events = $stmt->fetchAll();
 
-        return $this->success($events);
+        return ApiResponse::wrap($events, 'events');
     }
 
     public function getAssociations($id) {
@@ -213,20 +207,31 @@ class EventController {
             // Table may not exist, skip
         }
 
-        return $this->success([
-            'associations' => $associations,
+        return ApiResponse::wrap(['associations' => $associations,
             'warnings' => $warnings,
             'canDelete' => $canDelete,
             'totalAssociations' => array_sum(array_column($associations, 'count'))
         ]);
     }
 
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
+    }
+
     private function logAudit($userId, $action, $details) {
+        // Generate unique identifier (13 characters: alphanumeric)
+        $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
+        
         $stmt = $this->db->prepare("
-            INSERT INTO audit_logs (user_id, action, details, ip_address, created_at)
-            VALUES (?, ?, ?, ?, NOW())
+            INSERT INTO audit_logs (log_code, user_id, action, details, ip_address, created_at)
+            VALUES (?, ?, ?, ?, ?, NOW())
         ");
-        $stmt->execute([$userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
+        $stmt->execute([$logCode, $userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
     }
 
     private function success($data, $message = 'Success', $code = 200) {

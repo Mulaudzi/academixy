@@ -4,7 +4,6 @@ import { motion } from "framer-motion";
 import {
   Search,
   Plus,
-  MoreVertical,
   Eye,
   Edit,
   Trash2,
@@ -14,6 +13,9 @@ import {
   GraduationCap,
   Users,
   Loader2,
+  Ban,
+  Check,
+  Zap,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -29,12 +31,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -44,28 +40,36 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { StudentFormWizard } from "@/components/forms";
+import { testDataGenerators } from "@/lib/testData";
 import { useStudents } from "@/hooks/useApi";
 import { useReferentialCheck, type AssociatedData } from "@/hooks/useReferentialCheck";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
 import { EditStudentModal, DeleteConfirmationModal } from "@/components/modals";
+import { SmartPagination } from "@/components/pagination/SmartPagination";
 
 interface Student {
-  id: string;
-  firstName: string;
-  lastName: string;
+  student_code?: string;
+  student_id?: string;
+  id?: string;
+  firstName?: string;
+  first_name?: string;
+  lastName?: string;
+  last_name?: string;
   email: string;
   phone: string;
   grade: string;
-  class: string;
+  class?: string;
   status: "active" | "inactive" | "suspended";
-  admissionDate: string;
-  parentName: string;
-  address: string;
+  admissionDate?: string;
+  enrollment_date?: string;
+  parentName?: string;
+  address?: string;
+  [key: string]: any;
 }
 
 const initialStudents: Student[] = [
   {
-    id: "STU001",
+    student_code: "aBc123XyZ456q",
     firstName: "Sarah",
     lastName: "Johnson",
     email: "sarah.j@student.edu.za",
@@ -78,7 +82,7 @@ const initialStudents: Student[] = [
     address: "123 Oak Street, Cape Town",
   },
   {
-    id: "STU002",
+    student_code: "DeF456AbC789r",
     firstName: "Thabo",
     lastName: "Molefe",
     email: "thabo.m@student.edu.za",
@@ -91,7 +95,7 @@ const initialStudents: Student[] = [
     address: "45 Main Road, Johannesburg",
   },
   {
-    id: "STU003",
+    student_code: "GhI789DeF012s",
     firstName: "Emma",
     lastName: "Van Der Berg",
     email: "emma.vdb@student.edu.za",
@@ -132,11 +136,13 @@ const initialStudents: Student[] = [
 ];
 
 const Students = () => {
-  const { students: apiStudents, loading, error, fetchStudents, createStudent, updateStudent, deleteStudent } = useStudents();
-  const [localStudents, setLocalStudents] = useState<Student[]>(initialStudents);
+  const { students: apiStudents, pagination, loading, error, fetchStudents, createStudent, updateStudent, deleteStudent } = useStudents();
+  const [localStudents, setLocalStudents] = useState<Student[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [gradeFilter, setGradeFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(33);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
@@ -152,30 +158,36 @@ const Students = () => {
 
   // Fetch students from API on mount
   useEffect(() => {
-    fetchStudents();
-  }, [fetchStudents]);
+    fetchStudents({ page: currentPage, limit: pageSize });
+  }, [currentPage, pageSize]);
 
   // Merge API students with local fallback
-  const students = apiStudents.length > 0 ? apiStudents.map((s: any) => ({
-    id: s.student_id || s.id || '',
-    firstName: s.first_name || s.firstName || '',
-    lastName: s.last_name || s.lastName || '',
-    email: s.email || '',
-    phone: s.phone || '',
-    grade: s.grade_level || s.grade || '',
-    class: s.class_name || s.class || '',
-    status: s.status || 'active',
-    admissionDate: s.admission_date || s.admissionDate || '',
-    parentName: s.parent_name || s.parentName || '',
-    address: s.address || '',
-  })) : localStudents;
+  const students = apiStudents.length > 0 ? apiStudents
+    .filter((s: any) => s.student_id || s.id)
+    .map((s: any) => ({
+      db_id: s.id, // Database primary key for API calls
+      student_code: s.student_code || s.entity_code || '',
+      student_id: s.student_id || '',
+      id: s.student_id || s.id || '',
+      firstName: s.first_name || s.firstName || '',
+      lastName: s.last_name || s.lastName || '',
+      email: s.email || '',
+      phone: s.phone || '',
+      grade: s.grade_level || s.grade || '',
+      class: s.class_name || s.class || '',
+      status: s.status || 'active',
+      admissionDate: s.admission_date || s.admissionDate || '',
+      parentName: s.parent_name || s.parentName || '',
+      address: s.address || '',
+    })) : localStudents;
 
   const filteredStudents = students.filter((student) => {
     const matchesSearch =
-      student.firstName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      student.lastName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      student.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      student.id.toLowerCase().includes(searchQuery.toLowerCase());
+      (student.firstName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (student.lastName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (student.email || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (student.student_code || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (student.student_id || '').toLowerCase().includes(searchQuery.toLowerCase());
     const matchesGrade = gradeFilter === "all" || student.grade === gradeFilter;
     const matchesStatus = statusFilter === "all" || student.status === statusFilter;
     return matchesSearch && matchesGrade && matchesStatus;
@@ -186,6 +198,9 @@ const Students = () => {
     try {
       const result = await createStudent(data);
       if (result.success) {
+        // Refetch with current pagination
+        setCurrentPage(1);
+        await fetchStudents({ page: 1, limit: pageSize });
         toast({
           title: "Student Added",
           description: `Student has been enrolled successfully.`,
@@ -193,8 +208,16 @@ const Students = () => {
         setIsAddDialogOpen(false);
       } else {
         // Fallback to local state if API fails
+        const generateCode = () => {
+          const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+          let code = '';
+          for (let i = 0; i < 13; i++) {
+            code += chars.charAt(Math.floor(Math.random() * chars.length));
+          }
+          return code;
+        };
         const student: Student = {
-          id: `STU${String(localStudents.length + 1).padStart(3, "0")}`,
+          student_code: generateCode(),
           firstName: data.firstName as string || "",
           lastName: data.lastName as string || "",
           email: data.email as string || "",
@@ -232,37 +255,35 @@ const Students = () => {
     setCanDeleteStudent(true);
     
     // Check for associated data
-    const numericId = Number(student.id.replace(/\D/g, '')) || 0;
-    if (numericId > 0) {
-      const result = await checkAssociations('student', numericId);
-      setDeleteAssociations(result.associations);
-      setDeleteWarnings(result.warnings);
-      setCanDeleteStudent(result.canDelete);
-    }
+    const result = await checkAssociations('student', student.student_code);
+    setDeleteAssociations(result.associations);
+    setDeleteWarnings(result.warnings);
+    setCanDeleteStudent(result.canDelete);
   };
 
   const handleDeleteConfirm = async () => {
     if (!studentToDelete) return;
     setIsDeleting(true);
     try {
-      const result = await deleteStudent(Number(studentToDelete.id.replace(/\D/g, '')) || 0);
+      const result = await deleteStudent(studentToDelete.student_code);
       if (result.success) {
         toast({
           title: "Student Removed",
           description: `${studentToDelete.firstName} ${studentToDelete.lastName} has been deleted.`,
           variant: "destructive",
         });
+        // Refetch with pagination
+        await fetchStudents({ page: 1, limit: pageSize });
+        setCurrentPage(1);
       } else {
-        // Fallback to local deletion
-        setLocalStudents(localStudents.filter((s) => s.id !== studentToDelete.id));
         toast({
-          title: "Student Removed (Local)",
-          description: "The student record has been deleted locally.",
+          title: "Error",
+          description: result.message || "Failed to delete student.",
           variant: "destructive",
         });
       }
     } catch (err) {
-      setLocalStudents(localStudents.filter((s) => s.id !== studentToDelete.id));
+      console.error("Error deleting student:", err);
       toast({
         title: "Error",
         description: "Failed to delete student.",
@@ -282,7 +303,7 @@ const Students = () => {
 
   const handleSaveStudent = async (updatedStudent: Student) => {
     try {
-      const result = await updateStudent(Number(updatedStudent.id.replace(/\D/g, '')) || 0, {
+      const result = await updateStudent(updatedStudent.student_code, {
         first_name: updatedStudent.firstName,
         last_name: updatedStudent.lastName,
         email: updatedStudent.email,
@@ -296,13 +317,13 @@ const Students = () => {
       if (!result.success) {
         // Fallback to local update
         setLocalStudents(localStudents.map(s => 
-          s.id === updatedStudent.id ? updatedStudent : s
+          s.student_code === updatedStudent.student_code ? updatedStudent : s
         ));
       }
     } catch (err) {
       // Fallback to local update
       setLocalStudents(localStudents.map(s => 
-        s.id === updatedStudent.id ? updatedStudent : s
+        s.student_code === updatedStudent.student_code ? updatedStudent : s
       ));
     }
   };
@@ -331,10 +352,24 @@ const Students = () => {
           </div>
           <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
             <DialogTrigger asChild>
-              <Button variant="gold">
-                <Plus className="w-4 h-4 mr-2" />
-                Add Student
-              </Button>
+              <div className="flex gap-2">
+                <Button variant="gold">
+                  <Plus className="w-4 h-4 mr-2" />
+                  Add Student
+                </Button>
+                <Button 
+                  variant="outline" 
+                  size="sm"
+                  onClick={() => {
+                    const testData = testDataGenerators.generateStudentData();
+                    setIsAddDialogOpen(true);
+                  }}
+                  title="Populate form with test data for testing"
+                >
+                  <Zap className="w-4 h-4" />
+                  <span className="text-xs">Test Data</span>
+                </Button>
+              </div>
             </DialogTrigger>
             <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
@@ -362,7 +397,7 @@ const Students = () => {
                 <Users className="w-6 h-6 text-primary" />
               </div>
               <div>
-                <p className="text-2xl font-display font-bold text-foreground">{students.length}</p>
+                <p className="text-2xl font-display font-bold text-foreground">{pagination?.total || students.length}</p>
                 <p className="text-sm text-muted-foreground font-body">Total Students</p>
               </div>
             </CardContent>
@@ -397,8 +432,10 @@ const Students = () => {
                 <MapPin className="w-6 h-6 text-warning" />
               </div>
               <div>
-                <p className="text-2xl font-display font-bold text-foreground">48</p>
-                <p className="text-sm text-muted-foreground font-body">Boarding</p>
+                <p className="text-2xl font-display font-bold text-foreground">
+                  {students.filter((s) => s.address && s.address.length > 0).length}
+                </p>
+                <p className="text-sm text-muted-foreground font-body">With Address</p>
               </div>
             </CardContent>
           </Card>
@@ -468,6 +505,7 @@ const Students = () => {
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead className="w-12">#</TableHead>
                   <TableHead>Student ID</TableHead>
                   <TableHead>Name</TableHead>
                   <TableHead className="hidden md:table-cell">Contact</TableHead>
@@ -480,22 +518,23 @@ const Students = () => {
               <TableBody>
                 {filteredStudents.map((student, index) => (
                   <motion.tr
-                    key={student.id}
+                    key={student.student_code || student.id}
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: index * 0.05 }}
                     className="group"
                   >
-                    <TableCell className="font-mono text-sm">{student.id}</TableCell>
+                    <TableCell className="font-mono text-sm text-muted-foreground font-medium w-12">{(currentPage - 1) * pageSize + index + 1}</TableCell>
+                    <TableCell className="font-mono text-sm">{student.student_id || student.id || student.student_code || 'N/A'}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-full bg-gradient-hero flex items-center justify-center text-primary-foreground text-sm font-medium">
-                          {student.firstName[0]}
-                          {student.lastName[0]}
+                          {(student.firstName || student.first_name || 'S')[0]}
+                          {(student.lastName || student.last_name || 'U')[0]}
                         </div>
                         <div>
                           <p className="font-medium text-foreground">
-                            {student.firstName} {student.lastName}
+                            {student.firstName || student.first_name} {student.lastName || student.last_name}
                           </p>
                           <p className="text-xs text-muted-foreground hidden sm:block">{student.email}</p>
                         </div>
@@ -505,11 +544,11 @@ const Students = () => {
                       <div className="space-y-1">
                         <p className="text-sm flex items-center gap-1">
                           <Phone className="w-3 h-3" />
-                          {student.phone}
+                          {student.phone || 'N/A'}
                         </p>
                         <p className="text-xs text-muted-foreground flex items-center gap-1">
                           <Mail className="w-3 h-3" />
-                          {student.email}
+                          {student.email || 'N/A'}
                         </p>
                       </div>
                     </TableCell>
@@ -517,38 +556,36 @@ const Students = () => {
                     <TableCell className="hidden sm:table-cell">{student.class}</TableCell>
                     <TableCell>{getStatusBadge(student.status)}</TableCell>
                     <TableCell className="text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="iconSm">
-                            <MoreVertical className="w-4 h-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem asChild>
-                            <Link to={`/dashboard/students/${student.id}`}>
-                              <Eye className="w-4 h-4 mr-2" />
-                              View Profile
-                            </Link>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => handleEditStudent(student)}>
-                            <Edit className="w-4 h-4 mr-2" />
-                            Edit
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            className="text-destructive"
-                            onClick={() => handleDeleteClick(student)}
-                          >
-                            <Trash2 className="w-4 h-4 mr-2" />
-                            Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      <Link to={`/dashboard/students/${student.student_code}`}>
+                        <Button variant="ghost" size="sm">
+                          <Eye className="w-4 h-4 mr-2" />
+                          View
+                        </Button>
+                      </Link>
                     </TableCell>
                   </motion.tr>
                 ))}
               </TableBody>
             </Table>
           </CardContent>
+          {pagination && (
+            <SmartPagination
+              currentPage={currentPage}
+              totalPages={Math.ceil((pagination.total || 0) / pageSize)}
+              pageSize={pageSize}
+              totalItems={pagination.total || 0}
+              onPageChange={(page) => {
+                setCurrentPage(page);
+                fetchStudents({ page, limit: pageSize });
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setCurrentPage(1);
+                fetchStudents({ page: 1, limit: size });
+              }}
+            />
+          )}
         </Card>
 
         {/* Edit Student Modal */}

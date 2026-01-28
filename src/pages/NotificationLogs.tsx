@@ -41,7 +41,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 
 interface NotificationLog {
-  id: string;
+  entity_code: string;
   type: "sms" | "email";
   recipient: string;
   recipientName: string;
@@ -212,7 +212,7 @@ const NotificationLogs = () => {
               </TableHeader>
               <TableBody>
                 {filteredLogs.map((log, index) => (
-                  <motion.tr key={log.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }} className="group">
+                  <motion.tr key={log.entity_code} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }} className="group">
                     <TableCell>
                       {log.type === "sms" ? (
                         <div className="flex items-center gap-2"><MessageSquare className="w-4 h-4 text-primary" /><span>SMS</span></div>

@@ -39,7 +39,7 @@ interface FAQ {
 }
 
 interface Guide {
-  id: string;
+  entity_code: string;
   title: string;
   description: string;
   icon: React.ElementType;
@@ -361,7 +361,7 @@ const HelpCenter = () => {
                 const isExpanded = expandedGuide === guide.id;
                 return (
                   <motion.div
-                    key={guide.id}
+                    key={guide.entity_code}
                     layout
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}

@@ -5,8 +5,8 @@
  */
 
 require_once __DIR__ . '/../config/db.php';
-require_once __DIR__ . '/../middleware/AuthMiddleware.php';
-require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../middleware/AuthMiddleware.php';require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/IdentifierService.php';require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 
 class ParentController {
     private $db;
@@ -57,15 +57,12 @@ class ParentController {
         $stmt->execute($bindParams);
         $parents = $stmt->fetchAll();
 
-        return $this->success([
-            'parents' => $parents,
-            'meta' => [
-                'total' => $total,
-                'page' => $page,
-                'limit' => $limit,
-                'pages' => ceil($total / $limit)
-            ]
-        ], 'Parents retrieved successfully');
+        return ApiResponse::paginated(
+            ApiResponse::wrap($parents, 'parents'),
+            $total,
+            $page,
+            $limit
+        );
     }
 
     /**
@@ -100,7 +97,7 @@ class ParentController {
         $stmt->execute([$id]);
         $parent['students'] = $stmt->fetchAll();
 
-        return $this->success($parent, 'Parent retrieved successfully');
+        return ApiResponse::wrap($parent, 'parents');
     }
 
     /**
@@ -109,22 +106,22 @@ class ParentController {
     public function store($data) {
         $payload = RBACMiddleware::requirePermission('parents.create');
         
-        // Validate required fields
+        // CRITICAL: Validate required fields
         $required = ['first_name', 'last_name'];
         foreach ($required as $field) {
             if (empty($data[$field])) {
-                return $this->error("Field '{$field}' is required", 400);
+                return $this->error("Field '{$field}' is required", 422);
             }
         }
 
-        // Validate email if provided
+        // CRITICAL: Validate email if provided
         if (!empty($data['email']) && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
-            return $this->error('Invalid email format', 400);
+            return $this->error('Invalid email format', 422);
         }
 
-        // Validate phone if provided (basic check - digits, spaces, plus, hyphens)
+        // CRITICAL: Validate phone if provided (basic check - digits, spaces, plus, hyphens)
         if (!empty($data['phone']) && !preg_match('/^[\d\s\+\-\(\)]{7,20}$/', $data['phone'])) {
-            return $this->error('Invalid phone number format', 400);
+            return $this->error('Invalid phone number format', 422);
         }
 
         // Generate parent ID
@@ -134,8 +131,8 @@ class ParentController {
             INSERT INTO parents (
                 parent_id, school_id, first_name, last_name, email, phone, 
                 alternate_phone, id_number, occupation, employer, work_phone, 
-                address, city, postal_code, preferred_contact, status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
+                address, city, postal_code, preferred_contact, parent_code, status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
         ");
         $stmt->execute([
             $parentId,
@@ -152,13 +149,14 @@ class ParentController {
             $data['address'] ?? null,
             $data['city'] ?? null,
             $data['postal_code'] ?? null,
-            $data['preferred_contact'] ?? 'email'
+            $data['preferred_contact'] ?? 'email',
+            $this->generateCode()
         ]);
 
         $id = $this->db->lastInsertId();
         $this->logAudit($payload['user_id'], 'parent_create', "Created parent: {$parentId}");
         
-        return $this->success(['id' => $id, 'parent_id' => $parentId], 'Parent created successfully', 201);
+        return ApiResponse::wrap(['id' => $id, 'parent_id' => $parentId], 'Parent created successfully', 201);
     }
 
     /**
@@ -172,6 +170,16 @@ class ParentController {
         $stmt->execute([$id, $payload['school_id']]);
         if (!$stmt->fetch()) {
             return $this->error('Parent not found', 404);
+        }
+
+        // CRITICAL: Validate email if provided
+        if (!empty($data['email']) && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
+            return $this->error('Invalid email format', 422);
+        }
+
+        // CRITICAL: Validate phone if provided
+        if (!empty($data['phone']) && !preg_match('/^[\d\s\+\-\(\)]{7,20}$/', $data['phone'])) {
+            return $this->error('Invalid phone number format', 422);
         }
 
         $fields = [];
@@ -299,8 +307,7 @@ class ParentController {
             $associations[] = ['label' => 'Chat Messages', 'count' => (int)$messagesCount];
         }
 
-        return $this->success([
-            'associations' => $associations,
+        return ApiResponse::wrap(['associations' => $associations,
             'warnings' => $warnings,
             'canDelete' => $canDelete,
             'totalAssociations' => array_sum(array_column($associations, 'count'))
@@ -317,10 +324,14 @@ class ParentController {
             return $this->error('student_id and relation are required', 400);
         }
 
+        // Generate standardized codes in PHP
+        $studentParentCode = $this->generateCode();
+        $relationshipCode = $this->generateCode();
+
         $stmt = $this->db->prepare("
             INSERT INTO student_parents (student_id, parent_id, relation, is_primary, 
-                is_emergency_contact, can_pickup, financial_responsible)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                is_emergency_contact, can_pickup, financial_responsible, student_parent_code, relationship_code)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE 
                 relation = VALUES(relation),
                 is_primary = VALUES(is_primary),
@@ -328,6 +339,7 @@ class ParentController {
                 can_pickup = VALUES(can_pickup),
                 financial_responsible = VALUES(financial_responsible)
         ");
+        
         $stmt->execute([
             $data['student_id'],
             $parentId,
@@ -335,7 +347,9 @@ class ParentController {
             $data['is_primary'] ?? 0,
             $data['is_emergency_contact'] ?? 0,
             $data['can_pickup'] ?? 1,
-            $data['financial_responsible'] ?? 0
+            $data['financial_responsible'] ?? 0,
+            $studentParentCode,
+            $relationshipCode
         ]);
 
         $this->logAudit($payload['user_id'], 'parent_student_linked', "Linked parent {$parentId} to student {$data['student_id']}");
@@ -375,15 +389,27 @@ class ParentController {
         $stmt->execute([$parentId]);
         $students = $stmt->fetchAll();
 
-        return $this->success($students, 'Students retrieved successfully');
+        return ApiResponse::wrap($students, 'parents');
     }
 
     private function logAudit($userId, $action, $details) {
+        // Generate unique identifier (13 characters: alphanumeric)
+        $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
+        
         $stmt = $this->db->prepare("
-            INSERT INTO audit_logs (user_id, action, details, ip_address, created_at)
-            VALUES (?, ?, ?, ?, NOW())
+            INSERT INTO audit_logs (log_code, user_id, action, details, ip_address, created_at)
+            VALUES (?, ?, ?, ?, ?, NOW())
         ");
-        $stmt->execute([$userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
+        $stmt->execute([$logCode, $userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
+    }
+
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
     }
 
     private function success($data, $message = 'Success', $code = 200) {

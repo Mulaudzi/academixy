@@ -6,6 +6,8 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class CommunicationController {
     private $db;
@@ -16,6 +18,12 @@ class CommunicationController {
 
     // Templates
     public function getTemplates($schoolId) {
+        // SECURITY: school_id is MANDATORY
+        if (!isset($schoolId) || empty($schoolId)) {
+            return $this->error('school_id is required', 400);
+        }
+        
+        $schoolId = (int)$schoolId;
         $sql = "SELECT * FROM message_templates WHERE school_id = ? ORDER BY name";
         $stmt = $this->db->prepare($sql);
         $stmt->execute([$schoolId]);
@@ -25,18 +33,24 @@ class CommunicationController {
             $row['variables'] = json_decode($row['variables'], true);
         }
 
-        return $this->success($templates);
+        return ApiResponse::wrap($templates, 'communications');
     }
 
     public function createTemplate($data) {
         RBACMiddleware::requirePermission('templates.create');
         $user = AuthMiddleware::authenticate();
 
-        $sql = "INSERT INTO message_templates (school_id, name, type, subject, content, variables, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?)";
+        // SECURITY: school_id is MANDATORY
+        if (!isset($data['school_id']) || empty($data['school_id'])) {
+            return $this->error('school_id is required', 400);
+        }
+
+        $sql = "INSERT INTO message_templates (school_id, name, type, subject, content, variables, created_by, template_code)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $variables = json_encode($data['variables'] ?? []);
+        $templateCode = $this->generateCode();
         $stmt->execute([
             $data['school_id'],
             $data['name'],
@@ -44,10 +58,11 @@ class CommunicationController {
             $data['subject'] ?? null,
             $data['content'],
             $variables,
-            $user['user_id']
+            $user['user_id'],
+            $templateCode
         ]);
 
-        return $this->success(['id' => $this->db->lastInsertId()], 'Template created');
+        return ApiResponse::wrap(['id' => $this->db->lastInsertId()], 'Template created');
     }
 
     // Get recipient options (grades, classes, custom groups)
@@ -55,7 +70,12 @@ class CommunicationController {
         $user = AuthMiddleware::authenticate();
         if (!$user) return;
         
-        $schoolId = $params['school_id'] ?? $user['school_id'] ?? 1;
+        // SECURITY: school_id is MANDATORY - no fallback to default school 1
+        if (!isset($params['school_id']) || empty($params['school_id'])) {
+            return $this->error('school_id is required', 400);
+        }
+        
+        $schoolId = (int)$params['school_id'];
         
         // Get grades
         $gradesSql = "SELECT DISTINCT grade, COUNT(*) as count FROM classes WHERE school_id = ? GROUP BY grade ORDER BY grade";
@@ -81,8 +101,7 @@ class CommunicationController {
             ['id' => 'new_admissions', 'name' => 'New Admissions', 'count' => 0],
         ];
         
-        return $this->success([
-            'grades' => $grades,
+        return ApiResponse::wrap(['grades' => $grades,
             'classes' => $classes,
             'custom_groups' => $customGroups
         ]);
@@ -99,11 +118,23 @@ class CommunicationController {
             return $this->error('Access denied. Only administrators can send bulk messages.', 403);
         }
 
+        // SECURITY: school_id is MANDATORY - no fallback to default school 1
+        if (!isset($data['school_id']) || empty($data['school_id'])) {
+            return $this->error('school_id is required', 400);
+        }
+
         $this->db->beginTransaction();
 
         try {
-            $schoolId = $data['school_id'] ?? $user['school_id'] ?? 1;
+            $schoolId = (int)$data['school_id'];
             $recipients = $data['recipients'] ?? [];
+            
+            // Handle recipients that might be a string (like "teachers")
+            if (is_string($recipients)) {
+                // If recipients is a string like "teachers", convert it to recipient_selection
+                $data['recipient_selection'] = $recipients;
+                $recipients = [];
+            }
             
             // If no direct recipients, fetch based on selection criteria
             if (empty($recipients) && isset($data['recipient_selection'])) {
@@ -114,12 +145,13 @@ class CommunicationController {
                 return $this->error('No recipients specified', 400);
             }
 
-            $sql = "INSERT INTO bulk_messages (school_id, template_id, type, subject, content, recipients, recipient_count, status, created_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 'sending', ?)";
+            $sql = "INSERT INTO bulk_messages (school_id, template_id, type, subject, content, recipients, recipient_count, status, created_by, bulk_code)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'sending', ?, ?)";
             
             $stmt = $this->db->prepare($sql);
             $recipientsJson = json_encode($recipients);
             $recipientCount = count($recipients);
+            $bulkCode = $this->generateCode();
             $stmt->execute([
                 $schoolId,
                 $data['template_id'] ?? null,
@@ -128,14 +160,26 @@ class CommunicationController {
                 $data['content'],
                 $recipientsJson,
                 $recipientCount,
-                $user['user_id']
+                $user['user_id'],
+                $bulkCode
             ]);
             $bulkId = $this->db->lastInsertId();
 
             $sentCount = 0;
             $failedCount = 0;
+            $skippedCount = 0;
 
             foreach ($recipients as $recipient) {
+                // Skip recipients without required contact info
+                if ($data['type'] === 'sms' && empty($recipient['phone'])) {
+                    $skippedCount++;
+                    continue;
+                }
+                if ($data['type'] === 'email' && empty($recipient['email'])) {
+                    $skippedCount++;
+                    continue;
+                }
+                
                 if ($data['type'] === 'sms') {
                     $result = $this->sendSms($schoolId, $bulkId, $recipient, $data['content']);
                 } else {
@@ -155,8 +199,7 @@ class CommunicationController {
 
             $this->db->commit();
 
-            return $this->success([
-                'bulk_id' => $bulkId,
+            return ApiResponse::wrap(['bulk_id' => $bulkId,
                 'sent' => $sentCount,
                 'failed' => $failedCount
             ], 'Bulk message sent');
@@ -169,11 +212,68 @@ class CommunicationController {
     
     private function fetchRecipientsFromSelection($selection, $schoolId) {
         $recipients = [];
+        
+        // Handle string selection like "teachers" or "students"
+        if (is_string($selection)) {
+            $selection = ['type' => $selection];
+        }
+        
         $type = $selection['type'] ?? 'everyone';
         
         switch ($type) {
+            case 'teachers':
+                // Get all teachers - role_id 3 is typically teacher
+                // Fallback to using user_roles where they have teacher role
+                $sql = "SELECT u.id, u.first_name, u.last_name, u.email, u.phone, 'teacher' as type 
+                        FROM users u 
+                        INNER JOIN teachers t ON t.user_id = u.id
+                        WHERE u.school_id = ?";
+                $stmt = $this->db->prepare($sql);
+                $stmt->execute([$schoolId]);
+                $results = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+                if (empty($results)) {
+                    // Fallback: try user_roles table with role_id
+                    $sql = "SELECT u.id, u.first_name, u.last_name, u.email, u.phone, 'teacher' as type 
+                            FROM users u 
+                            INNER JOIN user_roles ur ON ur.user_id = u.id
+                            WHERE ur.role_id = 3 AND u.school_id = ?";
+                    $stmt = $this->db->prepare($sql);
+                    $stmt->execute([$schoolId]);
+                    $results = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+                }
+                foreach ($results as $row) {
+                    $recipients[] = [
+                        'id' => $row['id'],
+                        'name' => $row['first_name'] . ' ' . $row['last_name'],
+                        'email' => $row['email'],
+                        'phone' => $row['phone'],
+                        'type' => $row['type']
+                    ];
+                }
+                break;
+                
+            case 'students':
+                // Get all students
+                $sql = "SELECT u.id, u.first_name, u.last_name, u.email, u.phone, 'student' as type 
+                        FROM users u 
+                        INNER JOIN students s ON s.user_id = u.id 
+                        WHERE s.school_id = ?";
+                $stmt = $this->db->prepare($sql);
+                $stmt->execute([$schoolId]);
+                $results = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+                foreach ($results as $row) {
+                    $recipients[] = [
+                        'id' => $row['id'],
+                        'name' => $row['first_name'] . ' ' . $row['last_name'],
+                        'email' => $row['email'],
+                        'phone' => $row['phone'],
+                        'type' => $row['type']
+                    ];
+                }
+                break;
+            
             case 'everyone':
-                // Get all students and parents
+                // Get all students 
                 $sql = "SELECT u.id, u.first_name, u.last_name, u.email, u.phone, 'student' as type 
                         FROM users u 
                         INNER JOIN students s ON s.user_id = u.id 
@@ -182,8 +282,7 @@ class CommunicationController {
                         SELECT u.id, u.first_name, u.last_name, u.email, u.phone, 'parent' as type 
                         FROM users u 
                         INNER JOIN user_roles ur ON ur.user_id = u.id
-                        INNER JOIN roles r ON r.id = ur.role_id
-                        WHERE r.name = 'parent' AND u.school_id = ?";
+                        WHERE ur.role_id = 2 AND u.school_id = ?";
                 $stmt = $this->db->prepare($sql);
                 $stmt->execute([$schoolId, $schoolId]);
                 $results = $stmt->fetchAll(\PDO::FETCH_ASSOC);
@@ -294,10 +393,11 @@ class CommunicationController {
         }
         
         // Log to database
-        $sql = "INSERT INTO sms_logs (school_id, bulk_message_id, recipient_phone, recipient_name, recipient_type, recipient_id, message, provider, status, error_message, sent_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())";
+        $sql = "INSERT INTO sms_logs (school_id, bulk_message_id, recipient_phone, recipient_name, recipient_type, recipient_id, message, provider, status, error_message, sms_code, sent_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())";
         
         $stmt = $this->db->prepare($sql);
+        $smsCode = $this->generateCode();
         return $stmt->execute([
             $schoolId,
             $bulkId,
@@ -308,7 +408,8 @@ class CommunicationController {
             $this->processMessagePlaceholders($message, $recipient),
             $provider,
             $status,
-            $errorMessage
+            $errorMessage,
+            $smsCode
         ]);
     }
 
@@ -431,7 +532,7 @@ class CommunicationController {
         $stmt->execute($bindParams);
         $logs = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
-        return $this->success($logs);
+        return ApiResponse::wrap($logs, 'communications');
     }
 
     public function getEmailLogs($params = []) {
@@ -459,7 +560,7 @@ class CommunicationController {
         $stmt->execute($bindParams);
         $logs = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
-        return $this->success($logs);
+        return ApiResponse::wrap($logs, 'communications');
     }
 
     private function success($data, $message = 'Success') {
@@ -470,5 +571,14 @@ class CommunicationController {
     private function error($message, $code = 400) {
         http_response_code($code);
         return ['success' => false, 'message' => $message, 'data' => null];
+    }
+
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
     }
 }

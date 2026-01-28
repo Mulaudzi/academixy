@@ -8,6 +8,33 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/PDFService.php';
 
+// PDF class for TCPDF customization
+class ExportPDFClass extends TCPDF {
+    private $titleText = '';
+    private $schoolName = '';
+    
+    public function __construct($title, $school) {
+        parent::__construct();
+        $this->titleText = $title;
+        $this->schoolName = $school['name'] ?? 'School';
+    }
+    
+    public function Header() {
+        $this->SetFont('helvetica', 'B', 15);
+        $this->Cell(0, 10, $this->schoolName, 0, false, 'C', false, '', 0, false, 'M', 'M');
+        $this->Ln();
+        $this->SetFont('helvetica', '', 10);
+        $this->Cell(0, 5, $this->titleText, 0, false, 'C', false, '', 0, false, 'M', 'M');
+        $this->Ln(10);
+    }
+    
+    public function Footer() {
+        $this->SetY(-15);
+        $this->SetFont('helvetica', 'I', 8);
+        $this->Cell(0, 10, 'Page ' . $this->getAliasNumPage() . '/' . $this->getAliasNbPages(), 0, false, 'C', false, '', 0, false, 'T', 'M');
+    }
+}
+
 class ExportController {
     private $db;
 
@@ -767,13 +794,68 @@ class ExportController {
         $stmt->execute([$schoolId]);
         $school = $stmt->fetch() ?: ['name' => 'School', 'address' => '', 'phone' => '', 'email' => ''];
 
-        // Build HTML for PDF
-        $html = $this->buildPdfHtml($title, $data, $headers, $rowMapper, $school);
+        // Create PDF object using TCPDF
+        require_once __DIR__ . '/../vendor/tecnickcom/tcpdf/tcpdf.php';
         
-        // For now, return HTML that can be printed as PDF
-        header('Content-Type: text/html; charset=utf-8');
-        header('Content-Disposition: inline; filename="' . str_replace(' ', '_', $title) . '_' . date('Y-m-d') . '.html"');
-        echo $html;
+        $pdf = new ExportPDFClass($title, $school);
+        $pdf->AddPage();
+        $pdf->SetFont('helvetica', '', 10);
+        
+        // Add metadata
+        $pdf->SetAutoPageBreak(TRUE, 15);
+        $pdf->SetFont('helvetica', '', 9);
+        $pdf->Cell(0, 5, 'Generated: ' . date('F j, Y H:i'), 0, false, 'L', false, '', 0, false, 'T', 'M');
+        $pdf->Ln(5);
+        $pdf->Cell(0, 5, 'Total Records: ' . count($data), 0, false, 'L', false, '', 0, false, 'T', 'M');
+        $pdf->Ln(10);
+        
+        // Create table
+        $pdf->SetFont('helvetica', 'B', 9);
+        $pdf->SetFillColor(22, 163, 74); // Green header
+        $pdf->SetTextColor(255, 255, 255);
+        
+        foreach ($headers as $header) {
+            $pdf->Cell(0, 7, $header, 1, 0, 'C', true);
+        }
+        $pdf->Ln();
+        
+        $pdf->SetFont('helvetica', '', 8);
+        $pdf->SetTextColor(0, 0, 0);
+        $count = 0;
+        
+        foreach ($data as $row) {
+            $cells = $rowMapper($row);
+            $count++;
+            
+            if ($count % 2 == 0) {
+                $pdf->SetFillColor(245, 245, 245);
+            } else {
+                $pdf->SetFillColor(255, 255, 255);
+            }
+            
+            foreach ($cells as $cell) {
+                $pdf->Cell(0, 6, substr($cell, 0, 100), 1, 0, 'L', true);
+            }
+            $pdf->Ln();
+            
+            // Check if we need a new page
+            if ($pdf->GetY() > 250) {
+                $pdf->AddPage();
+                $pdf->SetFont('helvetica', 'B', 9);
+                $pdf->SetFillColor(22, 163, 74);
+                $pdf->SetTextColor(255, 255, 255);
+                foreach ($headers as $header) {
+                    $pdf->Cell(0, 7, $header, 1, 0, 'C', true);
+                }
+                $pdf->Ln();
+                $pdf->SetFont('helvetica', '', 8);
+                $pdf->SetTextColor(0, 0, 0);
+            }
+        }
+        
+        // Output PDF
+        $filename = str_replace(' ', '_', $title) . '_' . date('Y-m-d_His') . '.pdf';
+        $pdf->Output($filename, 'D'); // D = Download
         exit;
     }
 
@@ -881,11 +963,14 @@ HTML;
     }
 
     private function logAudit($userId, $action, $details) {
+        // Generate unique identifier (13 characters: alphanumeric)
+        $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
+        
         $stmt = $this->db->prepare("
-            INSERT INTO audit_logs (user_id, action, details, ip_address, created_at)
-            VALUES (?, ?, ?, ?, NOW())
+            INSERT INTO audit_logs (log_code, user_id, action, details, ip_address, created_at)
+            VALUES (?, ?, ?, ?, ?, NOW())
         ");
-        $stmt->execute([$userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
+        $stmt->execute([$logCode, $userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
     }
 
     private function success($data, $message = 'Success', $code = 200) {

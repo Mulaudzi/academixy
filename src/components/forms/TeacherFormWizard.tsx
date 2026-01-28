@@ -31,6 +31,7 @@ import { toast } from "sonner";
 import { FormField } from "@/components/ui/form-field";
 import { useFormValidation, emailPattern, phonePattern } from "@/hooks/useFormValidation";
 import { cn } from "@/lib/utils";
+import { testDataGenerators } from "@/lib/testData";
 
 interface TeacherFormData {
   firstName: string;
@@ -175,6 +176,12 @@ export function TeacherFormWizard({
   const progress = ((currentStep + 1) / steps.length) * 100;
   const isFirstStep = currentStep === 0;
   const isLastStep = currentStep === steps.length - 1;
+
+  const populateTestData = () => {
+    const testData = testDataGenerators.generateTeacherData();
+    setFormData(prev => ({ ...prev, ...testData }));
+    toast.success('Form populated with test data');
+  };
 
   const updateField = (field: keyof TeacherFormData, value: any) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -597,26 +604,31 @@ export function TeacherFormWizard({
       case "documents":
         return (
           <div className="space-y-4">
+            <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4">
+              <p className="text-sm text-blue-800">
+                <span className="font-medium">Note:</span> All document uploads are optional. You can upload documents now or later from your profile.
+              </p>
+            </div>
             {[
               { key: "cvUploaded", label: "CV / Resume", required: false },
-              { key: "qualificationsUploaded", label: "Qualifications", required: true },
-              { key: "policeClearanceUploaded", label: "Police Clearance", required: true },
-              { key: "saceUploaded", label: "SACE Certificate", required: true },
-              { key: "contractUploaded", label: "Employment Contract", required: true },
+              { key: "qualificationsUploaded", label: "Qualifications", required: false },
+              { key: "policeClearanceUploaded", label: "Police Clearance", required: false },
+              { key: "saceUploaded", label: "SACE Certificate", required: false },
+              { key: "contractUploaded", label: "Employment Contract", required: false },
             ].map((doc) => (
-              <div key={doc.key} className="flex items-center justify-between p-4 border rounded-lg">
+              <div key={doc.key} className="flex items-center justify-between p-4 border rounded-lg hover:bg-gray-50 transition">
                 <div className="flex items-center gap-3">
                   <FileText className="w-5 h-5 text-muted-foreground" />
                   <div>
                     <span>{doc.label}</span>
-                    {doc.required && <Badge variant="outline" className="ml-2 text-xs">Required</Badge>}
+                    {!doc.required && <Badge variant="outline" className="ml-2 text-xs bg-green-50 text-green-700">Optional</Badge>}
                   </div>
                 </div>
-                <Button variant="outline" size="sm"><Upload className="w-4 h-4 mr-2" />Upload</Button>
+                <Button variant="outline" size="sm" onClick={() => fileInputRef?.current?.click?.()}><Upload className="w-4 h-4 mr-2" />Upload</Button>
               </div>
             ))}
-            <FormField label="Notes" htmlFor="notes">
-              <Textarea value={formData.notes} onChange={(e) => updateField("notes", e.target.value)} rows={3} />
+            <FormField label="Additional Notes" htmlFor="notes">
+              <Textarea value={formData.notes} onChange={(e) => updateField("notes", e.target.value)} rows={3} placeholder="Add any additional information about your documents or qualifications..." />
             </FormField>
           </div>
         );
@@ -663,6 +675,14 @@ export function TeacherFormWizard({
           <div className="flex gap-2">
             {onCancel && <Button variant="ghost" onClick={onCancel}>Cancel</Button>}
             <Button variant="outline" onClick={handleBack} disabled={isFirstStep}><ChevronLeft className="w-4 h-4 mr-1" />Back</Button>
+            <Button 
+              variant="secondary" 
+              onClick={populateTestData}
+              title="Auto-fill form with test data"
+              className="text-xs"
+            >
+              🧪 Fill Test Data
+            </Button>
           </div>
           <Button variant="gold" onClick={handleNext}>
             {isLastStep ? <><Check className="w-4 h-4 mr-1" />{isEditing ? "Save" : "Add Teacher"}</> : <>Next<ChevronRight className="w-4 h-4 ml-1" /></>}

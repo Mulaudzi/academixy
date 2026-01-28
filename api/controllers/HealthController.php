@@ -6,6 +6,8 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class HealthController {
     private $db;
@@ -15,17 +17,19 @@ class HealthController {
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
         $this->auth = new AuthMiddleware();
-        $this->rbac = new RBACMiddleware();
     }
 
     public function index($params = []) {
-        $this->rbac->requirePermission('health.view');
+        $payload = RBACMiddleware::requirePermission('health.view');
         
         $studentId = isset($params['student_id']) ? (int)$params['student_id'] : null;
         $type = isset($params['type']) ? trim($params['type']) : '';
 
-        $where = "WHERE 1=1";
-        $bindParams = [];
+        // MANDATORY: Always enforce school_id from authenticated payload
+        $schoolId = $payload['school_id'];
+        
+        $where = "WHERE h.school_id = ?";
+        $bindParams = [$schoolId];
 
         if ($studentId) {
             $where .= " AND h.student_id = ?";
@@ -47,32 +51,33 @@ class HealthController {
         $stmt->execute($bindParams);
         $records = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return $this->success($records);
+        return ApiResponse::wrap($records, 'health');
     }
 
     public function show($id) {
-        $this->rbac->requirePermission('health.view');
+        $payload = RBACMiddleware::requirePermission('health.view');
+        $schoolId = $payload['school_id'];
         
         $sql = "SELECT h.*, CONCAT(s.first_name, ' ', s.last_name) as student_name
                 FROM health_records h
                 LEFT JOIN students s ON h.student_id = s.id
-                WHERE h.id = ?";
+                WHERE h.id = ? AND h.school_id = ?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$id]);
+        $stmt->execute([$id, $schoolId]);
         $record = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$record) {
             return $this->error('Record not found', 404);
         }
 
-        return $this->success($record);
+        return ApiResponse::wrap($record, 'health');
     }
 
     public function store($data) {
-        $this->rbac->requirePermission('health.create');
+        RBACMiddleware::requirePermission('health.create');
         
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
 
         $sql = "INSERT INTO health_records (school_id, student_id, record_type, record_date, description, diagnosis, treatment, medication, next_followup, notes, is_confidential, recorded_by)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
@@ -102,7 +107,7 @@ class HealthController {
     }
 
     public function update($id, $data) {
-        $this->rbac->requirePermission('health.update');
+        RBACMiddleware::requirePermission('health.update');
         
         $fields = [];
         $values = [];
@@ -133,7 +138,7 @@ class HealthController {
     }
 
     public function destroy($id) {
-        $this->rbac->requirePermission('health.delete');
+        RBACMiddleware::requirePermission('health.delete');
         
         // Verify record exists
         $stmt = $this->db->prepare("SELECT h.*, s.school_id FROM health_records h LEFT JOIN students s ON h.student_id = s.id WHERE h.id = ?");
@@ -144,7 +149,7 @@ class HealthController {
             return $this->error('Health record not found', 404);
         }
 
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
 
         // Delete the record
         $stmt = $this->db->prepare("DELETE FROM health_records WHERE id = ?");
@@ -163,9 +168,12 @@ class HealthController {
     }
 
     private function logAudit($action, $entityType, $entityId, $userId, $notes = null) {
-        $stmt = $this->db->prepare("INSERT INTO audit_logs (user_id, action, entity_type, entity_id, ip_address, details, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())");
+        // Generate unique identifier (13 characters: alphanumeric)
+        $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
+        
+        $stmt = $this->db->prepare("INSERT INTO audit_logs (log_code, user_id, action, entity_type, entity_id, ip_address, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())");
         $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
-        $stmt->execute([$userId, $action, $entityType, $entityId, $ip, $notes]);
+        $stmt->execute([$logCode, $userId, $action, $entityType, $entityId, $ip, $notes]);
     }
 
     private function success($data, $message = 'Success') {

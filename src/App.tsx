@@ -17,6 +17,8 @@ import Parents from "./pages/Parents";
 import ParentProfile from "./pages/ParentProfile";
 import Staff from "./pages/Staff";
 import StaffProfile from "./pages/StaffProfile";
+import Drivers from "./pages/Drivers";
+import DriverProfile from "./pages/DriverProfile";
 import Classes from "./pages/Classes";
 import Subjects from "./pages/Subjects";
 import Grades from "./pages/Grades";
@@ -31,7 +33,6 @@ import AccountingLedger from "./pages/AccountingLedger";
 import Templates from "./pages/Templates";
 import BulkMessaging from "./pages/BulkMessaging";
 import NotificationLogs from "./pages/NotificationLogs";
-import Library from "./pages/Library";
 import Transport from "./pages/Transport";
 import Health from "./pages/Health";
 import Discipline from "./pages/Discipline";
@@ -44,16 +45,38 @@ import Admissions from "./pages/Admissions";
 import Payroll from "./pages/Payroll";
 import Tasks from "./pages/Tasks";
 import ActivityLog from "./pages/ActivityLog";
-import TestAgent from "./pages/developer/TestAgent";
-import SchemaEditor from "./pages/developer/SchemaEditor";
-import ApiTester from "./pages/developer/ApiTester";
-import SeedDatabase from "./pages/developer/SeedDatabase";
-import AutomatedTestDashboard from "./pages/developer/AutomatedTestDashboard";
+import ComprehensiveTestDashboard from "./pages/developer/UltimateTestDashboard";
 import Schools from "./pages/Schools";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import HelpCenter from "./pages/HelpCenter";
 import NotFound from "./pages/NotFound";
+
+// Communications Pages
+import CommunicationsHub from "./pages/Communications/Hub";
+import Contacts from "./pages/Communications/Contacts";
+import Campaigns from "./pages/Communications/Campaigns";
+import Credits from "./pages/Communications/Credits";
+import FileUpload from "./pages/Communications/FileUpload";
+import Library from "./pages/Communications/Library";
+import ProfileSetup from "./pages/Communications/ProfileSetup";
+import Onboarding from "./pages/Communications/Onboarding";
+import Notifications from "./pages/Notifications";
+
+// Landing pages
+import PrivacyPolicy from "./pages/PrivacyPolicy";
+import TermsOfService from "./pages/TermsOfService";
+import POPIACompliance from "./pages/POPIACompliance";
+import CookiePolicy from "./pages/CookiePolicy";
+import Documentation from "./pages/Documentation";
+import SystemStatus from "./pages/SystemStatus";
+import Integrations from "./pages/Integrations";
+import Changelog from "./pages/Changelog";
+import Features from "./pages/Features";
+import Pricing from "./pages/Pricing";
+import Careers from "./pages/Careers";
+import Pages from "./pages/Pages";
+import Register from "./pages/Register";
 
 const queryClient = new QueryClient();
 
@@ -67,9 +90,27 @@ const App = () => (
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Register />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/demo" element={<Demo />} />
+            
+            {/* Landing Pages */}
+            <Route path="/privacy" element={<PrivacyPolicy />} />
+            <Route path="/terms" element={<TermsOfService />} />
+            <Route path="/popia" element={<POPIACompliance />} />
+            <Route path="/cookies" element={<CookiePolicy />} />
+            <Route path="/documentation" element={<Documentation />} />
+            <Route path="/status" element={<SystemStatus />} />
+            <Route path="/integrations" element={<Integrations />} />
+            <Route path="/changelog" element={<Changelog />} />
+            <Route path="/features" element={<Features />} />
+            <Route path="/pricing" element={<Pricing />} />
+            <Route path="/careers" element={<Careers />} />
+            <Route path="/pages" element={<Pages />} />
+            <Route path="/help-center" element={<HelpCenter />} />
+            
+            {/* Dashboard */}
             <Route path="/dashboard" element={<Dashboard />} />
             {/* People */}
             <Route path="/dashboard/students" element={<Students />} />
@@ -84,6 +125,9 @@ const App = () => (
             <Route path="/dashboard/staff" element={<Staff />} />
             <Route path="/dashboard/staff/:id" element={<StaffProfile />} />
             <Route path="/dashboard/staff-profile" element={<StaffProfile />} />
+            <Route path="/dashboard/drivers" element={<Drivers />} />
+            <Route path="/dashboard/drivers/:id" element={<DriverProfile />} />
+            <Route path="/dashboard/driver-profile" element={<DriverProfile />} />
             {/* Academics */}
             <Route path="/dashboard/classes" element={<Classes />} />
             <Route path="/dashboard/subjects" element={<Subjects />} />
@@ -99,6 +143,15 @@ const App = () => (
             <Route path="/dashboard/accounting" element={<AccountingLedger />} />
             <Route path="/dashboard/payroll" element={<Payroll />} />
             {/* Communication */}
+            <Route path="/communications" element={<CommunicationsHub />} />
+            <Route path="/communications/contacts" element={<Contacts />} />
+            <Route path="/communications/campaigns" element={<Campaigns />} />
+            <Route path="/communications/credits" element={<Credits />} />
+            <Route path="/communications/files" element={<FileUpload />} />
+            <Route path="/communications/library" element={<Library />} />
+            <Route path="/communications/profile-setup" element={<ProfileSetup />} />
+            <Route path="/communications/onboarding" element={<Onboarding />} />
+            <Route path="/dashboard/notifications" element={<Notifications />} />
             <Route path="/dashboard/templates" element={<Templates />} />
             <Route path="/dashboard/bulk-messaging" element={<BulkMessaging />} />
             <Route path="/dashboard/notification-logs" element={<NotificationLogs />} />
@@ -116,14 +169,14 @@ const App = () => (
             <Route path="/dashboard/admissions" element={<Admissions />} />
             <Route path="/dashboard/tasks" element={<Tasks />} />
             <Route path="/dashboard/activity/full" element={<ActivityLog />} />
-            <Route path="/dashboard/developer/test-agent" element={<TestAgent />} />
-            <Route path="/dashboard/developer/schema" element={<SchemaEditor />} />
-            <Route path="/dashboard/developer/api-tester" element={<ApiTester />} />
-            <Route path="/dashboard/developer/seed" element={<SeedDatabase />} />
-            <Route path="/dashboard/developer/automated-tests" element={<AutomatedTestDashboard />} />
+            <Route path="/dashboard/developer/test-agent" element={<ComprehensiveTestDashboard />} />
+            <Route path="/dashboard/developer/schema" element={<ComprehensiveTestDashboard />} />
+            <Route path="/dashboard/developer/api-tester" element={<ComprehensiveTestDashboard />} />
+            <Route path="/dashboard/developer/seed" element={<ComprehensiveTestDashboard />} />
+            <Route path="/dashboard/developer/automated-tests" element={<ComprehensiveTestDashboard />} />
+            <Route path="/dashboard/developer" element={<ComprehensiveTestDashboard />} />
             <Route path="/dashboard/developer/backups" element={<Settings />} />
             <Route path="/dashboard/schools" element={<Schools />} />
-            <Route path="/dashboard/help" element={<HelpCenter />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>

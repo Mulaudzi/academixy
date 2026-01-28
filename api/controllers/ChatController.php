@@ -5,6 +5,8 @@
 
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class ChatController {
     private $db;
@@ -16,19 +18,25 @@ class ChatController {
     }
 
     public function getThreads() {
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
+        $schoolId = $user['school_id'] ?? null;
         
+        if (!$schoolId) {
+            return $this->error('School ID required', 400);
+        }
+        
+        // MANDATORY: Filter by school_id for multi-tenant data isolation
         $sql = "SELECT ct.*, 
                 (SELECT COUNT(*) FROM chat_messages cm WHERE cm.thread_id = ct.id AND cm.created_at > IFNULL(cp.last_read_at, '1970-01-01')) as unread_count,
                 (SELECT cm.message FROM chat_messages cm WHERE cm.thread_id = ct.id ORDER BY cm.created_at DESC LIMIT 1) as last_message,
                 (SELECT cm.created_at FROM chat_messages cm WHERE cm.thread_id = ct.id ORDER BY cm.created_at DESC LIMIT 1) as last_message_at
                 FROM chat_threads ct
                 INNER JOIN chat_participants cp ON ct.id = cp.thread_id
-                WHERE cp.user_id = ? AND ct.is_active = TRUE
+                WHERE cp.user_id = ? AND ct.school_id = ? AND ct.is_active = TRUE
                 ORDER BY last_message_at DESC";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$user['user_id']]);
+        $stmt->execute([$user['user_id'], $schoolId]);
         $threads = $stmt->fetchAll(PDO::FETCH_ASSOC);
         
         // Get participants for each thread
@@ -38,11 +46,11 @@ class ChatController {
             $thread['participants'] = $pStmt->fetchAll(PDO::FETCH_ASSOC);
         }
 
-        return $this->success($threads);
+        return ApiResponse::wrap($threads, 'chats');
     }
 
     public function getMessages($threadId, $params = []) {
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         
         // Verify user is participant
         $stmt = $this->db->prepare("SELECT id FROM chat_participants WHERE thread_id = ? AND user_id = ?");
@@ -81,7 +89,7 @@ class ChatController {
     }
 
     public function sendMessage($threadId, $data) {
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         
         // Verify user is participant
         $stmt = $this->db->prepare("SELECT id FROM chat_participants WHERE thread_id = ? AND user_id = ?");
@@ -118,14 +126,14 @@ class ChatController {
             $stmt->execute([$messageId]);
             $message = $stmt->fetch(PDO::FETCH_ASSOC);
 
-            return $this->success($message, 'Message sent');
+            return ApiResponse::wrap($message, 'chats');
         }
 
         return $this->error('Failed to send message', 500);
     }
 
     public function createThread($data) {
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         
         if (empty($data['participant_ids']) || !is_array($data['participant_ids'])) {
             return $this->error('participant_ids required', 400);
@@ -159,7 +167,7 @@ class ChatController {
             }
 
             $this->db->commit();
-            return $this->success(['thread_id' => $threadId], 'Thread created');
+            return ApiResponse::wrap(['thread_id' => $threadId], 'Thread created');
 
         } catch (Exception $e) {
             $this->db->rollBack();
@@ -168,7 +176,7 @@ class ChatController {
     }
 
     public function deleteMessage($messageId) {
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         
         $stmt = $this->db->prepare("UPDATE chat_messages SET is_deleted = TRUE WHERE id = ? AND sender_id = ?");
         $stmt->execute([$messageId, $user['user_id']]);

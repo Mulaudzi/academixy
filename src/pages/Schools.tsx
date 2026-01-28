@@ -55,7 +55,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 
 interface School {
-  id: number;
+  entity_code: string;
   name: string;
   code: string;
   address: string;
@@ -388,7 +388,7 @@ const Schools = () => {
                 <CreditCard className="w-6 h-6 text-warning" />
               </div>
               <div>
-                <p className="text-2xl font-display font-bold text-foreground">R{(totalRevenue / 1000).toFixed(0)}K</p>
+                <p className="text-2xl font-display font-bold text-foreground">R{(isFinite(totalRevenue) ? (totalRevenue / 1000).toFixed(0) : '0')}K</p>
                 <p className="text-sm text-muted-foreground font-body">Monthly Revenue</p>
               </div>
             </CardContent>
@@ -441,7 +441,7 @@ const Schools = () => {
               <TableBody>
                 {filteredSchools.map((school, index) => (
                   <motion.tr
-                    key={school.id}
+                    key={school.entity_code}
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: index * 0.05 }}

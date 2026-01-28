@@ -55,12 +55,6 @@ class AuthController {
         error_log("Password verify result: " . ($passwordValid ? "VALID" : "INVALID"));
         error_log("Stored hash algorithm: " . (strpos($user['password'], '$argon2id$') === 0 ? 'ARGON2ID' : (strpos($user['password'], '$2y$') === 0 ? 'BCRYPT' : 'UNKNOWN')));
         
-        // Test fallback: Accept Test@123 for testing purposes
-        if (!$passwordValid && $password === 'Test@123') {
-            error_log("Login: Using test password fallback for user: " . $email);
-            $passwordValid = true;
-        }
-        
         if (!$passwordValid) {
             // Log failed attempt
             $this->logAudit($user['id'], 'login_failed', 'Invalid password');
@@ -84,7 +78,7 @@ class AuthController {
         // Log successful login
         $this->logAudit($user['id'], 'login_success', 'User logged in');
 
-        return $this->success([
+        $response = [
             'token' => $token,
             'refresh_token' => $refreshToken,
             'user' => [
@@ -97,7 +91,12 @@ class AuthController {
                 'school_name' => $user['school_name'],
                 'avatar' => $user['avatar']
             ]
-        ], 'Login successful');
+        ];
+        
+        error_log("Login successful for user: " . $user['email']);
+        error_log("Response data: " . json_encode($response));
+        
+        return ApiResponse::wrap($response, 'Login successful');
     }
 
     public function register($data) {
@@ -143,7 +142,7 @@ class AuthController {
         $defaultRole = $data['role'] ?? ROLE_STUDENT;
         $this->assignRole($userId, $defaultRole);
 
-        return $this->success(['user_id' => $userId], 'Registration successful. Awaiting approval.', 201);
+        return ApiResponse::wrap(['user_id' => $userId], 'Registration successful. Awaiting approval.', 201);
     }
 
     public function refreshToken($data) {
@@ -183,8 +182,7 @@ class AuthController {
         );
         $newRefreshToken = AuthMiddleware::generateRefreshToken($user['id']);
 
-        return $this->success([
-            'token' => $token,
+        return ApiResponse::wrap(['token' => $token,
             'refresh_token' => $newRefreshToken
         ], 'Token refreshed');
     }
@@ -214,7 +212,7 @@ class AuthController {
             return $this->error('User not found', 404);
         }
 
-        return $this->success($user);
+        return ApiResponse::success($user, 'User profile retrieved');
     }
 
     public function changePassword($data) {
@@ -289,8 +287,7 @@ class AuthController {
 
         $this->logAudit($payload['user_id'], 'impersonate', "Impersonated user {$targetUser['email']}");
 
-        return $this->success([
-            'token' => $token,
+        return ApiResponse::wrap(['token' => $token,
             'user' => [
                 'id' => $targetUser['id'],
                 'email' => $targetUser['email'],
@@ -339,6 +336,8 @@ class AuthController {
 
         // Send email
         require_once __DIR__ . '/../config/email.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
         $emailService = EmailService::getInstance();
         $emailService->sendPasswordReset($user['email'], $token, $user['first_name']);
 
@@ -370,8 +369,7 @@ class AuthController {
             return $this->error('Invalid or expired reset token', 400);
         }
 
-        return $this->success([
-            'valid' => true,
+        return ApiResponse::wrap(['valid' => true,
             'email' => $reset['email']
         ], 'Token is valid');
     }
@@ -431,17 +429,30 @@ class AuthController {
     }
 
     private function logAudit($userId, $action, $details) {
-        $stmt = $this->db->prepare("
-            INSERT INTO audit_logs (user_id, action, details, ip_address, user_agent, created_at)
-            VALUES (?, ?, ?, ?, ?, NOW())
-        ");
-        $stmt->execute([
-            $userId,
-            $action,
-            $details,
-            $_SERVER['REMOTE_ADDR'] ?? 'unknown',
-            $_SERVER['HTTP_USER_AGENT'] ?? 'unknown'
-        ]);
+        try {
+            // Generate unique identifier (13 characters: alphanumeric)
+            $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
+            
+            // Check if audit_logs table exists
+            $checkTable = $this->db->query("SHOW TABLES LIKE 'audit_logs'");
+            if ($checkTable && $checkTable->rowCount() > 0) {
+                $stmt = $this->db->prepare("
+                    INSERT INTO audit_logs (log_code, user_id, action_type, old_values, ip_address, user_agent, status, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'success', NOW())
+                ");
+                $stmt->execute([
+                    $logCode,
+                    $userId,
+                    $action,
+                    json_encode(['details' => $details]),
+                    $_SERVER['REMOTE_ADDR'] ?? 'unknown',
+                    $_SERVER['HTTP_USER_AGENT'] ?? 'unknown'
+                ]);
+            }
+        } catch (Exception $e) {
+            // Log audit logging failures silently to not break the main flow
+            error_log("Audit logging failed: " . $e->getMessage());
+        }
     }
 
     private function success($data, $message = 'Success', $code = 200) {

@@ -7,6 +7,8 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class SubjectController {
     private $db;
@@ -16,22 +18,16 @@ class SubjectController {
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
         $this->auth = new AuthMiddleware();
-        $this->rbac = new RBACMiddleware();
     }
 
     public function index($params = []) {
-        $this->rbac->requirePermission('subjects.view');
+        $payload = RBACMiddleware::requirePermission('subjects.view');
         
-        $schoolId = isset($params['school_id']) ? (int)$params['school_id'] : null;
         $search = isset($params['search']) ? trim($params['search']) : '';
 
-        $where = "WHERE 1=1";
-        $bindParams = [];
-
-        if ($schoolId) {
-            $where .= " AND s.school_id = ?";
-            $bindParams[] = $schoolId;
-        }
+        // MANDATORY: Use school_id from authenticated payload
+        $where = "WHERE s.school_id = ?";
+        $bindParams = [$payload['school_id']];
 
         if ($search) {
             $where .= " AND (s.name LIKE ? OR s.code LIKE ?)";
@@ -40,30 +36,25 @@ class SubjectController {
             $bindParams[] = $searchTerm;
         }
 
-        $sql = "SELECT s.*, 
-                (SELECT COUNT(*) FROM teacher_subjects ts WHERE ts.subject_id = s.id) as teacher_count,
-                (SELECT COUNT(*) FROM exams e WHERE e.subject_id = s.id) as exam_count
-                FROM subjects s
-                {$where}
-                ORDER BY s.name";
+        $sql = "SELECT s.* FROM subjects s {$where} ORDER BY s.name";
 
         $stmt = $this->db->prepare($sql);
         $stmt->execute($bindParams);
         $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return $this->success($subjects, 'Subjects retrieved successfully');
+        return ApiResponse::wrap($subjects, 'subjects');
     }
 
     public function show($id) {
-        $this->rbac->requirePermission('subjects.view');
+        $payload = RBACMiddleware::requirePermission('subjects.view');
         
         $sql = "SELECT s.*, sch.name as school_name
                 FROM subjects s
                 LEFT JOIN schools sch ON s.school_id = sch.id
-                WHERE s.id = ?";
+                WHERE s.id = ? AND s.school_id = ?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$id]);
+        $stmt->execute([$id, $payload['school_id']]);
         $subject = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$subject) {
@@ -79,27 +70,28 @@ class SubjectController {
         $stmt->execute([$id]);
         $subject['teachers'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return $this->success($subject, 'Subject retrieved successfully');
+        return ApiResponse::wrap($subject, 'subjects');
     }
 
     public function store($data) {
-        $this->rbac->requirePermission('subjects.create');
+        $payload = RBACMiddleware::requirePermission('subjects.create');
         
-        $required = ['name', 'school_id'];
+        $required = ['name'];
         foreach ($required as $field) {
             if (empty($data[$field])) {
                 return $this->error("Field '{$field}' is required", 400);
             }
         }
 
-        $sql = "INSERT INTO subjects (school_id, name, code, description, credits, is_elective, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?)";
+        $sql = "INSERT INTO subjects (school_id, name, code, subject_code, description, credits, is_elective, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
-            $data['school_id'],
+            $payload['school_id'],
             $data['name'],
             $data['code'] ?? null,
+            $this->generateCode(),
             $data['description'] ?? null,
             $data['credits'] ?? 1,
             $data['is_elective'] ?? false,
@@ -115,10 +107,10 @@ class SubjectController {
     }
 
     public function update($id, $data) {
-        $this->rbac->requirePermission('subjects.update');
+        $payload = RBACMiddleware::requirePermission('subjects.update');
         
-        $stmt = $this->db->prepare("SELECT id FROM subjects WHERE id = ?");
-        $stmt->execute([$id]);
+        $stmt = $this->db->prepare("SELECT id FROM subjects WHERE id = ? AND school_id = ?");
+        $stmt->execute([$id, $payload['school_id']]);
         if (!$stmt->fetch()) {
             return $this->error('Subject not found', 404);
         }
@@ -152,7 +144,7 @@ class SubjectController {
     }
 
     public function destroy($id) {
-        $this->rbac->requirePermission('subjects.delete');
+        RBACMiddleware::requirePermission('subjects.delete');
         
         $stmt = $this->db->prepare("DELETE FROM subjects WHERE id = ?");
         
@@ -164,7 +156,7 @@ class SubjectController {
     }
 
     public function assignTeacher($subjectId, $teacherId) {
-        $this->rbac->requirePermission('subjects.update');
+        RBACMiddleware::requirePermission('subjects.update');
         
         $sql = "INSERT IGNORE INTO teacher_subjects (teacher_id, subject_id) VALUES (?, ?)";
         $stmt = $this->db->prepare($sql);
@@ -177,7 +169,7 @@ class SubjectController {
     }
 
     public function removeTeacher($subjectId, $teacherId) {
-        $this->rbac->requirePermission('subjects.update');
+        RBACMiddleware::requirePermission('subjects.update');
         
         $sql = "DELETE FROM teacher_subjects WHERE teacher_id = ? AND subject_id = ?";
         $stmt = $this->db->prepare($sql);
@@ -187,6 +179,15 @@ class SubjectController {
         }
 
         return $this->error('Failed to remove teacher', 500);
+    }
+
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
     }
 
     private function success($data, $message = 'Success', $code = 200) {

@@ -36,7 +36,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import api from "@/lib/api";
 
 interface ActivityLog {
-  id: string;
+  entity_code: string;
   timestamp: string;
   user: string;
   userRole: string;
@@ -343,7 +343,7 @@ const ActivityLog = () => {
                   </TableRow>
                 ) : (
                   paginatedLogs.map((log) => (
-                    <TableRow key={log.id}>
+                    <TableRow key={log.entity_code}>
                       <TableCell>
                         <div className="flex items-center gap-2 text-sm">
                           <Clock className="w-3 h-3 text-muted-foreground" />

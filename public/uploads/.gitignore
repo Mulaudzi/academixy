@@ -1,0 +1,5 @@
+# Ignore all files in uploads directory except .htaccess and .gitignore
+*
+!.htaccess
+!.gitignore
+!.gitkeep

@@ -96,22 +96,28 @@ class ProductionSeeder {
         $roles = ['admin', 'teacher', 'student', 'parent', 'staff'];
         $count = 0;
         
-        // Create admin users for each school
-        for ($s = 1; $s <= 3; $s++) {
-            $this->createUser("admin{$s}@school.com", 'Admin', "User{$s}", 'admin', $s);
-            $count++;
-        }
-        
-        // Create developer user
-        $this->createUser("dev@academixy.com", 'Developer', 'Admin', 'developer', 1);
+        // Create admin user
+        $this->createUser("admin@academixy.com", 'Admin', "User", 'admin', 1);
         $count++;
         
-        $this->counts['users'] = $count;
-    }
+        // Create developer user
+        $this->createUser("developer@academixy.com", 'Developer', 'Admin', 'developer', 1);
+        $count++;
+        
+        // Create teacher user
+        $this->createUser("teacher@academixy.com", 'Teacher', 'Admin', 'teacher', 1);
+        $count++;
+        
+        // Create student user
+        $this->createUser("student@academixy.com", 'Student', 'Admin', 'student', 1);
+        $count++;
+        
+        // Create parent user
+        $this->createUser("parent@academixy.com", 'Parent', 'Admin', 'parent', 1);
     
     private function createUser($email, $firstName, $lastName, $role, $schoolId) {
         $stmt = $this->db->prepare("INSERT INTO users (email, password_hash, first_name, last_name, role, school_id, status) VALUES (?, ?, ?, ?, ?, ?, 'active')");
-        $stmt->execute([$email, password_hash('password123', PASSWORD_DEFAULT), $firstName, $lastName, $role, $schoolId]);
+        $stmt->execute([$email, password_hash('password', PASSWORD_DEFAULT), $firstName, $lastName, $role, $schoolId]);
         return $this->db->lastInsertId();
     }
     

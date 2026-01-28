@@ -1,0 +1,465 @@
+<?php
+/**
+ * API Routes - Complete with Export and Delete endpoints
+ */
+
+require_once __DIR__ . '/../controllers/AuthController.php';
+require_once __DIR__ . '/../controllers/RegistrationController.php';
+require_once __DIR__ . '/../controllers/StudentController.php';
+require_once __DIR__ . '/../controllers/TeacherController.php';
+require_once __DIR__ . '/../controllers/ClassController.php';
+require_once __DIR__ . '/../controllers/AttendanceController.php';
+require_once __DIR__ . '/../controllers/InvoiceController.php';
+require_once __DIR__ . '/../controllers/ParentController.php';
+require_once __DIR__ . '/../controllers/StaffController.php';
+require_once __DIR__ . '/../controllers/PaymentController.php';
+require_once __DIR__ . '/../controllers/SubjectController.php';
+require_once __DIR__ . '/../controllers/ExamController.php';
+require_once __DIR__ . '/../controllers/GradeController.php';
+require_once __DIR__ . '/../controllers/AssignmentController.php';
+require_once __DIR__ . '/../controllers/TasksController.php';
+require_once __DIR__ . '/../controllers/TimetableController.php';
+require_once __DIR__ . '/../controllers/LibraryController.php';
+require_once __DIR__ . '/../controllers/TransportController.php';
+require_once __DIR__ . '/../controllers/HealthController.php';
+require_once __DIR__ . '/../controllers/DisciplineController.php';
+require_once __DIR__ . '/../controllers/EventController.php';
+require_once __DIR__ . '/../controllers/AlumniController.php';
+require_once __DIR__ . '/../controllers/ChatController.php';
+require_once __DIR__ . '/../controllers/CommunicationController.php';
+require_once __DIR__ . '/../controllers/ReportController.php';
+require_once __DIR__ . '/../controllers/AdmissionController.php';
+require_once __DIR__ . '/../controllers/UploadController.php';
+require_once __DIR__ . '/../controllers/TestController.php';
+require_once __DIR__ . '/../controllers/DashboardController.php';
+require_once __DIR__ . '/../controllers/ExportController.php';
+require_once __DIR__ . '/../controllers/SetupController.php';
+require_once __DIR__ . '/../controllers/NotificationController.php';
+require_once __DIR__ . '/../controllers/SystemHealthController.php';
+require_once __DIR__ . '/../controllers/PayrollController.php';
+require_once __DIR__ . '/../controllers/SchoolController.php';
+require_once __DIR__ . '/../controllers/UserManagementController.php';
+require_once __DIR__ . '/../controllers/ContactController.php';
+require_once __DIR__ . '/../controllers/CampaignController.php';
+require_once __DIR__ . '/../controllers/CreditController.php';
+require_once __DIR__ . '/../controllers/RoomController.php';
+require_once __DIR__ . '/../middleware/CodeToIdConverter.php';
+
+function handleRoute($method, $uri, $params) {
+    // Convert any code parameters to IDs
+    CodeToIdConverter::convertParams($params);
+    $uri = trim($uri, '/');
+    
+    $routes = [
+        // ==================== HEALTH CHECK ENDPOINTS ====================
+        'GET:health' => fn($p) => (new SystemHealthController())->check(),
+        'GET:health/detailed' => fn($p) => (new SystemHealthController())->detailed(),
+        'GET:ping' => fn($p) => (new SystemHealthController())->ping(),
+        
+        // ==================== TEST ENDPOINT ====================
+        'GET:test' => fn($p) => ['success' => true, 'message' => 'API is working', 'timestamp' => date('Y-m-d H:i:s')],
+        'POST:test' => fn($p) => ['success' => true, 'message' => 'POST is working', 'data' => $p],
+        
+        // ==================== AUTH ====================
+        'POST:auth/login' => fn($p) => (new AuthController())->login($p),
+        'POST:auth/register' => fn($p) => (new RegistrationController())->register($p),
+        'POST:auth/refresh' => fn($p) => (new AuthController())->refreshToken($p),
+        'POST:auth/logout' => fn($p) => (new AuthController())->logout(),
+        'GET:auth/me' => fn($p) => (new AuthController())->me(),
+        'POST:auth/impersonate' => fn($p) => (new AuthController())->impersonate($p),
+        'POST:auth/forgot-password' => fn($p) => (new AuthController())->forgotPassword($p),
+        'POST:auth/verify-reset-token' => fn($p) => (new AuthController())->verifyResetToken($p),
+        'POST:auth/reset-password' => fn($p) => (new AuthController())->resetPassword($p),
+        
+        // ==================== STUDENTS ====================
+        'GET:students' => fn($p) => (new StudentController())->index($p),
+        'GET:students/{id}' => fn($p, $id) => (new StudentController())->show($id),
+        'GET:students/{id}/parents' => fn($p, $id) => (new StudentController())->getParents($id),
+        'GET:students/{id}/associations' => fn($p, $id) => (new StudentController())->checkAssociations($id),
+        'POST:students' => fn($p) => (new StudentController())->store($p),
+        'PUT:students/{id}' => fn($p, $id) => (new StudentController())->update($id, $p),
+        'DELETE:students/{id}' => fn($p, $id) => (new StudentController())->destroy($id),
+        'GET:export/students/pdf' => fn($p) => (new ExportController())->exportStudentsPdf($p),
+        'GET:export/students/csv' => fn($p) => (new ExportController())->exportStudentsCsv($p),
+        
+        // ==================== PARENTS ====================
+        'GET:parents' => fn($p) => (new ParentController())->index($p),
+        'GET:parents/{id}' => fn($p, $id) => (new ParentController())->show($id),
+        'GET:parents/{id}/associations' => fn($p, $id) => (new ParentController())->getAssociations($id),
+        'POST:parents' => fn($p) => (new ParentController())->store($p),
+        'PUT:parents/{id}' => fn($p, $id) => (new ParentController())->update($id, $p),
+        'DELETE:parents/{id}' => fn($p, $id) => (new ParentController())->destroy($id),
+        'POST:parents/{id}/link-student' => fn($p, $id) => (new ParentController())->linkStudent($id, $p),
+        'DELETE:parents/{id}/unlink-student/{sid}' => fn($p, $id, $sid) => (new ParentController())->unlinkStudent($id, $sid),
+        'GET:export/parents/pdf' => fn($p) => (new ExportController())->exportParentsPdf($p),
+        'GET:export/parents/csv' => fn($p) => (new ExportController())->exportParentsCsv($p),
+        
+        // ==================== TEACHERS ====================
+        'GET:teachers' => fn($p) => (new TeacherController())->index($p),
+        'GET:teachers/{id}' => fn($p, $id) => (new TeacherController())->show($id),
+        'GET:teachers/{id}/associations' => fn($p, $id) => (new TeacherController())->getAssociations($id),
+        'POST:teachers' => fn($p) => (new TeacherController())->store($p),
+        'PUT:teachers/{id}' => fn($p, $id) => (new TeacherController())->update($id, $p),
+        'DELETE:teachers/{id}' => fn($p, $id) => (new TeacherController())->destroy($id),
+        'GET:export/teachers/pdf' => fn($p) => (new ExportController())->exportTeachersPdf($p),
+        'GET:export/teachers/csv' => fn($p) => (new ExportController())->exportTeachersCsv($p),
+        
+        // ==================== ROOMS ====================
+        'GET:rooms' => fn($p) => (new RoomController())->index($p),
+        'GET:rooms/{id}' => fn($p, $id) => (new RoomController())->show($id),
+        'POST:rooms' => fn($p) => (new RoomController())->store($p),
+        'PUT:rooms/{id}' => fn($p, $id) => (new RoomController())->update($id, $p),
+        'DELETE:rooms/{id}' => fn($p, $id) => (new RoomController())->delete($id),
+        
+        // ==================== STAFF ====================
+        'GET:staff' => fn($p) => (new StaffController())->index($p),
+        'GET:staff/{id}' => fn($p, $id) => (new StaffController())->show($id),
+        'GET:staff/{id}/associations' => fn($p, $id) => (new StaffController())->getAssociations($id),
+        'POST:staff' => fn($p) => (new StaffController())->store($p),
+        'PUT:staff/{id}' => fn($p, $id) => (new StaffController())->update($id, $p),
+        'DELETE:staff/{id}' => fn($p, $id) => (new StaffController())->destroy($id),
+        'GET:staffs/{id}/associations' => fn($p, $id) => (new StaffController())->checkAssociations($id),
+        'GET:export/staff/pdf' => fn($p) => (new ExportController())->exportStaffPdf($p),
+        'GET:export/staff/csv' => fn($p) => (new ExportController())->exportStaffCsv($p),
+        
+        // ==================== CLASSES ====================
+        'GET:classes' => fn($p) => (new ClassController())->index($p),
+        'GET:classes/{id}' => fn($p, $id) => (new ClassController())->show($id),
+        'GET:classes/{id}/associations' => fn($p, $id) => (new ClassController())->getAssociations($id),
+        'POST:classes' => fn($p) => (new ClassController())->store($p),
+        'PUT:classes/{id}' => fn($p, $id) => (new ClassController())->update($id, $p),
+        'DELETE:classes/{id}' => fn($p, $id) => (new ClassController())->destroy($id),
+        'GET:export/classes/pdf' => fn($p) => (new ExportController())->exportClassesPdf($p),
+        'GET:export/classes/csv' => fn($p) => (new ExportController())->exportClassesCsv($p),
+        
+        // ==================== SUBJECTS ====================
+        'GET:subjects' => fn($p) => (new SubjectController())->index($p),
+        'GET:subjects/{id}' => fn($p, $id) => (new SubjectController())->show($id),
+        'POST:subjects' => fn($p) => (new SubjectController())->store($p),
+        'PUT:subjects/{id}' => fn($p, $id) => (new SubjectController())->update($id, $p),
+        'DELETE:subjects/{id}' => fn($p, $id) => (new SubjectController())->destroy($id),
+        'GET:export/subjects/pdf' => fn($p) => (new ExportController())->exportSubjectsPdf($p),
+        'GET:export/subjects/csv' => fn($p) => (new ExportController())->exportSubjectsCsv($p),
+        
+        // ==================== ATTENDANCE ====================
+        'GET:attendance' => fn($p) => (new AttendanceController())->index($p),
+        'POST:attendance' => fn($p) => (new AttendanceController())->store($p),
+        'POST:attendance/bulk' => fn($p) => (new AttendanceController())->bulkStore($p),
+        'GET:attendance/class/{id}' => fn($p, $id) => (new AttendanceController())->getClassAttendance($id, $p),
+        'GET:export/attendance/pdf' => fn($p) => (new ExportController())->exportAttendancePdf($p),
+        'GET:export/attendance/csv' => fn($p) => (new ExportController())->exportAttendanceCsv($p),
+        
+        // ==================== EXAMS ====================
+        'GET:exams' => fn($p) => (new ExamController())->index($p),
+        'GET:exams/{id}' => fn($p, $id) => (new ExamController())->show($id),
+        'POST:exams' => fn($p) => (new ExamController())->store($p),
+        'PUT:exams/{id}' => fn($p, $id) => (new ExamController())->update($id, $p),
+        'DELETE:exams/{id}' => fn($p, $id) => (new ExamController())->destroy($id),
+        'POST:exams/{id}/marks' => fn($p, $id) => (new ExamController())->enterMarks($id, $p),
+        'GET:export/exams/pdf' => fn($p) => (new ExportController())->exportExamsPdf($p),
+        'GET:export/exams/csv' => fn($p) => (new ExportController())->exportExamsCsv($p),
+        
+        // ==================== GRADES ====================
+        'GET:grades' => fn($p) => (new GradeController())->index($p),
+        'GET:grades/student/{id}' => fn($p, $id) => (new GradeController())->getStudentReport($id, $p),
+        'GET:grades/class/{id}' => fn($p, $id) => (new GradeController())->getClassReport($id, $p),
+        'GET:export/grades/pdf' => fn($p) => (new ExportController())->exportGradesPdf($p),
+        'GET:export/grades/csv' => fn($p) => (new ExportController())->exportGradesCsv($p),
+        
+        // ==================== ASSIGNMENTS ====================
+        'GET:assignments' => fn($p) => (new AssignmentController())->index($p),
+        'GET:assignments/{id}' => fn($p, $id) => (new AssignmentController())->show($id),
+        'POST:assignments' => fn($p) => (new AssignmentController())->store($p),
+        'PUT:assignments/{id}' => fn($p, $id) => (new AssignmentController())->update($id, $p),
+        'DELETE:assignments/{id}' => fn($p, $id) => (new AssignmentController())->destroy($id),
+        'POST:assignments/{id}/submit' => fn($p, $id) => (new AssignmentController())->submit($id, $p),
+        'GET:export/assignments/pdf' => fn($p) => (new ExportController())->exportAssignmentsPdf($p),
+        'GET:export/assignments/csv' => fn($p) => (new ExportController())->exportAssignmentsCsv($p),
+        
+        // ==================== TASKS ====================
+        'GET:tasks' => fn($p) => (new TasksController())->index($p),
+        'GET:tasks/{id}' => fn($p, $id) => (new TasksController())->show($id),
+        'POST:tasks' => fn($p) => (new TasksController())->store($p),
+        'PUT:tasks/{id}' => fn($p, $id) => (new TasksController())->update($id, $p),
+        'DELETE:tasks/{id}' => fn($p, $id) => (new TasksController())->destroy($id),
+        
+        // ==================== TIMETABLE ====================
+        'GET:timetable' => fn($p) => (new TimetableController())->index($p),
+        'POST:timetable' => fn($p) => (new TimetableController())->store($p),
+        'PUT:timetable/{id}' => fn($p, $id) => (new TimetableController())->update($id, $p),
+        'DELETE:timetable/{id}' => fn($p, $id) => (new TimetableController())->destroy($id),
+        
+        // ==================== FINANCE ====================
+        'GET:invoices' => fn($p) => (new InvoiceController())->index($p),
+        'GET:invoices/{id}' => fn($p, $id) => (new InvoiceController())->show($id),
+        'POST:invoices' => fn($p) => (new InvoiceController())->store($p),
+        'PUT:invoices/{id}' => fn($p, $id) => (new InvoiceController())->update($id, $p),
+        'DELETE:invoices/{id}' => fn($p, $id) => (new InvoiceController())->destroy($id),
+        'POST:invoices/{id}/issue' => fn($p, $id) => (new InvoiceController())->issue($id),
+        'POST:invoices/{id}/void' => fn($p, $id) => (new InvoiceController())->void($id),
+        'GET:payments' => fn($p) => (new PaymentController())->index($p),
+        'GET:payments/{id}' => fn($p, $id) => (new PaymentController())->show($id),
+        'POST:payments' => fn($p) => (new PaymentController())->store($p),
+        'POST:payments/{id}/refund' => fn($p, $id) => (new PaymentController())->refund($id, $p),
+        'GET:export/invoices/pdf' => fn($p) => (new ExportController())->exportInvoicesPdf($p),
+        'GET:export/invoices/csv' => fn($p) => (new ExportController())->exportInvoicesCsv($p),
+        
+        // ==================== LIBRARY ====================
+        'GET:library/books' => fn($p) => (new LibraryController())->getBooks($p),
+        'POST:library/books' => fn($p) => (new LibraryController())->addBook($p),
+        'PUT:library/books/{id}' => fn($p, $id) => (new LibraryController())->updateBook($id, $p),
+        'DELETE:library/books/{id}' => fn($p, $id) => (new LibraryController())->deleteBook($id),
+        'POST:library/issue' => fn($p) => (new LibraryController())->issueBook($p),
+        'POST:library/return/{id}' => fn($p, $id) => (new LibraryController())->returnBook($id),
+        'GET:library/overdue/{id}' => fn($p, $id) => (new LibraryController())->getOverdue($id),
+        'GET:library/issues' => fn($p) => (new LibraryController())->getIssues($p),
+        'GET:library/stats/{id}' => fn($p, $id) => (new LibraryController())->getStats($id),
+        'GET:export/library/pdf' => fn($p) => (new ExportController())->exportLibraryPdf($p),
+        'GET:export/library/csv' => fn($p) => (new ExportController())->exportLibraryCsv($p),
+        
+        // ==================== TRANSPORT ====================
+        'GET:transport/routes' => fn($p) => (new TransportController())->index($p),
+        'GET:transport/routes/{id}' => fn($p, $id) => (new TransportController())->getRoutes($id),
+        'POST:transport/routes' => fn($p) => (new TransportController())->createRoute($p),
+        'PUT:transport/routes/{id}' => fn($p, $id) => (new TransportController())->updateRoute($id, $p),
+        'DELETE:transport/routes/{id}' => fn($p, $id) => (new TransportController())->deleteRoute($id),
+        'GET:transport/vehicles' => fn($p) => (new TransportController())->getVehicles($p['school_id'] ?? null),
+        'GET:transport/vehicles/{id}' => fn($p, $id) => (new TransportController())->getVehicles($id),
+        'POST:transport/vehicles' => fn($p) => (new TransportController())->createVehicle($p),
+        'DELETE:transport/vehicles/{id}' => fn($p, $id) => (new TransportController())->deleteVehicle($id),
+        'POST:transport/assign' => fn($p) => (new TransportController())->assignStudent($p),
+        'GET:transport/stats/{id}' => fn($p, $id) => (new TransportController())->getStats($id),
+        'GET:export/transport/pdf' => fn($p) => (new ExportController())->exportTransportPdf($p),
+        'GET:export/transport/csv' => fn($p) => (new ExportController())->exportTransportCsv($p),
+        
+        // ==================== HEALTH RECORDS ====================
+        'GET:health-records' => fn($p) => (new HealthController())->index($p),
+        'GET:health-records/{id}' => fn($p, $id) => (new HealthController())->show($id),
+        'POST:health-records' => fn($p) => (new HealthController())->store($p),
+        'PUT:health-records/{id}' => fn($p, $id) => (new HealthController())->update($id, $p),
+        'DELETE:health-records/{id}' => fn($p, $id) => (new HealthController())->destroy($id),
+        'GET:export/health-records/pdf' => fn($p) => (new ExportController())->exportHealthPdf($p),
+        'GET:export/health-records/csv' => fn($p) => (new ExportController())->exportHealthCsv($p),
+        
+        // ==================== DISCIPLINE ====================
+        'GET:discipline' => fn($p) => (new DisciplineController())->index($p),
+        'GET:discipline/{id}' => fn($p, $id) => (new DisciplineController())->show($id),
+        'POST:discipline' => fn($p) => (new DisciplineController())->store($p),
+        'PUT:discipline/{id}' => fn($p, $id) => (new DisciplineController())->update($id, $p),
+        'DELETE:discipline/{id}' => fn($p, $id) => (new DisciplineController())->destroy($id),
+        'POST:discipline/{id}/resolve' => fn($p, $id) => (new DisciplineController())->resolve($id, $p),
+        'GET:export/discipline/pdf' => fn($p) => (new ExportController())->exportDisciplinePdf($p),
+        'GET:export/discipline/csv' => fn($p) => (new ExportController())->exportDisciplineCsv($p),
+        
+        // ==================== EVENTS ====================
+        'GET:events' => fn($p) => (new EventController())->index($p),
+        'GET:events/{id}' => fn($p, $id) => (new EventController())->show($id),
+        'GET:events/{id}/associations' => fn($p, $id) => (new EventController())->getAssociations($id),
+        'POST:events' => fn($p) => (new EventController())->store($p),
+        'PUT:events/{id}' => fn($p, $id) => (new EventController())->update($id, $p),
+        'DELETE:events/{id}' => fn($p, $id) => (new EventController())->destroy($id),
+        'GET:export/events/pdf' => fn($p) => (new ExportController())->exportEventsPdf($p),
+        'GET:export/events/csv' => fn($p) => (new ExportController())->exportEventsCsv($p),
+        
+        // ==================== ALUMNI ====================
+        'GET:alumni' => fn($p) => (new AlumniController())->index($p),
+        'GET:alumni/{id}' => fn($p, $id) => (new AlumniController())->show($id),
+        'POST:alumni' => fn($p) => (new AlumniController())->store($p),
+        'PUT:alumni/{id}' => fn($p, $id) => (new AlumniController())->update($id, $p),
+        'DELETE:alumni/{id}' => fn($p, $id) => (new AlumniController())->destroy($id),
+        'GET:export/alumni/pdf' => fn($p) => (new ExportController())->exportAlumniPdf($p),
+        'GET:export/alumni/csv' => fn($p) => (new ExportController())->exportAlumniCsv($p),
+        
+        // ==================== ADMISSIONS ====================
+        'GET:admissions' => fn($p) => (new AdmissionController())->index($p),
+        'GET:admissions/{id}' => fn($p, $id) => (new AdmissionController())->show($id),
+        'POST:admissions' => fn($p) => (new AdmissionController())->store($p),
+        'PUT:admissions/{id}/status' => fn($p, $id) => (new AdmissionController())->updateStatus($id, $p),
+        'DELETE:admissions/{id}' => fn($p, $id) => (new AdmissionController())->destroy($id),
+        'POST:admissions/{id}/enroll' => fn($p, $id) => (new AdmissionController())->enroll($id),
+        
+        // ==================== CHAT ====================
+        'GET:chat/threads' => fn($p) => (new ChatController())->getThreads(),
+        'GET:chat/threads/{id}/messages' => fn($p, $id) => (new ChatController())->getMessages($id, $p),
+        'POST:chat/threads' => fn($p) => (new ChatController())->createThread($p),
+        'POST:chat/threads/{id}/messages' => fn($p, $id) => (new ChatController())->sendMessage($id, $p),
+        
+        // ==================== COMMUNICATION ====================
+        'GET:templates/{id}' => fn($p, $id) => (new CommunicationController())->getTemplates($id),
+        'POST:templates' => fn($p) => (new CommunicationController())->createTemplate($p),
+        'GET:communication/recipients/options' => fn($p) => (new CommunicationController())->getRecipientOptions($p),
+        'POST:messaging/send' => fn($p) => (new CommunicationController())->sendBulkMessage($p),
+        'POST:communication/bulk-send' => fn($p) => (new CommunicationController())->sendBulkMessage($p),
+        'GET:logs/sms' => fn($p) => (new CommunicationController())->getSmsLogs($p),
+        'GET:logs/email' => fn($p) => (new CommunicationController())->getEmailLogs($p),
+        
+        // ==================== REPORTS & ANALYTICS ====================
+        'GET:reports' => fn($p) => (new ReportController())->index($p),
+        'GET:reports/stats/{id}' => fn($p, $id) => (new ReportController())->getReportStats($id),
+        'GET:dashboard/stats/{id}' => fn($p, $id) => (new ReportController())->getDashboardStats($id),
+        'GET:reports/attendance' => fn($p) => (new ReportController())->getAttendanceReport($p),
+        'GET:reports/financial' => fn($p) => (new ReportController())->getFinancialReport($p),
+        'GET:reports/academic' => fn($p) => (new ReportController())->getAcademicReport($p),
+        'GET:analytics/data' => fn($p) => (new ReportController())->getAnalyticsData($p),
+        'GET:analytics/predictions/{id}' => fn($p, $id) => (new ReportController())->getPredictions($id),
+        
+        // ==================== HIERARCHICAL UPLOADS ====================
+        // Hierarchical file uploads - organized by school > entity_type > entity_id > category
+        'POST:uploads/file' => fn($p) => (new UploadController())->uploadFile($p),
+        'POST:uploads/batch' => fn($p) => (new UploadController())->uploadMultiple($p),
+        'GET:uploads/entity/{type}/{id}' => fn($p, $type, $id) => (new UploadController())->getEntityFiles(['entity_type' => $type, 'entity_id' => $id] + $p),
+        'GET:uploads/user' => fn($p) => (new UploadController())->getUserFiles($p),
+        'DELETE:uploads/{id}' => fn($p, $id) => (new UploadController())->deleteFile($id),
+        'GET:uploads/download/{id}' => fn($p, $id) => (new UploadController())->downloadFile($id),
+        'GET:uploads/quota' => fn($p) => (new UploadController())->getUploadQuota($p),
+        'GET:uploads/structure' => fn($p) => (new UploadController())->getDirectoryStructure($p),
+        
+        // Legacy endpoints (deprecated, kept for backward compatibility)
+        'POST:uploads/photo/{type}/{id}' => fn($p, $type, $id) => (new UploadController())->uploadFile(['entity_type' => $type, 'entity_id' => $id, 'file_category' => 'profile'] + $p),
+        'POST:uploads/document/{type}/{id}' => fn($p, $type, $id) => (new UploadController())->uploadFile(['entity_type' => $type, 'entity_id' => $id, 'file_category' => 'document'] + $p),
+        'POST:uploads/multiple/{type}/{id}' => fn($p, $type, $id) => (new UploadController())->uploadMultiple(['entity_type' => $type, 'entity_id' => $id, 'file_category' => 'document'] + $p),
+        'GET:uploads/documents/{type}/{id}' => fn($p, $type, $id) => (new UploadController())->getEntityFiles(['entity_type' => $type, 'entity_id' => $id] + $p),
+        'GET:uploads/file/{path}' => fn($p, $path) => (new UploadController())->downloadFile($path),
+        
+        // ==================== PDF GENERATION ====================
+        'GET:pdf/invoice/{id}' => fn($p, $id) => (new InvoiceController())->generatePDF($id),
+        'GET:pdf/report-card/{studentId}/{termId}' => fn($p, $sid, $tid) => (new ReportController())->generateReportCard($sid, $tid),
+        
+        // ==================== TEST & VALIDATION (Developer Only) ====================
+        'GET:test/validate-endpoints' => fn($p) => (new TestController())->validateEndpoints(),
+        'GET:test/validate-database' => fn($p) => (new TestController())->validateDatabase(),
+        'GET:test/button-audit' => fn($p) => (new TestController())->getButtonAudit(),
+        'GET:test/role-dashboards' => fn($p) => (new TestController())->getRoleDashboardReport(),
+        
+        // ==================== DASHBOARD METRICS (Role-specific) ====================
+        'GET:dashboard/{role}/metrics' => fn($p, $role) => (new DashboardController())->getMetrics($role),
+        'GET:messages/unread' => fn($p) => (new DashboardController())->getUnreadMessages(),
+        'GET:dashboard/activity' => fn($p) => (new DashboardController())->getRecentActivity(),
+        'GET:dashboard' => fn($p) => (new DashboardController())->getDashboard($p),
+        
+        // ==================== SETTINGS ====================
+        'GET:settings' => fn($p) => (new NotificationController())->getSettings($p),
+        
+        // ==================== ANALYTICS ====================
+        'GET:analytics' => fn($p) => (new ReportController())->getAnalytics($p),
+        
+        // ==================== NOTIFICATIONS ====================
+        'GET:notifications' => fn($p) => (new NotificationController())->index($p),
+        'POST:notifications/{id}/read' => fn($p, $id) => (new NotificationController())->markRead($id),
+        'POST:notifications/read-all' => fn($p) => (new NotificationController())->markAllRead(),
+        
+        // ==================== PAYROLL ====================
+        'GET:payroll/records' => fn($p) => (new PayrollController())->getRecords($p),
+        'GET:payroll/periods' => fn($p) => (new PayrollController())->getPeriods($p),
+        'POST:payroll/periods' => fn($p) => (new PayrollController())->createPeriod($p),
+        'GET:payroll/stats' => fn($p) => (new PayrollController())->getStats($p),
+        'POST:payroll/run' => fn($p) => (new PayrollController())->runPayroll($p),
+        
+        // ==================== SETTINGS ====================
+        'GET:settings/notifications' => fn($p) => (new NotificationController())->getSettings($p),
+        'PUT:settings/notifications' => fn($p) => (new NotificationController())->updateSettings($p),
+        'GET:settings/custom-fields/{id}' => fn($p, $id) => (new NotificationController())->getCustomFields($id),
+        'POST:settings/custom-fields' => fn($p) => (new NotificationController())->createCustomField($p),
+        'PUT:settings/custom-fields/{id}' => fn($p, $id) => (new NotificationController())->updateCustomField($id, $p),
+        'DELETE:settings/custom-fields/{id}' => fn($p, $id) => (new NotificationController())->deleteCustomField($id),
+        
+        // ==================== SETUP/SEED ====================
+        'POST:setup/seed' => fn($p) => (new SetupController())->seed($p),
+        'POST:setup/direct-seed' => fn($p) => (new SetupController())->directSeed($p),
+        'POST:setup/migrate' => fn($p) => (new SetupController())->runMigration($p),
+        
+        // ==================== SCHOOLS MANAGEMENT ====================
+        'GET:schools' => fn($p) => (new SchoolController())->index($p),
+        'GET:schools/{code}' => fn($p, $code) => (new SchoolController())->show($code),
+        'GET:schools/{code}/stats' => fn($p, $code) => (new SchoolController())->stats($code),
+        'POST:schools' => fn($p) => (new SchoolController())->store($p),
+        'PUT:schools/{code}' => fn($p, $code) => (new SchoolController())->update($code, $p),
+        'DELETE:schools/{code}' => fn($p, $code) => (new SchoolController())->destroy($code),
+        
+        // ==================== USERS MANAGEMENT ====================
+        'GET:users' => fn($p) => (new UserManagementController())->index($p),
+        'GET:users/{code}' => fn($p, $code) => (new UserManagementController())->show($code),
+        'GET:users/{code}/schools' => fn($p, $code) => (new UserManagementController())->getUserSchools($code),
+        'POST:users' => fn($p) => (new UserManagementController())->store($p),
+        'PUT:users/{code}' => fn($p, $code) => (new UserManagementController())->update($code, $p),
+        'DELETE:users/{code}' => fn($p, $code) => (new UserManagementController())->destroy($code),
+        'POST:users/{code}/schools' => fn($p, $code) => (new UserManagementController())->addToSchool($code, $p),
+        'DELETE:users/{code}/schools/{school_code}' => fn($p, $code, $sc) => (new UserManagementController())->removeFromSchool($code, $sc),
+        'POST:users/{code}/roles' => fn($p, $code) => (new UserManagementController())->assignRole($code, $p),
+        'DELETE:users/{code}/roles/{role_id}' => fn($p, $code, $rid) => (new UserManagementController())->removeRole($code, $rid),
+        
+        // ==================== COMMUNICATIONS SYSTEM ====================
+        // Contacts Routes
+        'GET:contacts' => fn($p) => (new ContactController())->getContacts($p),
+        'POST:contacts' => fn($p) => (new ContactController())->createContact($p),
+        'PUT:contacts/{id}' => fn($p, $id) => (new ContactController())->updateContact($id, $p),
+        'DELETE:contacts/{id}' => fn($p, $id) => (new ContactController())->deleteContact($id),
+        'POST:contacts/import' => fn($p) => (new ContactController())->importContacts($p),
+        'POST:contacts/{id}/opt-out' => fn($p, $id) => (new ContactController())->optOutContact($id, $p),
+        
+        // Contact Groups Routes
+        'GET:contact-groups' => fn($p) => (new ContactController())->getGroups($p),
+        'POST:contact-groups' => fn($p) => (new ContactController())->createGroup($p),
+        'POST:contact-groups/{group_id}/contacts/{contact_id}' => fn($p, $gid, $cid) => (new ContactController())->addContactToGroup($gid, $cid, $p),
+        'DELETE:contact-groups/{group_id}/contacts/{contact_id}' => fn($p, $gid, $cid) => (new ContactController())->removeContactFromGroup($gid, $cid),
+        
+        // Campaigns Routes
+        'POST:campaigns' => fn($p) => (new CampaignController())->createCampaign($p),
+        'GET:campaigns' => fn($p) => (new CampaignController())->getCampaigns($p),
+        'GET:campaigns/{id}' => fn($p, $id) => (new CampaignController())->getCampaignDetails($id),
+        'POST:campaigns/{id}/prepare-recipients' => fn($p, $id) => (new CampaignController())->prepareRecipients($id, $p),
+        'POST:campaigns/{id}/send' => fn($p, $id) => (new CampaignController())->sendCampaign($id, $p),
+        'GET:campaigns/{id}/analytics' => fn($p, $id) => (new CampaignController())->getCampaignAnalytics($id),
+        'DELETE:campaigns/{id}' => fn($p, $id) => (new CampaignController())->deleteCampaign($id),
+        
+        // Credits Routes
+        'GET:credits/balance' => fn($p) => (new CreditController())->getBalance($p),
+        'POST:credits/purchase' => fn($p) => (new CreditController())->purchaseCredits($p),
+        'POST:credits/deduct' => fn($p) => (new CreditController())->deductCredits($p),
+        'GET:credits/transactions' => fn($p) => (new CreditController())->getTransactions($p),
+        'GET:credits/usage-report' => fn($p) => (new CreditController())->getUsageReport($p),
+    ];
+    
+    $routeKey = "{$method}:{$uri}";
+    
+    if (isset($routes[$routeKey])) {
+        return $routes[$routeKey]($params);
+    }
+    
+    foreach ($routes as $pattern => $handler) {
+        $regex = preg_replace('/\{[^}]+\}/', '([^/]+)', $pattern);
+        $regex = str_replace('/', '\/', $regex);
+        if (preg_match("/^{$regex}$/", $routeKey, $matches)) {
+            array_shift($matches);
+            // Convert any code-formatted path parameters to IDs
+            foreach ($matches as &$match) {
+                if (CodeToIdConverter::isCode($match)) {
+                    // Try to determine the table from route context
+                    if (strpos($pattern, 'parents/{id}') !== false) {
+                        $id = CodeToIdConverter::convertPathSegment('parents', $match);
+                        if ($id) $match = $id;
+                    } elseif (strpos($pattern, 'students/{id}') !== false) {
+                        $id = CodeToIdConverter::convertPathSegment('students', $match);
+                        if ($id) $match = $id;
+                    } elseif (strpos($pattern, 'teachers/{id}') !== false) {
+                        $id = CodeToIdConverter::convertPathSegment('teachers', $match);
+                        if ($id) $match = $id;
+                    } elseif (strpos($pattern, 'staff/{id}') !== false) {
+                        $id = CodeToIdConverter::convertPathSegment('staff', $match);
+                        if ($id) $match = $id;
+                    } elseif (strpos($pattern, 'classes/{id}') !== false) {
+                        $id = CodeToIdConverter::convertPathSegment('classes', $match);
+                        if ($id) $match = $id;
+                    } elseif (strpos($pattern, 'subjects/{id}') !== false) {
+                        $id = CodeToIdConverter::convertPathSegment('subjects', $match);
+                        if ($id) $match = $id;
+                    }
+                }
+            }
+            return $handler($params, ...$matches);
+        }
+    }
+    
+    http_response_code(404);
+    return ['success' => false, 'message' => 'Route not found', 'data' => null];
+}

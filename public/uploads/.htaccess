@@ -1,0 +1,17 @@
+# Block PHP execution in uploads folder
+<FilesMatch "\.php$">
+    Deny from all
+</FilesMatch>
+
+# Block script execution
+<FilesMatch "\.(phtml|php3|php4|php5|phps|phar|pht|phpt)$">
+    Deny from all
+</FilesMatch>
+
+# Allow file reading
+<IfModule mod_dir.c>
+    DirectoryIndex index.html
+</IfModule>
+
+# Enable directory browsing (optional - can disable for security)
+Options -Indexes

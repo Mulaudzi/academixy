@@ -52,7 +52,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Progress } from "@/components/ui/progress";
 
 interface Class {
-  id: string;
+  entity_code: string;
   name: string;
   grade: string;
   section: string;
@@ -202,7 +202,7 @@ const Classes = () => {
 
   const handleEditClass = () => {
     if (!selectedClass) return;
-    setClasses(classes.map((c) => (c.id === selectedClass.id ? selectedClass : c)));
+    setClasses(classes.map((c) => (c.id === selectedClass.entity_code ? selectedClass : c)));
     setIsEditDialogOpen(false);
     setSelectedClass(null);
     toast({
@@ -459,7 +459,7 @@ const Classes = () => {
               <TableBody>
                 {filteredClasses.map((cls, index) => (
                   <motion.tr
-                    key={cls.id}
+                    key={cls.entity_code}
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: index * 0.05 }}
@@ -513,7 +513,7 @@ const Classes = () => {
                     <TableCell className="text-right">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="opacity-0 group-hover:opacity-100">
+                          <Button variant="ghost" size="icon" className="opacity-100">
                             <MoreVertical className="w-4 h-4" />
                           </Button>
                         </DropdownMenuTrigger>

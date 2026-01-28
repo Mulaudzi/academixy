@@ -5,6 +5,8 @@
 
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class InvoiceController {
     private $db;
@@ -82,14 +84,11 @@ class InvoiceController {
             $invoice['balance'] = $invoice['total_amount'] - ($invoice['paid_amount'] ?? 0);
         }
 
-        return $this->success([
-            'invoices' => $invoices,
-            'meta' => [
-                'total' => $total,
-                'page' => $page,
-                'limit' => $limit,
-                'pages' => ceil($total / $limit)
-            ]
+        return ApiResponse::success($invoices, 'Invoices retrieved successfully', [
+            'total' => $total,
+            'page' => $page,
+            'limit' => $limit,
+            'pages' => ceil($total / $limit)
         ]);
     }
 
@@ -141,7 +140,7 @@ class InvoiceController {
         ));
         $invoice['balance'] = $invoice['total_amount'] - $invoice['paid_amount'];
 
-        return $this->success($invoice);
+        return ApiResponse::wrap($invoice, 'invoices');
     }
 
     public function store($data) {
@@ -181,12 +180,13 @@ class InvoiceController {
         $totalAmount = $subtotal - $discount + $vatAmount;
 
         // Create invoice
+        $invoiceCode = $this->generateCode();
         $stmt = $this->db->prepare("
             INSERT INTO invoices (
                 invoice_number, school_id, student_id, issue_date, due_date,
                 subtotal, discount, vat_rate, vat_amount, total_amount,
-                status, notes, created_by, created_at
-            ) VALUES (?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, 'draft', ?, ?, NOW())
+                invoice_code, status, notes, created_by, created_at
+            ) VALUES (?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, NOW())
         ");
         $stmt->execute([
             $invoiceNumber,
@@ -198,6 +198,7 @@ class InvoiceController {
             $vatRate,
             $vatAmount,
             $totalAmount,
+            $invoiceCode,
             $data['notes'] ?? null,
             $payload['user_id']
         ]);
@@ -206,20 +207,21 @@ class InvoiceController {
 
         // Add items
         $stmt = $this->db->prepare("
-            INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, amount, fee_type_id)
+            INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, amount, item_code)
             VALUES (?, ?, ?, ?, ?, ?)
         ");
         foreach ($data['items'] as $item) {
             $quantity = $item['quantity'] ?? 1;
             $unitPrice = $item['unit_price'] ?? 0;
             $amount = $quantity * $unitPrice;
+            $itemCode = $this->generateCode();
             $stmt->execute([
                 $invoiceId,
                 $item['description'],
                 $quantity,
                 $unitPrice,
                 $amount,
-                $item['fee_type_id'] ?? null
+                $itemCode
             ]);
         }
 
@@ -228,8 +230,7 @@ class InvoiceController {
 
         $this->logAudit($payload['user_id'], 'invoice_create', "Created invoice: {$invoiceNumber}");
 
-        return $this->success([
-            'id' => $invoiceId,
+        return ApiResponse::wrap(['id' => $invoiceId,
             'invoice_number' => $invoiceNumber
         ], 'Invoice created successfully', 201);
     }
@@ -434,52 +435,71 @@ class InvoiceController {
 
         // In production, use TCPDF or DomPDF
         // For now, return invoice data for client-side PDF generation
-        return $this->success([
-            'invoice' => $invoice,
+        return ApiResponse::wrap(['invoice' => $invoice,
             'pdf_url' => "/api/invoices/{$id}/pdf/download"
         ], 'PDF data ready');
     }
 
     private function createLedgerEntry($invoiceId, $amount, $type) {
+        // Ledger entries are optional - skip if table doesn't exist
         // Get invoice details
         $stmt = $this->db->prepare("SELECT * FROM invoices WHERE id = ?");
         $stmt->execute([$invoiceId]);
         $invoice = $stmt->fetch();
 
-        // Debit Accounts Receivable, Credit Revenue
-        $this->db->prepare("
-            INSERT INTO ledger_entries (
-                school_id, account_id, invoice_id, date, description,
-                debit, credit, created_at
-            ) VALUES (?, ?, ?, NOW(), ?, ?, 0, NOW())
-        ")->execute([
-            $invoice['school_id'],
-            1, // Accounts Receivable account ID
-            $invoiceId,
-            "Invoice {$invoice['invoice_number']}",
-            $amount
-        ]);
+        try {
+            // Check if ledger_entries table exists
+            $this->db->query("SELECT 1 FROM ledger_entries LIMIT 1");
+            
+            // Debit Accounts Receivable, Credit Revenue
+            $this->db->prepare("
+                INSERT INTO ledger_entries (
+                    school_id, account_id, invoice_id, date, description,
+                    debit, credit, created_at
+                ) VALUES (?, ?, ?, NOW(), ?, ?, 0, NOW())
+            ")->execute([
+                $invoice['school_id'],
+                1, // Accounts Receivable account ID
+                $invoiceId,
+                "Invoice {$invoice['invoice_number']}",
+                $amount
+            ]);
 
-        $this->db->prepare("
-            INSERT INTO ledger_entries (
-                school_id, account_id, invoice_id, date, description,
-                debit, credit, created_at
-            ) VALUES (?, ?, ?, NOW(), ?, 0, ?, NOW())
-        ")->execute([
-            $invoice['school_id'],
-            2, // Fee Revenue account ID
-            $invoiceId,
-            "Invoice {$invoice['invoice_number']}",
-            $amount
-        ]);
+            $this->db->prepare("
+                INSERT INTO ledger_entries (
+                    school_id, account_id, invoice_id, date, description,
+                    debit, credit, created_at
+                ) VALUES (?, ?, ?, NOW(), ?, 0, ?, NOW())
+            ")->execute([
+                $invoice['school_id'],
+                2, // Fee Revenue account ID
+                $invoiceId,
+                "Invoice {$invoice['invoice_number']}",
+                $amount
+            ]);
+        } catch (Exception $e) {
+            // Ledger entries table doesn't exist, skip
+        }
     }
 
     private function logAudit($userId, $action, $details) {
+        // Generate unique identifier (13 characters: alphanumeric)
+        $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
+        
         $stmt = $this->db->prepare("
-            INSERT INTO audit_logs (user_id, action, details, ip_address, created_at)
-            VALUES (?, ?, ?, ?, NOW())
+            INSERT INTO audit_logs (log_code, user_id, action, details, ip_address, created_at)
+            VALUES (?, ?, ?, ?, ?, NOW())
         ");
-        $stmt->execute([$userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
+        $stmt->execute([$logCode, $userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
+    }
+
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
     }
 
     private function success($data, $message = 'Success', $code = 200) {

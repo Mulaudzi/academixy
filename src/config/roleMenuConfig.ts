@@ -29,6 +29,7 @@ import {
   BookMarked,
   Bus,
   FlaskConical,
+  Send,
 } from "lucide-react";
 import { UserRole } from "@/contexts/AuthContext";
 
@@ -45,7 +46,38 @@ export const menuItems: MenuItem[] = [
     icon: LayoutDashboard, 
     label: "Dashboard", 
     href: "/dashboard",
-    roles: ["developer", "master", "admin", "teacher", "student", "parent", "staff"],
+    roles: ["developer", "owner", "master", "admin", "teacher", "student", "parent", "staff"],
+  },
+  // Owner-specific: Platform Management
+  {
+    icon: Building2,
+    label: "School Groups",
+    roles: ["owner"],
+    children: [
+      { label: "Manage Groups", href: "/dashboard/school-groups" },
+      { label: "Group Analytics", href: "/dashboard/analytics" },
+      { label: "Group Reports", href: "/dashboard/reports" },
+    ],
+  },
+  {
+    icon: Users,
+    label: "Subscriptions",
+    roles: ["owner"],
+    children: [
+      { label: "Active Plans", href: "/dashboard/subscriptions" },
+      { label: "Billing History", href: "/dashboard/finance" },
+      { label: "Customer Management", href: "/dashboard/staff" },
+    ],
+  },
+  {
+    icon: BarChart3,
+    label: "Platform Analytics",
+    roles: ["owner"],
+    children: [
+      { label: "Revenue Analytics", href: "/dashboard/reports" },
+      { label: "Growth Metrics", href: "/dashboard/analytics" },
+      { label: "Platform Health", href: "/dashboard/settings" },
+    ],
   },
   // Developer-specific: System & Developer Tools
   {
@@ -95,13 +127,13 @@ export const menuItems: MenuItem[] = [
   {
     icon: Users,
     label: "People",
-    roles: ["developer", "master", "admin"],
+    roles: ["developer", "owner", "master", "admin"],
     children: [
       { label: "Students", href: "/dashboard/students" },
       { label: "Teachers", href: "/dashboard/teachers" },
       { label: "Parents", href: "/dashboard/parents" },
       { label: "Staff", href: "/dashboard/staff" },
-      { label: "Staff Directory", href: "/dashboard/staff" },
+      { label: "Drivers", href: "/dashboard/drivers" },
     ],
   },
   // Admin-specific additions
@@ -237,6 +269,19 @@ export const menuItems: MenuItem[] = [
       { label: "Templates", href: "/dashboard/templates" },
       { label: "Bulk Send SMS/Email", href: "/dashboard/bulk-messaging" },
       { label: "Notification Logs", href: "/dashboard/notification-logs" },
+    ],
+  },
+  {
+    icon: Send,
+    label: "Communications Hub",
+    roles: ["developer", "master", "admin"],
+    children: [
+      { label: "Contacts", href: "/communications/contacts" },
+      { label: "Campaigns", href: "/communications/campaigns" },
+      { label: "Credits & Wallet", href: "/communications/credits" },
+      { label: "Library", href: "/communications/library" },
+      { label: "Profile Setup", href: "/communications/profile-setup" },
+      { label: "Tutorials", href: "/communications/onboarding" },
     ],
   },
   {

@@ -38,11 +38,35 @@ class RBACMiddleware {
         'classes.update' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'classes.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
+        // Parents
+        'parents.view' => [ROLE_PARENT, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'parents.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'parents.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'parents.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        
         // Attendance
         'attendance.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'attendance.create' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'attendance.update' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'attendance.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        
+        // Exams
+        'exams.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'exams.create' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'exams.update' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'exams.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        
+        // Subjects
+        'subjects.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'subjects.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'subjects.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'subjects.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        
+        // Timetable
+        'timetable.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'timetable.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'timetable.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'timetable.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Finance
         'finance.view' => [ROLE_PARENT, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
@@ -61,6 +85,54 @@ class RBACMiddleware {
         'payments.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'payments.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
+        // Grades
+        'grades.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'grades.create' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'grades.update' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'grades.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        
+        // Assignments
+        'assignments.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'assignments.create' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'assignments.update' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'assignments.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        
+        // Health Records
+        'health.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'health.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'health.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'health.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        
+        // Discipline Records
+        'discipline.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'discipline.create' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'discipline.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'discipline.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        
+        // Library
+        'library.view' => [ROLE_STUDENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'library.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'library.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'library.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        
+        // Transport
+        'transport.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'transport.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'transport.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'transport.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        
+        // Drivers
+        'drivers.view' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'drivers.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'drivers.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'drivers.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        
+        // Alumni
+        'alumni.view' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'alumni.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'alumni.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'alumni.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        
         // Accounting
         'accounting.view' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'accounting.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
@@ -70,10 +142,38 @@ class RBACMiddleware {
         'communication.view' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'communication.send' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'communication.templates' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'templates.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'templates.view' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'templates.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'templates.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Chat
         'chat.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'chat.send' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        
+        // Tasks
+        'tasks.view' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'tasks.create' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'tasks.update' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'tasks.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        
+        // Events (only admins/teachers can create)
+        'events.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'events.create' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'events.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'events.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        
+        // Rooms
+        'rooms.view' => [ROLE_STUDENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'rooms.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'rooms.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'rooms.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        
+        // Staff
+        'staff.view' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'staff.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'staff.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'staff.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Reports
         'reports.view' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],

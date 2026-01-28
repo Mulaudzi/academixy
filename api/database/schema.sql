@@ -743,10 +743,12 @@ CREATE TABLE IF NOT EXISTS transport_routes (
     pickup_points JSON,
     distance_km DECIMAL(6,2),
     monthly_fee DECIMAL(10,2),
+    route_code VARCHAR(13) UNIQUE NOT NULL,
     status ENUM('active', 'inactive') DEFAULT 'active',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NULL ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (school_id) REFERENCES schools(id)
+    FOREIGN KEY (school_id) REFERENCES schools(id),
+    INDEX idx_route_code (route_code)
 );
 
 CREATE TABLE IF NOT EXISTS transport_vehicles (
@@ -756,11 +758,7 @@ CREATE TABLE IF NOT EXISTS transport_vehicles (
     vehicle_number VARCHAR(50) NOT NULL,
     vehicle_type ENUM('bus', 'minibus', 'van') DEFAULT 'bus',
     capacity INT NOT NULL,
-    driver_name VARCHAR(255),
-    driver_phone VARCHAR(50),
-    driver_license VARCHAR(50),
-    assistant_name VARCHAR(255),
-    assistant_phone VARCHAR(50),
+    vehicle_code VARCHAR(13) UNIQUE NOT NULL,
     insurance_expiry DATE,
     fitness_expiry DATE,
     gps_enabled BOOLEAN DEFAULT FALSE,
@@ -768,7 +766,9 @@ CREATE TABLE IF NOT EXISTS transport_vehicles (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NULL ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (school_id) REFERENCES schools(id),
-    FOREIGN KEY (route_id) REFERENCES transport_routes(id)
+    FOREIGN KEY (route_id) REFERENCES transport_routes(id),
+    INDEX idx_vehicle_code (vehicle_code),
+    INDEX idx_school_status (school_id, status)
 );
 
 CREATE TABLE IF NOT EXISTS transport_assignments (
@@ -915,6 +915,7 @@ CREATE TABLE IF NOT EXISTS admissions (
     address TEXT,
     previous_school VARCHAR(255),
     documents JSON,
+    admission_code VARCHAR(13) UNIQUE NOT NULL,
     interview_date TIMESTAMP NULL,
     interview_notes TEXT,
     entrance_test_score DECIMAL(5,2),
@@ -926,7 +927,8 @@ CREATE TABLE IF NOT EXISTS admissions (
     updated_at TIMESTAMP NULL ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (school_id) REFERENCES schools(id),
     FOREIGN KEY (decision_by) REFERENCES users(id),
-    INDEX idx_status (status)
+    INDEX idx_status (status),
+    INDEX idx_admission_code (admission_code)
 );
 
 CREATE TABLE IF NOT EXISTS reports (

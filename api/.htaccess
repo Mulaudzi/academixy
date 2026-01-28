@@ -13,6 +13,10 @@
     RewriteEngine On
     RewriteBase /api/
 
+    # Allow direct access to fix/diagnostic/test scripts
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^(run_fix_web|fix_and_verify_system|post_fix_integration_test|diagnostic_server)\.php$ - [L]
+
     # Route all requests through index.php (except real files/directories)
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d

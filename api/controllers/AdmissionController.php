@@ -6,6 +6,8 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class AdmissionController {
     private $db;
@@ -15,7 +17,6 @@ class AdmissionController {
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
         $this->auth = new AuthMiddleware();
-        $this->rbac = new RBACMiddleware();
     }
 
     public function index($params = []) {
@@ -54,8 +55,7 @@ class AdmissionController {
             $admissions[] = $row;
         }
 
-        return $this->success([
-            'admissions' => $admissions,
+        return ApiResponse::wrap(['admissions' => $admissions,
             'pagination' => ['total' => $total, 'page' => $page, 'limit' => $limit, 'pages' => ceil($total / $limit)]
         ]);
     }
@@ -75,14 +75,15 @@ class AdmissionController {
         }
 
         $admission['documents'] = json_decode($admission['documents'], true);
-        return $this->success($admission);
+        return ApiResponse::wrap($admission, 'admissions');
     }
 
     public function store($data) {
         $applicationNumber = 'APP' . date('Y') . str_pad(rand(1, 99999), 5, '0', STR_PAD_LEFT);
+        $admissionCode = $this->generateCode();
 
-        $sql = "INSERT INTO admissions (school_id, application_number, first_name, last_name, date_of_birth, gender, grade_applying, academic_year, parent_name, parent_email, parent_phone, address, previous_school, documents, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')";
+        $sql = "INSERT INTO admissions (school_id, application_number, first_name, last_name, date_of_birth, gender, grade_applying, academic_year, parent_name, parent_email, parent_phone, address, previous_school, documents, admission_code, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')";
         
         $stmt = $this->db->prepare($sql);
         $documents = json_encode($data['documents'] ?? []);
@@ -100,7 +101,8 @@ class AdmissionController {
             $data['parent_phone'],
             $data['address'] ?? null,
             $data['previous_school'] ?? null,
-            $documents
+            $documents,
+            $admissionCode
         ]);
 
         $insertId = $this->db->lastInsertId();
@@ -112,8 +114,22 @@ class AdmissionController {
     }
 
     public function updateStatus($id, $data) {
-        $this->rbac->requirePermission('admissions.update');
-        $user = $this->auth->authenticate();
+        RBACMiddleware::requirePermission('admissions.update');
+        $user = AuthMiddleware::authenticate();
+
+        // SECURITY: school_id is MANDATORY
+        if (!isset($data['school_id']) || empty($data['school_id'])) {
+            return $this->error('school_id is required', 400);
+        }
+        
+        $schoolId = (int)$data['school_id'];
+        
+        // Verify application belongs to this school
+        $stmt = $this->db->prepare("SELECT id FROM admissions WHERE id = ? AND school_id = ?");
+        $stmt->execute([$id, $schoolId]);
+        if (!$stmt->fetch()) {
+            return $this->error('Application not found or does not belong to your school', 403);
+        }
 
         $allowedStatuses = ['pending', 'under_review', 'interview_scheduled', 'accepted', 'rejected', 'waitlisted', 'enrolled'];
         if (!in_array($data['status'], $allowedStatuses)) {
@@ -121,10 +137,10 @@ class AdmissionController {
         }
 
         $note = date('Y-m-d H:i') . " - Status changed to: " . $data['status'] . ($data['notes'] ? " - " . $data['notes'] : "");
-        $sql = "UPDATE admissions SET status = ?, decision_date = CURDATE(), decision_by = ?, notes = CONCAT(IFNULL(notes, ''), '\n', ?), updated_at = NOW() WHERE id = ?";
+        $sql = "UPDATE admissions SET status = ?, decision_date = CURDATE(), decision_by = ?, notes = CONCAT(IFNULL(notes, ''), '\n', ?), updated_at = NOW() WHERE id = ? AND school_id = ?";
         $stmt = $this->db->prepare($sql);
 
-        if ($stmt->execute([$data['status'], $user['user_id'], $note, $id])) {
+        if ($stmt->execute([$data['status'], $user['user_id'], $note, $id, $schoolId])) {
             $this->logAudit('admission.status_changed', 'admissions', $id, $user['user_id']);
             return $this->show($id);
         }
@@ -132,54 +148,82 @@ class AdmissionController {
         return $this->error('Failed to update status', 500);
     }
 
-    public function destroy($id) {
-        $this->rbac->requirePermission('admissions.delete');
+    public function destroy($id, $schoolId = null) {
+        RBACMiddleware::requirePermission('admissions.delete');
         
-        $stmt = $this->db->prepare("DELETE FROM admissions WHERE id = ?");
-        if ($stmt->execute([$id])) {
-            return $this->success(null, 'Admission deleted successfully');
+        // SECURITY: Verify school_id ownership if provided
+        if ($schoolId) {
+            $stmt = $this->db->prepare("DELETE FROM admissions WHERE id = ? AND school_id = ?");
+            if ($stmt->execute([$id, $schoolId])) {
+                return $this->success(null, 'Admission deleted successfully');
+            }
+        } else {
+            $stmt = $this->db->prepare("DELETE FROM admissions WHERE id = ?");
+            if ($stmt->execute([$id])) {
+                return $this->success(null, 'Admission deleted successfully');
+            }
         }
 
         return $this->error('Failed to delete admission', 500);
     }
 
     public function scheduleInterview($id, $data) {
-        $this->rbac->requirePermission('admissions.update');
+        RBACMiddleware::requirePermission('admissions.update');
 
-        $sql = "UPDATE admissions SET interview_date = ?, status = 'interview_scheduled', updated_at = NOW() WHERE id = ?";
+        // SECURITY: school_id is MANDATORY
+        if (!isset($data['school_id']) || empty($data['school_id'])) {
+            return $this->error('school_id is required', 400);
+        }
+        
+        $schoolId = (int)$data['school_id'];
+
+        $sql = "UPDATE admissions SET interview_date = ?, status = 'interview_scheduled', updated_at = NOW() WHERE id = ? AND school_id = ?";
         $stmt = $this->db->prepare($sql);
 
-        if ($stmt->execute([$data['interview_date'], $id])) {
+        if ($stmt->execute([$data['interview_date'], $id, $schoolId])) {
             return $this->show($id);
         }
 
         return $this->error('Failed to schedule interview', 500);
     }
 
-    public function enroll($id) {
-        $this->rbac->requirePermission('admissions.enroll');
-        $user = $this->auth->authenticate();
+    public function enroll($id, $schoolId = null) {
+        RBACMiddleware::requirePermission('admissions.enroll');
+        $user = AuthMiddleware::authenticate();
 
-        $stmt = $this->db->prepare("SELECT * FROM admissions WHERE id = ? AND status = 'accepted'");
-        $stmt->execute([$id]);
+        // SECURITY: Verify school_id ownership if provided
+        if ($schoolId) {
+            $stmt = $this->db->prepare("SELECT * FROM admissions WHERE id = ? AND status = 'accepted' AND school_id = ?");
+            $stmt->execute([$id, $schoolId]);
+        } else {
+            $stmt = $this->db->prepare("SELECT * FROM admissions WHERE id = ? AND status = 'accepted'");
+            $stmt->execute([$id]);
+        }
+        
         $admission = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$admission) {
             return $this->error('Application not found or not accepted', 404);
         }
 
+        // VALIDATION: Check enrollment prerequisites
+        $validation = $this->validateEnrollmentPrerequisites($admission);
+        if (!$validation['valid']) {
+            return $this->error('Enrollment prerequisite failed: ' . $validation['reason'], 400);
+        }
+
         $this->db->beginTransaction();
 
         try {
-            // Create student
-            $studentId = 'STU' . date('Y') . str_pad(rand(1, 99999), 5, '0', STR_PAD_LEFT);
+            // Create student with standardized 13-character code
+            $studentCode = $this->generateCode();
             
-            $sql = "INSERT INTO students (student_id, school_id, first_name, last_name, date_of_birth, gender, grade, address, previous_school, admission_date, status)
+            $sql = "INSERT INTO students (student_code, school_id, first_name, last_name, date_of_birth, gender, grade, address, previous_school, admission_date, status)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURDATE(), 'active')";
             
             $stmt = $this->db->prepare($sql);
             $stmt->execute([
-                $studentId,
+                $studentCode,
                 $admission['school_id'],
                 $admission['first_name'],
                 $admission['last_name'],
@@ -198,7 +242,7 @@ class AdmissionController {
             $this->db->commit();
             $this->logAudit('admission.enrolled', 'admissions', $id, $user['user_id']);
 
-            return $this->success(['student_id' => $newStudentId], 'Student enrolled successfully');
+            return ApiResponse::wrap(['student_id' => $newStudentId], 'Student enrolled successfully');
 
         } catch (Exception $e) {
             $this->db->rollBack();
@@ -222,13 +266,63 @@ class AdmissionController {
         $stmt->execute([$schoolId, $year]);
         $stats = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        return $this->success($stats);
+        return ApiResponse::wrap($stats, 'admissions');
+    }
+
+    private function validateEnrollmentPrerequisites($admission) {
+        // Check if student already exists (duplicate prevention)
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM students WHERE first_name = ? AND last_name = ? AND date_of_birth = ? AND school_id = ?");
+        $stmt->execute([$admission['first_name'], $admission['last_name'], $admission['date_of_birth'], $admission['school_id']]);
+        if ($stmt->fetch()['count'] > 0) {
+            return ['valid' => false, 'reason' => 'Student already enrolled'];
+        }
+
+        // Check grade availability and capacity
+        $stmt = $this->db->prepare("
+            SELECT COUNT(*) as enrolled_count, 
+                   (SELECT capacity FROM grades WHERE name = ? AND school_id = ? LIMIT 1) as capacity
+            FROM students 
+            WHERE grade = ? AND school_id = ?
+        ");
+        $stmt->execute([$admission['grade_applying'], $admission['school_id'], $admission['grade_applying'], $admission['school_id']]);
+        $gradeInfo = $stmt->fetch();
+
+        if ($gradeInfo['capacity'] && $gradeInfo['enrolled_count'] >= $gradeInfo['capacity']) {
+            return ['valid' => false, 'reason' => 'Grade capacity reached'];
+        }
+
+        // Check age appropriateness for grade
+        $dateOfBirth = new DateTime($admission['date_of_birth']);
+        $today = new DateTime();
+        $age = $today->diff($dateOfBirth)->y;
+
+        $gradeAges = ['K' => 5, 'Grade 1' => 6, 'Grade 2' => 7, 'Grade 3' => 8, 'Grade 4' => 9, 'Grade 5' => 10, 'Grade 6' => 11, 'Grade 7' => 12];
+        $expectedAge = $gradeAges[$admission['grade_applying']] ?? null;
+
+        if ($expectedAge && abs($age - $expectedAge) > 2) {
+            return ['valid' => false, 'reason' => 'Student age does not match grade requirements'];
+        }
+
+        // If all checks pass
+        return ['valid' => true];
     }
 
     private function logAudit($action, $entityType, $entityId, $userId) {
-        $stmt = $this->db->prepare("INSERT INTO audit_logs (user_id, action, entity_type, entity_id, ip_address) VALUES (?, ?, ?, ?, ?)");
+        // Generate unique identifier (13 characters: alphanumeric)
+        $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
+        
+        $stmt = $this->db->prepare("INSERT INTO audit_logs (log_code, user_id, action, entity_type, entity_id, ip_address) VALUES (?, ?, ?, ?, ?, ?)");
         $ip = $_SERVER['REMOTE_ADDR'] ?? null;
-        $stmt->execute([$userId, $action, $entityType, $entityId, $ip]);
+        $stmt->execute([$logCode, $userId, $action, $entityType, $entityId, $ip]);
+    }
+
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
     }
 
     private function success($data, $message = 'Success') {

@@ -1,10 +1,12 @@
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import {
   Shield,
   Plus,
   Search,
   AlertTriangle,
   FileText,
+  Eye,
   Edit,
   Trash2,
   MoreVertical,
@@ -56,7 +58,7 @@ import { ExportDropdown } from "@/components/export/ExportDropdown";
 import { api } from "@/lib/api";
 
 interface DisciplineRecord {
-  id: string;
+  entity_code: string;
   studentId: string;
   studentName: string;
   class: string;
@@ -152,7 +154,7 @@ const Discipline = () => {
   };
 
   const handleSaveEdit = (updatedRecord: DisciplineRecord) => {
-    setRecords(records.map(r => r.id === updatedRecord.id ? updatedRecord : r));
+    setRecords(records.map(r => r.id === updatedRecord.entity_code ? updatedRecord : r));
   };
 
   const handleDeleteClick = (record: DisciplineRecord) => {
@@ -472,7 +474,7 @@ const Discipline = () => {
                   </TableRow>
                 ) : (
                   filteredRecords.map((record) => (
-                    <TableRow key={record.id}>
+                    <TableRow key={record.entity_code}>
                       <TableCell>
                         <div className="flex items-center gap-1 text-sm">
                           <Calendar className="w-3 h-3" />
@@ -511,7 +513,11 @@ const Discipline = () => {
                             <Button variant="ghost" size="sm"><MoreVertical className="w-4 h-4" /></Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem><FileText className="w-4 h-4 mr-2" /> View Details</DropdownMenuItem>
+                            <DropdownMenuItem asChild>
+                              <Link to={`/dashboard/discipline/${record.entity_code}`}>
+                                <Eye className="w-4 h-4 mr-2" /> View
+                              </Link>
+                            </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => handleEditClick(record)}>
                               <Edit className="w-4 h-4 mr-2" /> Edit
                             </DropdownMenuItem>

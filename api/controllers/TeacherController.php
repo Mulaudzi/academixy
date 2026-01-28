@@ -5,6 +5,8 @@
 
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
 
 class TeacherController {
     private $db;
@@ -49,7 +51,6 @@ class TeacherController {
         $countStmt = $this->db->prepare("
             SELECT COUNT(*) as total 
             FROM teachers t
-            LEFT JOIN users u ON t.user_id = u.id
             WHERE {$whereClause}
         ");
         $countStmt->execute($bindings);
@@ -57,32 +58,22 @@ class TeacherController {
 
         // Get teachers
         $stmt = $this->db->prepare("
-            SELECT t.*, u.email, u.phone, u.avatar,
-                   GROUP_CONCAT(DISTINCT s.name) as subjects,
-                   GROUP_CONCAT(DISTINCT c.name) as classes
+            SELECT t.*, u.email, u.phone, u.avatar
             FROM teachers t
             LEFT JOIN users u ON t.user_id = u.id
-            LEFT JOIN teacher_subjects ts ON t.id = ts.teacher_id
-            LEFT JOIN subjects s ON ts.subject_id = s.id
-            LEFT JOIN teacher_classes tc ON t.id = tc.teacher_id
-            LEFT JOIN classes c ON tc.class_id = c.id
             WHERE {$whereClause}
-            GROUP BY t.id
             ORDER BY t.last_name, t.first_name
             LIMIT {$limit} OFFSET {$offset}
         ");
         $stmt->execute($bindings);
         $teachers = $stmt->fetchAll();
 
-        return $this->success([
-            'teachers' => $teachers,
-            'meta' => [
-                'total' => $total,
-                'page' => $page,
-                'limit' => $limit,
-                'pages' => ceil($total / $limit)
-            ]
-        ]);
+        return ApiResponse::paginated(
+            ApiResponse::wrap($teachers, 'teachers'),
+            $total,
+            $page,
+            $limit
+        );
     }
 
     public function show($id) {
@@ -132,7 +123,7 @@ class TeacherController {
         $stmt->execute([$id]);
         $teacher['schedule_summary'] = $stmt->fetch();
 
-        return $this->success($teacher);
+        return ApiResponse::wrap($teacher, 'teachers');
     }
 
     public function store($data) {
@@ -159,16 +150,16 @@ class TeacherController {
         // Create user account only if email provided
         $userId = null;
         if (!empty($data['email'])) {
-            // Check email uniqueness
-            $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ?");
-            $stmt->execute([$data['email']]);
+            // CRITICAL: Check email uniqueness within school (multi-tenant)
+            $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ? AND school_id = ?");
+            $stmt->execute([$data['email'], $payload['school_id']]);
             if ($stmt->fetch()) {
-                return $this->error('Email already exists', 409);
+                return $this->error('Email already exists in this school', 409);
             }
 
             $stmt = $this->db->prepare("
-                INSERT INTO users (email, password, first_name, last_name, phone, school_id, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'active', NOW())
+                INSERT INTO users (email, password, first_name, last_name, phone, user_code, school_id, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'active', NOW())
             ");
             $defaultPassword = password_hash('teacher123', PASSWORD_ARGON2ID);
             $stmt->execute([
@@ -177,16 +168,18 @@ class TeacherController {
                 $data['first_name'],
                 $data['last_name'],
                 $data['phone'] ?? null,
+                $this->generateCode(),
                 $payload['school_id']
             ]);
             $userId = $this->db->lastInsertId();
 
             // Assign teacher role
+            $roleCode = $this->generateCode();
             $stmt = $this->db->prepare("
-                INSERT INTO user_roles (user_id, role_id) 
-                SELECT ?, id FROM roles WHERE role_name = 'teacher'
+                INSERT INTO user_roles (user_id, role_id, user_role_code) 
+                SELECT ?, id, ? FROM roles WHERE role_name = 'teacher'
             ");
-            $stmt->execute([$userId]);
+            $stmt->execute([$userId, $roleCode]);
         }
 
         // Create teacher record
@@ -194,8 +187,8 @@ class TeacherController {
             INSERT INTO teachers (
                 employee_id, user_id, school_id, first_name, last_name,
                 qualification, specialization, experience_years,
-                salary, hire_date, status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
+                salary, hire_date, teacher_code, status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
         ");
         $stmt->execute([
             $employeeId,
@@ -207,21 +200,40 @@ class TeacherController {
             $data['specialization'] ?? null,
             $data['experience_years'] ?? 0,
             $data['salary'] ?? null,
-            $data['hire_date'] ?? date('Y-m-d')
+            $data['hire_date'] ?? date('Y-m-d'),
+            $this->generateCode()
         ]);
 
         $teacherId = $this->db->lastInsertId();
 
-        // Assign subjects
+        // CRITICAL: Validate subject FKs exist and belong to school
         if (!empty($data['subject_ids']) && is_array($data['subject_ids'])) {
+            $stmt = $this->db->prepare("SELECT id FROM subjects WHERE id = ? AND school_id = ?");
+            foreach ($data['subject_ids'] as $subjectId) {
+                $stmt->execute([$subjectId, $payload['school_id']]);
+                if (!$stmt->fetch()) {
+                    return $this->error("Subject $subjectId not found or unauthorized access", 422);
+                }
+            }
+            
+            // Now assign validated subjects
             $stmt = $this->db->prepare("INSERT INTO teacher_subjects (teacher_id, subject_id) VALUES (?, ?)");
             foreach ($data['subject_ids'] as $subjectId) {
                 $stmt->execute([$teacherId, $subjectId]);
             }
         }
 
-        // Assign classes
+        // CRITICAL: Validate class FKs exist and belong to school
         if (!empty($data['class_ids']) && is_array($data['class_ids'])) {
+            $stmt = $this->db->prepare("SELECT id FROM classes WHERE id = ? AND school_id = ?");
+            foreach ($data['class_ids'] as $classId) {
+                $stmt->execute([$classId, $payload['school_id']]);
+                if (!$stmt->fetch()) {
+                    return $this->error("Class $classId not found or unauthorized access", 422);
+                }
+            }
+            
+            // Now assign validated classes
             $stmt = $this->db->prepare("INSERT INTO teacher_classes (teacher_id, class_id) VALUES (?, ?)");
             foreach ($data['class_ids'] as $classId) {
                 $stmt->execute([$teacherId, $classId]);
@@ -230,10 +242,12 @@ class TeacherController {
 
         $this->logAudit($payload['user_id'], 'teacher_create', "Created teacher: {$employeeId}");
 
-        return $this->success([
-            'id' => $teacherId,
-            'employee_id' => $employeeId
-        ], 'Teacher created successfully', 201);
+        // Fetch and return the created teacher with code
+        $stmt = $this->db->prepare("SELECT * FROM teachers WHERE id = ? AND school_id = ?");
+        $stmt->execute([$teacherId, $payload['school_id']]);
+        $newTeacher = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return ApiResponse::wrap($newTeacher, 'Teacher created successfully', 201);
     }
 
     public function update($id, $data) {
@@ -474,12 +488,24 @@ class TeacherController {
         return $this->success($grouped);
     }
 
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
+    }
+
     private function logAudit($userId, $action, $details) {
+        // Generate unique identifier (13 characters: alphanumeric)
+        $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
+        
         $stmt = $this->db->prepare("
-            INSERT INTO audit_logs (user_id, action, details, ip_address, created_at)
-            VALUES (?, ?, ?, ?, NOW())
+            INSERT INTO audit_logs (log_code, user_id, action, details, ip_address, created_at)
+            VALUES (?, ?, ?, ?, ?, NOW())
         ");
-        $stmt->execute([$userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
+        $stmt->execute([$logCode, $userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
     }
 
     private function success($data, $message = 'Success', $code = 200) {

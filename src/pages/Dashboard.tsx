@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   Users,
@@ -17,10 +18,13 @@ import {
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDashboard } from "@/hooks/useDashboard";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import {
   DeveloperWidgets,
+  OwnerWidgets,
   MasterWidgets,
   AdminWidgets,
   TeacherWidgets,
@@ -89,6 +93,7 @@ const colorMap: Record<string, string> = {
 
 const roleTitles: Record<string, string> = {
   developer: "Developer Dashboard",
+  owner: "Platform Owner Dashboard",
   master: "Multi-School Overview",
   admin: "School Dashboard",
   teacher: "Teacher Dashboard",
@@ -99,6 +104,7 @@ const roleTitles: Record<string, string> = {
 
 const roleDescriptions: Record<string, string> = {
   developer: "System overview and developer tools.",
+  owner: "Platform management, school groups, and business analytics.",
   master: "Overview of all schools under your management.",
   admin: "Welcome back! Here's what's happening at your school today.",
   teacher: "Manage your classes, assignments, and student performance.",
@@ -108,31 +114,68 @@ const roleDescriptions: Record<string, string> = {
 };
 
 const Dashboard = () => {
-  const { currentViewRole, user } = useAuth();
+  const navigate = useNavigate();
+  const { currentViewRole, user, isAuthenticated } = useAuth();
   const { loading, error, metrics } = useDashboard(currentViewRole, user?.school_id || 1);
   const [isAnnouncementOpen, setIsAnnouncementOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  // Redirect to login if not authenticated
+  useEffect(() => {
+    if (!isAuthenticated && !user) {
+      navigate('/login', { replace: true });
+    }
+  }, [isAuthenticated, user, navigate]);
+
+  // Update unread count when notifications change
+  useEffect(() => {
+    const updateUnreadCount = () => {
+      const stored = localStorage.getItem("notifications");
+      const notifications = stored ? JSON.parse(stored) : [];
+      const count = notifications.filter((n: any) => !n.read).length;
+      setUnreadCount(count);
+    };
+
+    updateUnreadCount();
+    const interval = setInterval(updateUnreadCount, 1000); // Check every second
+    return () => clearInterval(interval);
+  }, []);
 
   const title = roleTitles[currentViewRole] || "Dashboard";
   const description = roleDescriptions[currentViewRole] || "";
 
   const renderRoleWidgets = () => {
-    switch (currentViewRole) {
-      case "developer":
-        return <DeveloperWidgets />;
-      case "master":
-        return <MasterWidgets />;
-      case "admin":
-        return <AdminWidgets />;
-      case "teacher":
-        return <TeacherWidgets />;
-      case "student":
-        return <StudentWidgets />;
-      case "parent":
-        return <ParentWidgets />;
-      case "staff":
-        return <StaffWidgets />;
-      default:
-        return <AdminWidgets />;
+    try {
+      switch (currentViewRole) {
+        case "developer":
+          return <DeveloperWidgets />;
+        case "owner":
+          return <OwnerWidgets />;
+        case "master":
+          return <MasterWidgets />;
+        case "admin":
+          return <AdminWidgets />;
+        case "teacher":
+          return <TeacherWidgets />;
+        case "student":
+          return <StudentWidgets />;
+        case "parent":
+          return <ParentWidgets />;
+        case "staff":
+          return <StaffWidgets />;
+        default:
+          return <AdminWidgets />;
+      }
+    } catch (err) {
+      console.error('Error rendering role widgets:', err);
+      return (
+        <Card className="border-destructive">
+          <CardContent className="p-6 text-center text-destructive">
+            <p>Error loading dashboard widgets. Please refresh the page.</p>
+            <p className="text-xs mt-2">{err instanceof Error ? err.message : 'Unknown error'}</p>
+          </CardContent>
+        </Card>
+      );
     }
   };
 
@@ -142,7 +185,8 @@ const Dashboard = () => {
     <DashboardDialogProvider>
       <AnnouncementModal open={isAnnouncementOpen} onOpenChange={setIsAnnouncementOpen} />
       <DashboardLayout>
-        <div className="space-y-8">
+        <ErrorBoundary>
+          <div className="space-y-8">
           {/* Page Header */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
@@ -156,9 +200,14 @@ const Dashboard = () => {
                 <Calendar className="w-4 h-4 mr-2" />
                 {new Date().toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric" })}
               </Button>
-              <Button variant="gold" onClick={() => setIsAnnouncementOpen(true)}>
+              <Button variant="gold" onClick={() => navigate("/dashboard/notifications")} className="relative">
                 <Bell className="w-4 h-4 mr-2" />
                 {currentViewRole === "student" ? "My Notifications" : "Announcements"}
+                {unreadCount > 0 && (
+                  <Badge variant="destructive" className="ml-2">
+                    {unreadCount}
+                  </Badge>
+                )}
               </Button>
             </div>
           </div>
@@ -228,6 +277,7 @@ const Dashboard = () => {
           {/* Role-Specific Widgets */}
           {renderRoleWidgets()}
         </div>
+        </ErrorBoundary>
       </DashboardLayout>
     </DashboardDialogProvider>
   );

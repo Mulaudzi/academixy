@@ -29,17 +29,19 @@ import {
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { useAuth, UserRole } from "@/contexts/AuthContext";
 import { AddUserModal } from "@/components/modals/AddUserModal";
+import { UserAccountSettings } from "@/components/settings/UserAccountSettings";
 import api from "@/lib/api";
 
 // Define which tabs each role can access
 const roleTabAccess: Record<UserRole, string[]> = {
-  developer: ["school", "users", "notifications", "security", "customfields", "integrations"],
-  master: ["school", "users", "notifications", "security", "integrations"],
-  admin: ["school", "users", "notifications", "customfields"],
-  teacher: ["notifications", "customfields"],
-  student: ["notifications"],
-  parent: ["notifications"],
-  staff: ["notifications", "customfields", "integrations"],
+  developer: ["account", "school", "users", "notifications", "security", "customfields", "integrations"],
+  owner: ["account", "school", "users", "notifications", "security", "integrations"],
+  master: ["account", "school", "users", "notifications", "security", "integrations"],
+  admin: ["account", "school", "users", "notifications", "customfields"],
+  teacher: ["account", "notifications", "customfields"],
+  student: ["account", "notifications"],
+  parent: ["account", "notifications"],
+  staff: ["account", "notifications", "customfields", "integrations"],
 };
 
 interface SchoolSettings {
@@ -75,7 +77,7 @@ interface SecuritySettings {
 }
 
 interface CustomField {
-  id: number;
+  entity_code: string;
   entity: string;
   name: string;
   label: string;
@@ -84,7 +86,7 @@ interface CustomField {
 }
 
 interface SystemUser {
-  id: number;
+  entity_code: string;
   name: string;
   email: string;
   role: string;
@@ -312,6 +314,12 @@ const Settings = () => {
 
         <Tabs defaultValue={defaultTab} className="space-y-6">
           <TabsList className={`grid w-full gap-2`} style={{ gridTemplateColumns: `repeat(${Math.min(allowedTabs.length, 6)}, 1fr)` }}>
+            {isTabAllowed("account") && (
+              <TabsTrigger value="account" className="flex items-center gap-2">
+                <Users className="h-4 w-4" />
+                <span className="hidden sm:inline">Account</span>
+              </TabsTrigger>
+            )}
             {isTabAllowed("school") && (
               <TabsTrigger value="school" className="flex items-center gap-2">
                 <School className="h-4 w-4" />
@@ -349,6 +357,13 @@ const Settings = () => {
               </TabsTrigger>
             )}
           </TabsList>
+
+          {/* Account Settings */}
+          {isTabAllowed("account") && (
+            <TabsContent value="account">
+              <UserAccountSettings />
+            </TabsContent>
+          )}
 
           {/* School Settings */}
           {isTabAllowed("school") && (
@@ -484,7 +499,7 @@ const Settings = () => {
                           </tr>
                         ) : (
                           users.map((user) => (
-                            <tr key={user.id} className="border-b">
+                            <tr key={user.entity_code} className="border-b">
                               <td className="p-3">{user.name}</td>
                               <td className="p-3">{user.email}</td>
                               <td className="p-3">
@@ -724,7 +739,7 @@ const Settings = () => {
                       </div>
                     ) : (
                       customFields.map((field) => (
-                        <div key={field.id} className="flex items-center gap-4 p-4 border rounded-lg">
+                        <div key={field.entity_code} className="flex items-center gap-4 p-4 border rounded-lg">
                           <div className="flex-1 grid grid-cols-1 md:grid-cols-4 gap-4">
                             <div className="space-y-1">
                               <Label className="text-xs">Entity</Label>

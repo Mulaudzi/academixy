@@ -32,7 +32,7 @@ import { toast } from "sonner";
 import { FormField } from "@/components/ui/form-field";
 import { emailPattern, phonePattern } from "@/hooks/useFormValidation";
 import { cn } from "@/lib/utils";
-
+import { testDataGenerators } from "@/lib/testData";
 interface ParentFormData {
   firstName: string;
   middleName: string;
@@ -137,6 +137,12 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
   const progress = ((currentStep + 1) / steps.length) * 100;
   const isFirstStep = currentStep === 0;
   const isLastStep = currentStep === steps.length - 1;
+
+  const populateTestData = () => {
+    const testData = testDataGenerators.generateParentData();
+    setFormData(prev => ({ ...prev, ...testData }));
+    toast.success('Form populated with test data');
+  };
 
   const updateField = (field: keyof ParentFormData, value: any) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -482,16 +488,21 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
       case "documents":
         return (
           <div className="space-y-4">
+            <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4">
+              <p className="text-sm text-blue-800">
+                <span className="font-medium">Note:</span> All document uploads are optional. You can upload documents now or later from your profile.
+              </p>
+            </div>
             {[
-              { key: "idUploaded", label: "ID Document", required: true },
+              { key: "idUploaded", label: "ID Document", required: false },
               { key: "proofOfAddressUploaded", label: "Proof of Address", required: false },
             ].map((doc) => (
-              <div key={doc.key} className="flex items-center justify-between p-4 border rounded-lg">
+              <div key={doc.key} className="flex items-center justify-between p-4 border rounded-lg hover:bg-gray-50 transition">
                 <div className="flex items-center gap-3">
                   <FileText className="w-5 h-5 text-muted-foreground" />
                   <div>
                     <span>{doc.label}</span>
-                    {doc.required && <Badge variant="outline" className="ml-2 text-xs">Required</Badge>}
+                    {!doc.required && <Badge variant="outline" className="ml-2 text-xs bg-green-50 text-green-700">Optional</Badge>}
                   </div>
                 </div>
                 <Button variant="outline" size="sm"><Upload className="w-4 h-4 mr-2" />Upload</Button>
@@ -545,6 +556,14 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
           <div className="flex gap-2">
             {onCancel && <Button variant="ghost" onClick={onCancel}>Cancel</Button>}
             <Button variant="outline" onClick={handleBack} disabled={isFirstStep}><ChevronLeft className="w-4 h-4 mr-1" />Back</Button>
+            <Button 
+              variant="secondary" 
+              onClick={populateTestData}
+              title="Auto-fill form with test data"
+              className="text-xs"
+            >
+              🧪 Fill Test Data
+            </Button>
           </div>
           <Button variant="gold" onClick={handleNext}>
             {isLastStep ? <><Check className="w-4 h-4 mr-1" />{isEditing ? "Save" : "Add Parent"}</> : <>Next<ChevronRight className="w-4 h-4 ml-1" /></>}

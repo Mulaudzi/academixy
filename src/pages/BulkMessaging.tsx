@@ -41,14 +41,14 @@ import { useNavigate } from "react-router-dom";
 import api from "@/lib/api";
 
 interface RecipientOption {
-  id: string;
+  entity_code: string;
   name: string;
   count: number;
   type: "everyone" | "grade" | "class" | "specific" | "custom";
 }
 
 interface Template {
-  id: number;
+  entity_code: string;
   name: string;
   type: "sms" | "email";
   subject?: string;
@@ -56,7 +56,7 @@ interface Template {
 }
 
 interface Recipient {
-  id: number;
+  entity_code: string;
   name: string;
   email?: string;
   phone?: string;
@@ -600,7 +600,7 @@ const BulkMessaging = () => {
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                       {grades.map((grade) => (
                         <div
-                          key={grade.id}
+                          key={grade.entity_code}
                           onClick={() => toggleGrade(grade.id)}
                           className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-all ${
                             selectedGrades.includes(grade.id)
@@ -637,7 +637,7 @@ const BulkMessaging = () => {
                       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                         {classes.map((cls) => (
                           <div
-                            key={cls.id}
+                            key={cls.entity_code}
                             onClick={() => toggleClass(cls.id)}
                             className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-all ${
                               selectedClasses.includes(cls.id)
@@ -679,7 +679,7 @@ const BulkMessaging = () => {
                     <div className="flex items-center gap-2 flex-wrap">
                       {selectedRecipients.map((r) => (
                         <Badge
-                          key={`${r.type}-${r.id}`}
+                          key={`${r.type}-${r.entity_code}`}
                           variant="secondary"
                           className="cursor-pointer hover:bg-destructive/20"
                           onClick={() => toggleRecipient(r)}
@@ -692,7 +692,7 @@ const BulkMessaging = () => {
                       <div className="divide-y">
                         {filteredRecipients.slice(0, 50).map((r) => (
                           <div
-                            key={`${r.type}-${r.id}`}
+                            key={`${r.type}-${r.entity_code}`}
                             onClick={() => toggleRecipient(r)}
                             className={`flex items-center justify-between p-3 cursor-pointer transition-colors ${
                               selectedRecipients.some((sr) => sr.id === r.id && sr.type === r.type)
@@ -739,16 +739,16 @@ const BulkMessaging = () => {
                         { id: "new_admissions", name: "New Admissions (This Term)", icon: UserCheck, count: Math.floor(allRecipients.length * 0.08) },
                       ].map((group) => (
                         <div
-                          key={group.id}
+                          key={group.entity_code}
                           onClick={() => setCustomGroup(group.id)}
                           className={`flex items-center justify-between p-4 rounded-lg border cursor-pointer transition-all ${
-                            customGroup === group.id
+                            customGroup === group.entity_code
                               ? "border-primary bg-primary/5"
                               : "border-border hover:border-primary/50"
                           }`}
                         >
                           <div className="flex items-center gap-3">
-                            <group.icon className={`w-5 h-5 ${customGroup === group.id ? "text-primary" : "text-muted-foreground"}`} />
+                            <group.icon className={`w-5 h-5 ${customGroup === group.entity_code ? "text-primary" : "text-muted-foreground"}`} />
                             <span className="font-medium">{group.name}</span>
                           </div>
                           <Badge variant="secondary">{group.count}</Badge>
@@ -796,7 +796,7 @@ const BulkMessaging = () => {
                       {templates
                         .filter((t) => t.type === messageType)
                         .map((t) => (
-                          <SelectItem key={t.id} value={String(t.id)}>
+                          <SelectItem key={t.entity_code} value={String(t.id)}>
                             {t.name}
                           </SelectItem>
                         ))}
@@ -937,7 +937,7 @@ const BulkMessaging = () => {
                 <div className="space-y-3">
                   {previewRecipients.map((r) => (
                     <div
-                      key={`${r.type}-${r.id}`}
+                      key={`${r.type}-${r.entity_code}`}
                       className="flex items-center justify-between p-3 bg-muted/50 rounded-lg"
                     >
                       <div>

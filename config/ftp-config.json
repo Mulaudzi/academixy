@@ -1,0 +1,22 @@
+{
+  "ftp": {
+    "host": "ftp.academixy.com",
+    "user": "sxndfomx",
+    "password": "5v8ahKxr7YD7au8eX8",
+    "port": 21,
+    "timeout": 30,
+    "passive_mode": true
+  },
+  "deployment": {
+    "frontend_dest": "/public_html/",
+    "api_dest": "/public_html/api/",
+    "dist_folder": "dist",
+    "api_folder": "api"
+  },
+  "last_deployment": {
+    "date": "2026-01-21T01:13:46.775138",
+    "status": "success",
+    "files_count": 326,
+    "failed_count": 0
+  }
+}

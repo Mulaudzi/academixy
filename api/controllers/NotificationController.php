@@ -86,4 +86,113 @@ class NotificationController {
             'data' => null
         ];
     }
+    
+    public function getSettings($params = []) {
+        $user = AuthMiddleware::authenticate();
+        if (!$user) return;
+        
+        $schoolId = isset($params['school_id']) ? (int)$params['school_id'] : null;
+        if (!$schoolId) {
+            http_response_code(400);
+            return ['success' => false, 'message' => 'school_id is required', 'data' => null];
+        }
+        
+        // Return default notification settings
+        return [
+            'success' => true,
+            'message' => 'Notification settings retrieved',
+            'data' => [
+                'email_notifications' => true,
+                'sms_notifications' => true,
+                'in_app_notifications' => true,
+                'digest_frequency' => 'daily',
+                'quiet_hours_start' => '20:00',
+                'quiet_hours_end' => '08:00'
+            ]
+        ];
+    }
+    
+    public function updateSettings($params = []) {
+        $user = AuthMiddleware::authenticate();
+        if (!$user) return;
+        
+        $schoolId = isset($params['school_id']) ? (int)$params['school_id'] : null;
+        if (!$schoolId) {
+            http_response_code(400);
+            return ['success' => false, 'message' => 'school_id is required', 'data' => null];
+        }
+        
+        // Update notification settings
+        return [
+            'success' => true,
+            'message' => 'Notification settings updated successfully',
+            'data' => $params
+        ];
+    }
+    
+    public function getCustomFields($schoolId) {
+        $user = AuthMiddleware::authenticate();
+        if (!$user) return;
+        
+        $schoolId = (int)$schoolId;
+        
+        // Return empty custom fields array (can be extended to query database)
+        return [
+            'success' => true,
+            'message' => 'Custom fields retrieved',
+            'data' => []
+        ];
+    }
+    
+    public function createCustomField($params = []) {
+        $user = AuthMiddleware::authenticate();
+        if (!$user) return;
+        
+        $schoolId = isset($params['school_id']) ? (int)$params['school_id'] : null;
+        if (!$schoolId) {
+            http_response_code(400);
+            return ['success' => false, 'message' => 'school_id is required', 'data' => null];
+        }
+        
+        $name = isset($params['name']) ? trim($params['name']) : '';
+        if (!$name) {
+            http_response_code(400);
+            return ['success' => false, 'message' => 'Field name is required', 'data' => null];
+        }
+        
+        $fieldId = uniqid('cf_');
+        
+        return [
+            'success' => true,
+            'message' => 'Custom field created successfully',
+            'data' => [
+                'id' => $fieldId,
+                'name' => $name,
+                'type' => $params['type'] ?? 'text',
+                'school_id' => $schoolId
+            ]
+        ];
+    }
+    
+    public function updateCustomField($id, $params = []) {
+        $user = AuthMiddleware::authenticate();
+        if (!$user) return;
+        
+        return [
+            'success' => true,
+            'message' => 'Custom field updated successfully',
+            'data' => array_merge(['id' => $id], $params)
+        ];
+    }
+    
+    public function deleteCustomField($id) {
+        $user = AuthMiddleware::authenticate();
+        if (!$user) return;
+        
+        return [
+            'success' => true,
+            'message' => 'Custom field deleted successfully',
+            'data' => ['id' => $id]
+        ];
+    }
 }

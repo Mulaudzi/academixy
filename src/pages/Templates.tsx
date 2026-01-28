@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
   Search,
@@ -10,6 +10,7 @@ import {
   MessageSquare,
   MoreVertical,
   Eye,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -46,34 +47,29 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
+import api from "@/lib/api";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 interface Template {
-  id: string;
+  entity_code: string;
   name: string;
   type: "sms" | "email";
   subject?: string;
   body: string;
-  placeholders: string[];
-  category: string;
+  placeholders?: string[];
+  category?: string;
   status: "active" | "inactive";
-  lastUsed?: string;
+  created_at?: string;
 }
 
-const mockTemplates: Template[] = [
-  { id: "1", name: "Fee Reminder", type: "sms", body: "Dear {parent_name}, this is a reminder that fees of R{amount} for {student_name} are due on {due_date}. Ref: {invoice_number}", placeholders: ["parent_name", "amount", "student_name", "due_date", "invoice_number"], category: "Finance", status: "active", lastUsed: "2024-01-20" },
-  { id: "2", name: "Absence Notification", type: "sms", body: "Dear {parent_name}, {student_name} was marked absent today ({date}). Please contact the school if this is unexpected.", placeholders: ["parent_name", "student_name", "date"], category: "Attendance", status: "active", lastUsed: "2024-01-22" },
-  { id: "3", name: "Invoice Email", type: "email", subject: "Invoice {invoice_number} - Academixy", body: "Dear {parent_name},\n\nPlease find attached the invoice for {student_name}.\n\nAmount Due: R{amount}\nDue Date: {due_date}\n\nKind regards,\nAcademixy Finance", placeholders: ["parent_name", "student_name", "invoice_number", "amount", "due_date"], category: "Finance", status: "active", lastUsed: "2024-01-21" },
-  { id: "4", name: "Event Announcement", type: "email", subject: "{event_name} - {date}", body: "Dear Parents,\n\nWe are pleased to announce {event_name} on {date} at {time}.\n\n{event_details}\n\nWe look forward to seeing you there.\n\nBest regards,\nAcademixy", placeholders: ["event_name", "date", "time", "event_details"], category: "Events", status: "active" },
-  { id: "5", name: "Exam Results", type: "sms", body: "{student_name}'s exam results are now available on the parent portal. Please log in to view.", placeholders: ["student_name"], category: "Academic", status: "active" },
-];
-
 const Templates = () => {
-  const [templates, setTemplates] = useState<Template[]>(mockTemplates);
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<Template | null>(null);
   const [newTemplate, setNewTemplate] = useState<Partial<Template>>({
     name: "",
@@ -83,7 +79,32 @@ const Templates = () => {
     category: "General",
     status: "active",
   });
-  const { toast } = useToast();
+
+  useEffect(() => {
+    loadTemplates();
+  }, []);
+
+  const loadTemplates = async () => {
+    try {
+      setLoading(true);
+      // Get school_id from auth context or localStorage
+      const token = localStorage.getItem('auth_token');
+      const schoolId = 1; // Default, should be from context
+      const response = await api.getTemplates(schoolId);
+      if (response.success && response.data?.templates) {
+        setTemplates(response.data.templates);
+      } else if (Array.isArray(response.data)) {
+        setTemplates(response.data);
+      } else {
+        toast.error("Failed to load templates");
+      }
+    } catch (error: any) {
+      console.error("Error loading templates:", error);
+      toast.error("Failed to load templates");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const filteredTemplates = templates.filter(t => {
     const matchesSearch = t.name.toLowerCase().includes(searchQuery.toLowerCase());
@@ -96,100 +117,130 @@ const Templates = () => {
     return [...new Set(matches.map(m => m.slice(1, -1)))];
   };
 
-  const handleAddTemplate = () => {
-    const template: Template = {
-      id: String(templates.length + 1),
-      name: newTemplate.name || "",
-      type: newTemplate.type as "sms" | "email",
-      subject: newTemplate.subject,
-      body: newTemplate.body || "",
-      placeholders: extractPlaceholders((newTemplate.subject || "") + " " + (newTemplate.body || "")),
-      category: newTemplate.category || "General",
-      status: "active",
-    };
-    setTemplates([...templates, template]);
-    setNewTemplate({ name: "", type: "sms", subject: "", body: "", category: "General", status: "active" });
-    setIsAddOpen(false);
-    toast({ title: "Template Created", description: `${template.name} has been added.` });
+  const handleAddTemplate = async () => {
+    if (!newTemplate.name || !newTemplate.body) {
+      toast.error("Please fill in all required fields");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const templateData = {
+        name: newTemplate.name,
+        type: newTemplate.type,
+        subject: newTemplate.subject || undefined,
+        body: newTemplate.body,
+        category: newTemplate.category || "General",
+        status: newTemplate.status || "active",
+      };
+
+      const response = await api.createTemplate(templateData);
+      if (response.success) {
+        toast.success("Template created successfully");
+        setIsAddOpen(false);
+        setNewTemplate({ name: "", type: "sms", subject: "", body: "", category: "General", status: "active" });
+        await loadTemplates();
+      } else {
+        toast.error(response.message || "Failed to create template");
+      }
+    } catch (error: any) {
+      console.error("Error creating template:", error);
+      toast.error("Failed to create template");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleDeleteTemplate = (id: string) => {
-    setTemplates(templates.filter(t => t.id !== id));
-    toast({ title: "Template Deleted", variant: "destructive" });
+  const handleDeleteTemplate = async (id: number) => {
+    try {
+      const response = await api.deleteTemplate(id);
+      if (response.success) {
+        setTemplates(templates.filter(t => t.id !== id));
+        toast.success("Template deleted");
+        await loadTemplates();
+      } else {
+        toast.error("Failed to delete template");
+      }
+    } catch (error: any) {
+      console.error("Error deleting template:", error);
+      toast.error("Failed to delete template");
+    }
   };
 
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="font-display text-3xl font-bold text-foreground">Message Templates</h1>
-            <p className="text-muted-foreground font-body mt-1">Create and manage SMS & email templates</p>
+        {loading ? (
+          <div className="flex items-center justify-center min-h-screen">
+            <div className="flex flex-col items-center gap-3">
+              <Loader2 className="w-8 h-8 animate-spin text-primary" />
+              <p className="text-muted-foreground">Loading templates...</p>
+            </div>
           </div>
-          <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
-            <DialogTrigger asChild>
-              <Button variant="gold"><Plus className="w-4 h-4 mr-2" />Create Template</Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-2xl">
-              <DialogHeader><DialogTitle>Create Message Template</DialogTitle></DialogHeader>
-              <div className="grid gap-4 py-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div><Label>Template Name</Label><Input value={newTemplate.name} onChange={e => setNewTemplate({ ...newTemplate, name: e.target.value })} placeholder="e.g., Fee Reminder" /></div>
-                  <div><Label>Type</Label>
-                    <Select value={newTemplate.type} onValueChange={v => setNewTemplate({ ...newTemplate, type: v as any })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="sms">SMS</SelectItem>
-                        <SelectItem value="email">Email</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div><Label>Category</Label>
-                    <Select value={newTemplate.category} onValueChange={v => setNewTemplate({ ...newTemplate, category: v })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="General">General</SelectItem>
-                        <SelectItem value="Finance">Finance</SelectItem>
-                        <SelectItem value="Attendance">Attendance</SelectItem>
-                        <SelectItem value="Academic">Academic</SelectItem>
-                        <SelectItem value="Events">Events</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  {newTemplate.type === "email" && (
-                    <div><Label>Subject</Label><Input value={newTemplate.subject} onChange={e => setNewTemplate({ ...newTemplate, subject: e.target.value })} placeholder="Email subject line" /></div>
-                  )}
-                </div>
-                <div>
-                  <Label>Message Body</Label>
-                  <Textarea 
-                    value={newTemplate.body} 
-                    onChange={e => setNewTemplate({ ...newTemplate, body: e.target.value })} 
-                    placeholder="Use {placeholders} for dynamic content..."
-                    rows={6}
-                  />
-                  <p className="text-xs text-muted-foreground mt-1">Available placeholders: {"{student_name}"}, {"{parent_name}"}, {"{amount}"}, {"{date}"}, etc.</p>
-                </div>
-                {newTemplate.body && extractPlaceholders(newTemplate.body).length > 0 && (
-                  <div>
-                    <Label>Detected Placeholders</Label>
-                    <div className="flex flex-wrap gap-2 mt-1">
-                      {extractPlaceholders(newTemplate.body).map(p => (
-                        <Badge key={p} variant="outline">{`{${p}}`}</Badge>
-                      ))}
+        ) : (
+          <>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div>
+                <h1 className="font-display text-3xl font-bold text-foreground">Message Templates</h1>
+                <p className="text-muted-foreground font-body mt-1">Create and manage SMS & email templates</p>
+              </div>
+              <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
+                <DialogTrigger asChild>
+                  <Button variant="gold"><Plus className="w-4 h-4 mr-2" />Create Template</Button>
+                </DialogTrigger>
+                <DialogContent className="max-w-2xl">
+                  <DialogHeader><DialogTitle>Create Message Template</DialogTitle></DialogHeader>
+                  <div className="grid gap-4 py-4">
+                    <div className="grid grid-cols-2 gap-4">
+                      <div><Label>Template Name</Label><Input value={newTemplate.name} onChange={e => setNewTemplate({ ...newTemplate, name: e.target.value })} placeholder="e.g., Fee Reminder" /></div>
+                      <div><Label>Type</Label>
+                        <Select value={newTemplate.type} onValueChange={v => setNewTemplate({ ...newTemplate, type: v as any })}>
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="sms">SMS</SelectItem>
+                            <SelectItem value="email">Email</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div><Label>Category</Label>
+                        <Select value={newTemplate.category} onValueChange={v => setNewTemplate({ ...newTemplate, category: v })}>
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="General">General</SelectItem>
+                            <SelectItem value="Finance">Finance</SelectItem>
+                            <SelectItem value="Attendance">Attendance</SelectItem>
+                            <SelectItem value="Academic">Academic</SelectItem>
+                            <SelectItem value="Events">Events</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {newTemplate.type === "email" && (
+                        <div><Label>Subject</Label><Input value={newTemplate.subject} onChange={e => setNewTemplate({ ...newTemplate, subject: e.target.value })} placeholder="Email subject line" /></div>
+                      )}
+                    </div>
+                    <div>
+                      <Label>Message Body</Label>
+                      <Textarea 
+                        value={newTemplate.body} 
+                        onChange={e => setNewTemplate({ ...newTemplate, body: e.target.value })} 
+                        placeholder="Use {placeholders} for dynamic content..."
+                        rows={6}
+                      />
+                      <p className="text-xs text-muted-foreground mt-1">Available placeholders: {"{student_name}"}, {"{parent_name}"}, {"{amount}"}, {"{date}"}, etc.</p>
                     </div>
                   </div>
-                )}
-              </div>
-              <div className="flex justify-end gap-3">
-                <Button variant="outline" onClick={() => setIsAddOpen(false)}>Cancel</Button>
-                <Button variant="gold" onClick={handleAddTemplate}>Create Template</Button>
-              </div>
-            </DialogContent>
-          </Dialog>
-        </div>
+                  <div className="flex justify-end gap-3">
+                    <Button variant="outline" onClick={() => setIsAddOpen(false)}>Cancel</Button>
+                    <Button variant="gold" onClick={handleAddTemplate} disabled={isSubmitting}>
+                      {isSubmitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                      Create Template
+                    </Button>
+                  </div>
+                </DialogContent>
+              </Dialog>
+            </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <Card className="border-border">
@@ -254,14 +305,13 @@ const Templates = () => {
                   <TableHead>Template Name</TableHead>
                   <TableHead>Type</TableHead>
                   <TableHead className="hidden md:table-cell">Category</TableHead>
-                  <TableHead className="hidden lg:table-cell">Placeholders</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredTemplates.map((template, index) => (
-                  <motion.tr key={template.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }} className="group">
+                  <motion.tr key={template.entity_code} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }} className="group">
                     <TableCell>
                       <div className="flex items-center gap-3">
                         {template.type === "sms" ? <MessageSquare className="w-4 h-4 text-primary" /> : <Mail className="w-4 h-4 text-accent" />}
@@ -269,15 +319,7 @@ const Templates = () => {
                       </div>
                     </TableCell>
                     <TableCell><Badge variant="outline" className="capitalize">{template.type}</Badge></TableCell>
-                    <TableCell className="hidden md:table-cell">{template.category}</TableCell>
-                    <TableCell className="hidden lg:table-cell">
-                      <div className="flex flex-wrap gap-1">
-                        {template.placeholders.slice(0, 3).map(p => (
-                          <Badge key={p} variant="secondary" className="text-xs">{p}</Badge>
-                        ))}
-                        {template.placeholders.length > 3 && <Badge variant="secondary" className="text-xs">+{template.placeholders.length - 3}</Badge>}
-                      </div>
-                    </TableCell>
+                    <TableCell className="hidden md:table-cell">{template.category || "General"}</TableCell>
                     <TableCell>
                       <Badge className={template.status === "active" ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}>{template.status}</Badge>
                     </TableCell>
@@ -298,8 +340,16 @@ const Templates = () => {
                 ))}
               </TableBody>
             </Table>
+
+            {filteredTemplates.length === 0 && !loading && (
+              <div className="text-center py-8 text-muted-foreground">
+                No templates found. Create a new template to get started.
+              </div>
+            )}
           </CardContent>
         </Card>
+          </>
+        )}
       </div>
     </DashboardLayout>
   );

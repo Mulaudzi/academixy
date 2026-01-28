@@ -32,7 +32,7 @@ import { EditTimetableModal } from "@/components/modals/EditTimetableModal";
 import { api } from "@/lib/api";
 
 interface TimetableSlot {
-  id: string;
+  entity_code: string;
   day: string;
   startTime: string;
   endTime: string;
@@ -86,7 +86,7 @@ const Timetable = () => {
   const fetchTimetable = async () => {
     setLoading(true);
     try {
-      const response = await api.getTimetable({ class_id: parseInt(selectedClass.replace(/\D/g, '')) || 10 });
+      const response = await api.getTimetable({ class_code: selectedClass });
       if (response.success && response.data) {
         const slotsData = (response.data as any).slots || response.data;
         if (Array.isArray(slotsData)) {
@@ -127,7 +127,7 @@ const Timetable = () => {
   };
 
   const handleSaveEdit = (updatedSlot: TimetableSlot) => {
-    setTimetable(timetable.map(s => s.id === updatedSlot.id ? updatedSlot : s));
+    setTimetable(timetable.map(s => s.id === updatedSlot.entity_code ? updatedSlot : s));
   };
 
   const handleDeleteSlot = (slotId: string) => {
@@ -142,12 +142,12 @@ const Timetable = () => {
     setIsCreating(true);
     try {
       const response = await api.createTimetableEntry({
-        class_id: parseInt(selectedClass.replace(/\D/g, '')) || 10,
+        class_code: selectedClass,
         day: newSlot.day,
         start_time: newSlot.startTime,
         end_time: newSlot.endTime,
-        subject_id: newSlot.subject,
-        teacher_id: newSlot.teacher,
+        subject_code: newSlot.subject,
+        teacher_code: newSlot.teacher,
         room: newSlot.room,
       });
       if (response.success) {
@@ -407,7 +407,7 @@ const Timetable = () => {
                   .sort((a, b) => a.startTime.localeCompare(b.startTime))
                   .map((slot) => (
                     <div
-                      key={slot.id}
+                      key={slot.entity_code}
                       className={`flex-shrink-0 w-48 p-4 rounded-lg border ${slot.color} cursor-pointer hover:opacity-80`}
                       onClick={() => handleSlotClick(slot)}
                     >

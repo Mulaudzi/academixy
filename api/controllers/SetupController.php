@@ -90,9 +90,9 @@ class SetupController {
             
             if (!$stmt->fetch()) {
                 $insertStmt = $this->db->prepare(
-                    "INSERT INTO users (email, first_name, last_name, password, status, school_id) VALUES (?, ?, ?, ?, 'active', 1)"
+                    "INSERT INTO users (email, first_name, last_name, password, user_code, status, school_id) VALUES (?, ?, ?, ?, ?, 'active', 1)"
                 );
-                $insertStmt->execute([$user[0], $user[1], $user[2], $password]);
+                $insertStmt->execute([$user[0], $user[1], $user[2], $password, $this->generateCode()]);
                 
                 $userId = $this->db->lastInsertId();
                 
@@ -130,9 +130,9 @@ class SetupController {
             
             if (!$stmt->fetch()) {
                 $insertStmt = $this->db->prepare(
-                    "INSERT INTO classes (name, grade, section, capacity, school_id) VALUES (?, ?, ?, ?, 1)"
+                    "INSERT INTO classes (name, grade, section, capacity, class_code, school_id) VALUES (?, ?, ?, ?, ?, 1)"
                 );
-                $insertStmt->execute([$class[0], $class[1], $class[2], $class[3]]);
+                $insertStmt->execute([$class[0], $class[1], $class[2], $class[3], $this->generateCode()]);
                 $count++;
             }
         }
@@ -157,9 +157,9 @@ class SetupController {
             
             if (!$stmt->fetch()) {
                 $insertStmt = $this->db->prepare(
-                    "INSERT INTO subjects (name, code, description, school_id) VALUES (?, ?, ?, 1)"
+                    "INSERT INTO subjects (name, code, description, subject_code, school_id) VALUES (?, ?, ?, ?, 1)"
                 );
-                $insertStmt->execute([$subject[0], $subject[1], $subject[2]]);
+                $insertStmt->execute([$subject[0], $subject[1], $subject[2], $this->generateCode()]);
                 $count++;
             }
         }
@@ -186,16 +186,16 @@ class SetupController {
             if (!$stmt->fetch()) {
                 // Create user
                 $userStmt = $this->db->prepare(
-                    "INSERT INTO users (email, first_name, last_name, password, status, school_id) VALUES (?, ?, ?, ?, 'active', 1)"
+                    "INSERT INTO users (email, first_name, last_name, password, user_code, status, school_id) VALUES (?, ?, ?, ?, ?, 'active', 1)"
                 );
-                $userStmt->execute([$student[2], $student[0], $student[1], $password]);
+                $userStmt->execute([$student[2], $student[0], $student[1], $password, $this->generateCode()]);
                 $userId = $this->db->lastInsertId();
                 
                 // Create student record
                 $studentStmt = $this->db->prepare(
-                    "INSERT INTO students (user_id, admission_number, enrollment_date, school_id) VALUES (?, ?, CURDATE(), 1)"
+                    "INSERT INTO students (user_id, admission_number, student_code, enrollment_date, school_id) VALUES (?, ?, ?, CURDATE(), 1)"
                 );
-                $studentStmt->execute([$userId, $student[3]]);
+                $studentStmt->execute([$userId, $student[3], $this->generateCode()]);
                 
                 // Assign student role
                 $roleStmt = $this->db->prepare("SELECT id FROM roles WHERE role_name = 'student'");
@@ -231,16 +231,16 @@ class SetupController {
             if (!$stmt->fetch()) {
                 // Create user
                 $userStmt = $this->db->prepare(
-                    "INSERT INTO users (email, first_name, last_name, password, status, school_id) VALUES (?, ?, ?, ?, 'active', 1)"
+                    "INSERT INTO users (email, first_name, last_name, password, user_code, status, school_id) VALUES (?, ?, ?, ?, ?, 'active', 1)"
                 );
-                $userStmt->execute([$teacher[2], $teacher[0], $teacher[1], $password]);
+                $userStmt->execute([$teacher[2], $teacher[0], $teacher[1], $password, $this->generateCode()]);
                 $userId = $this->db->lastInsertId();
                 
                 // Create teacher record
                 $teacherStmt = $this->db->prepare(
-                    "INSERT INTO teachers (user_id, employee_id, hire_date, school_id) VALUES (?, ?, CURDATE(), 1)"
+                    "INSERT INTO teachers (user_id, employee_id, teacher_code, hire_date, school_id) VALUES (?, ?, ?, CURDATE(), 1)"
                 );
-                $teacherStmt->execute([$userId, $teacher[3]]);
+                $teacherStmt->execute([$userId, $teacher[3], $this->generateCode()]);
                 
                 // Assign teacher role
                 $roleStmt = $this->db->prepare("SELECT id FROM roles WHERE role_name = 'teacher'");
@@ -275,13 +275,183 @@ class SetupController {
             
             if (!$stmt->fetch()) {
                 $insertStmt = $this->db->prepare(
-                    "INSERT INTO events (title, description, event_date, event_type, school_id) VALUES (?, ?, ?, ?, 1)"
+                    "INSERT INTO events (title, description, event_date, event_type, event_code, school_id) VALUES (?, ?, ?, ?, ?, 1)"
                 );
-                $insertStmt->execute([$event[0], $event[1], $event[2], $event[3]]);
+                $insertStmt->execute([$event[0], $event[1], $event[2], $event[3], $this->generateCode()]);
                 $count++;
             }
         }
         
         return $count;
+    }
+    
+    /**
+     * Execute database migrations
+     * Adds missing code columns to all tables
+     */
+    public function runMigration($params = []) {
+        // Verify developer role or admin
+        $user = AuthMiddleware::authenticate();
+        if (!$user || ($user['role'] !== 'developer' && $user['role'] !== 'admin')) {
+            http_response_code(403);
+            return [
+                'success' => false,
+                'message' => 'Only developers and admins can run migrations',
+                'data' => null
+            ];
+        }
+        
+        try {
+            $migration_file = __DIR__ . '/../database/migration_complete_code_columns.sql';
+            
+            if (!file_exists($migration_file)) {
+                throw new Exception("Migration file not found: {$migration_file}");
+            }
+            
+            $sql_content = file_get_contents($migration_file);
+            
+            // Parse and execute SQL statements
+            $statements = $this->parseSqlFile($sql_content);
+            
+            $success_count = 0;
+            $error_count = 0;
+            $errors = [];
+            
+            foreach ($statements as $statement) {
+                $statement = trim($statement);
+                if (empty($statement)) continue;
+                
+                try {
+                    $this->db->exec($statement);
+                    $success_count++;
+                } catch (PDOException $e) {
+                    $error_count++;
+                    $errors[] = $e->getMessage();
+                }
+            }
+            
+            // Verify migration
+            $verify_sql = "SELECT COUNT(DISTINCT TABLE_NAME) as code_tables 
+                           FROM INFORMATION_SCHEMA.COLUMNS 
+                           WHERE TABLE_SCHEMA = DATABASE() 
+                           AND COLUMN_NAME LIKE '%_code'";
+            
+            $result = $this->db->query($verify_sql)->fetch(PDO::FETCH_ASSOC);
+            $code_tables = $result['code_tables'] ?? 0;
+            
+            return [
+                'success' => $error_count === 0,
+                'message' => 'Migration executed',
+                'data' => [
+                    'total_statements' => $success_count + $error_count,
+                    'successful' => $success_count,
+                    'failed' => $error_count,
+                    'tables_with_code_columns' => $code_tables,
+                    'errors' => $errors
+                ]
+            ];
+            
+        } catch (Exception $e) {
+            http_response_code(500);
+            return [
+                'success' => false,
+                'message' => 'Migration failed: ' . $e->getMessage(),
+                'data' => null
+            ];
+        }
+    }
+    
+    /**
+     * Parse SQL file into individual statements
+     */
+    private function parseSqlFile($sql_content) {
+        $statements = [];
+        $current_statement = '';
+        $lines = explode("\n", $sql_content);
+        
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            
+            // Skip comments and empty lines
+            if (empty($trimmed) || strpos($trimmed, '--') === 0) {
+                continue;
+            }
+            
+            $current_statement .= $line . "\n";
+            
+            // Check if statement is complete
+            if (strpos($line, ';') !== false && substr($trimmed, -1) === ';') {
+                $statements[] = $current_statement;
+                $current_statement = '';
+            }
+        }
+        
+        // Add any remaining statement
+        if (!empty(trim($current_statement))) {
+            $statements[] = $current_statement;
+        }
+        
+        return $statements;
+    }
+    
+    /**
+     * Generate a unique 13-character alphanumeric code
+     */
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
+    }
+    
+    /**
+     * Direct seeding method - ensures codes are generated
+     */
+    public function directSeed($params = []) {
+        // Verify developer role
+        $user = AuthMiddleware::authenticate();
+        if (!$user || $user['role'] !== 'developer') {
+            http_response_code(403);
+            return [
+                'success' => false,
+                'message' => 'Only developers can seed the database',
+                'data' => null
+            ];
+        }
+        
+        $results = [
+            'users' => 0,
+            'students' => 0,
+            'teachers' => 0,
+            'classes' => 0,
+            'subjects' => 0,
+            'events' => 0,
+            'errors' => []
+        ];
+        
+        try {
+            // Use existing seed methods but they now generate codes
+            $results['users'] = $this->seedUsers();
+            $results['classes'] = $this->seedClasses();
+            $results['subjects'] = $this->seedSubjects();
+            $results['students'] = $this->seedStudents();
+            $results['teachers'] = $this->seedTeachers();
+            $results['events'] = $this->seedEvents();
+            
+            return [
+                'success' => true,
+                'message' => 'Database seeded successfully',
+                'data' => $results
+            ];
+        } catch (Exception $e) {
+            http_response_code(500);
+            return [
+                'success' => false,
+                'message' => 'Seeding failed: ' . $e->getMessage(),
+                'data' => $results
+            ];
+        }
     }
 }

@@ -6,6 +6,8 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class DisciplineController {
     private $db;
@@ -15,18 +17,20 @@ class DisciplineController {
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
         $this->auth = new AuthMiddleware();
-        $this->rbac = new RBACMiddleware();
     }
 
     public function index($params = []) {
-        $this->rbac->requirePermission('discipline.view');
+        $payload = RBACMiddleware::requirePermission('discipline.view');
         
         $studentId = isset($params['student_id']) ? (int)$params['student_id'] : null;
         $status = isset($params['status']) ? trim($params['status']) : '';
         $incidentType = isset($params['incident_type']) ? trim($params['incident_type']) : '';
 
-        $where = "WHERE 1=1";
-        $bindParams = [];
+        // MANDATORY: Always enforce school_id from authenticated payload
+        $schoolId = $payload['school_id'];
+        
+        $where = "WHERE d.school_id = ?";
+        $bindParams = [$schoolId];
 
         if ($studentId) {
             $where .= " AND d.student_id = ?";
@@ -54,11 +58,12 @@ class DisciplineController {
         $stmt->execute($bindParams);
         $records = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return $this->success($records);
+        return ApiResponse::wrap($records, 'discipline');
     }
 
     public function show($id) {
-        $this->rbac->requirePermission('discipline.view');
+        $payload = RBACMiddleware::requirePermission('discipline.view');
+        $schoolId = $payload['school_id'];
         
         $sql = "SELECT d.*, CONCAT(s.first_name, ' ', s.last_name) as student_name,
                 CONCAT(u1.first_name, ' ', u1.last_name) as reported_by_name,
@@ -67,26 +72,26 @@ class DisciplineController {
                 LEFT JOIN students s ON d.student_id = s.id
                 LEFT JOIN users u1 ON d.reported_by = u1.id
                 LEFT JOIN users u2 ON d.resolved_by = u2.id
-                WHERE d.id = ?";
+                WHERE d.id = ? AND d.school_id = ?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$id]);
+        $stmt->execute([$id, $schoolId]);
         $record = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$record) {
             return $this->error('Record not found', 404);
         }
 
-        return $this->success($record);
+        return ApiResponse::wrap($record, 'discipline');
     }
 
     public function store($data) {
-        $this->rbac->requirePermission('discipline.create');
+        RBACMiddleware::requirePermission('discipline.create');
         
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
 
-        $sql = "INSERT INTO discipline_records (school_id, student_id, incident_date, incident_type, category, description, action_taken, detention_date, detention_duration, suspension_start, suspension_end, reported_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        $sql = "INSERT INTO discipline_records (school_id, student_id, incident_date, incident_type, category, description, action_taken, detention_date, detention_duration, suspension_start, suspension_end, discipline_code, reported_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
@@ -101,6 +106,7 @@ class DisciplineController {
             $data['detention_duration'] ?? null,
             $data['suspension_start'] ?? null,
             $data['suspension_end'] ?? null,
+            $this->generateCode(),
             $user['user_id']
         ]);
 
@@ -114,7 +120,7 @@ class DisciplineController {
     }
 
     public function update($id, $data) {
-        $this->rbac->requirePermission('discipline.update');
+        RBACMiddleware::requirePermission('discipline.update');
         
         $fields = [];
         $values = [];
@@ -145,9 +151,9 @@ class DisciplineController {
     }
 
     public function resolve($id, $data) {
-        $this->rbac->requirePermission('discipline.resolve');
+        RBACMiddleware::requirePermission('discipline.resolve');
         
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
 
         $sql = "UPDATE discipline_records SET status = 'resolved', resolution_notes = ?, resolved_by = ?, updated_at = NOW() WHERE id = ?";
         $stmt = $this->db->prepare($sql);
@@ -161,7 +167,7 @@ class DisciplineController {
     }
 
     public function destroy($id) {
-        $this->rbac->requirePermission('discipline.delete');
+        RBACMiddleware::requirePermission('discipline.delete');
         
         // Verify record exists
         $stmt = $this->db->prepare("SELECT * FROM discipline_records WHERE id = ?");
@@ -172,7 +178,7 @@ class DisciplineController {
             return $this->error('Discipline record not found', 404);
         }
 
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
 
         // Delete the record
         $stmt = $this->db->prepare("DELETE FROM discipline_records WHERE id = ?");
@@ -186,7 +192,7 @@ class DisciplineController {
     }
 
     public function notifyParent($id) {
-        $this->rbac->requirePermission('discipline.notify');
+        RBACMiddleware::requirePermission('discipline.notify');
         
         $stmt = $this->db->prepare("UPDATE discipline_records SET parent_notified = TRUE, updated_at = NOW() WHERE id = ?");
 
@@ -197,10 +203,22 @@ class DisciplineController {
         return $this->error('Failed to update record', 500);
     }
 
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
+    }
+
     private function logAudit($action, $entityType, $entityId, $userId) {
-        $stmt = $this->db->prepare("INSERT INTO audit_logs (user_id, action, entity_type, entity_id, ip_address) VALUES (?, ?, ?, ?, ?)");
+        // Generate unique identifier (13 characters: alphanumeric)
+        $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
+        
+        $stmt = $this->db->prepare("INSERT INTO audit_logs (log_code, user_id, action, entity_type, entity_id, ip_address) VALUES (?, ?, ?, ?, ?, ?)");
         $ip = $_SERVER['REMOTE_ADDR'] ?? null;
-        $stmt->execute([$userId, $action, $entityType, $entityId, $ip]);
+        $stmt->execute([$logCode, $userId, $action, $entityType, $entityId, $ip]);
     }
 
     private function success($data, $message = 'Success') {

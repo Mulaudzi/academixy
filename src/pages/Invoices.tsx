@@ -55,7 +55,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import api from "@/lib/api";
 
 interface Invoice {
-  id: string;
+  entity_code: string;
   invoiceNumber: string;
   studentId: string;
   studentName: string;
@@ -83,6 +83,16 @@ const Invoices = () => {
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [isViewOpen, setIsViewOpen] = useState(false);
   const { toast } = useToast();
+  
+  // Form state for create invoice dialog
+  const [formData, setFormData] = useState({
+    studentId: '',
+    dueDate: new Date().toISOString().split('T')[0],
+    discount: 0,
+    vatRate: 15,
+    notes: '',
+    items: [{ description: '', amount: 0 }],
+  });
 
   // Check if user can create invoices (not parents - they can only view/pay)
   const canCreateInvoices = user?.role && !["parent", "student"].includes(user.role);
@@ -99,7 +109,7 @@ const Invoices = () => {
         const invoicesData = Array.isArray(response.data) ? response.data : (response.data as any).invoices || [];
         setInvoices(invoicesData.map((inv: any) => ({
           id: String(inv.id),
-          invoiceNumber: inv.invoice_number || inv.invoiceNumber || `INV-${inv.id}`,
+          invoiceNumber: inv.invoice_number || inv.invoiceNumber || `INV-${inv.entity_code}`,
           studentId: String(inv.student_id || inv.studentId),
           studentName: inv.student_name || inv.studentName || 'Unknown',
           class: inv.class_name || inv.class || '',
@@ -138,6 +148,40 @@ const Invoices = () => {
   };
 
   const formatCurrency = (amount: number) => `R ${amount.toLocaleString()}`;
+  
+  const handleAddItem = () => {
+    setFormData(prev => ({
+      ...prev,
+      items: [...prev.items, { description: '', amount: 0 }]
+    }));
+  };
+  
+  const handleUpdateItem = (index: number, field: string, value: any) => {
+    setFormData(prev => ({
+      ...prev,
+      items: prev.items.map((item, i) => i === index ? { ...item, [field]: value } : item)
+    }));
+  };
+  
+  const handleRemoveItem = (index: number) => {
+    setFormData(prev => ({
+      ...prev,
+      items: prev.items.filter((_, i) => i !== index)
+    }));
+  };
+  
+  const calculateTotals = () => {
+    const subtotal = formData.items.reduce((sum, item) => sum + (item.amount || 0), 0);
+    const vatRate = isFinite(formData.vatRate) ? formData.vatRate : 0;
+    const discount = isFinite(formData.discount) ? formData.discount : 0;
+    const vat = (subtotal * vatRate) / 100;
+    return {
+      subtotal,
+      discount,
+      vat,
+      total: subtotal - discount + vat
+    };
+  };
 
   const getStatusBadge = (status: Invoice["status"]) => {
     const styles: Record<string, string> = {
@@ -152,23 +196,67 @@ const Invoices = () => {
   };
 
   const handleCreateInvoice = async () => {
+    if (!formData.studentId) {
+      toast({ title: "Validation Error", description: "Please select a student", variant: "destructive" });
+      return;
+    }
+    
+    if (!formData.dueDate) {
+      toast({ title: "Validation Error", description: "Please set a due date", variant: "destructive" });
+      return;
+    }
+    
+    if (formData.items.length === 0 || !formData.items.some(item => item.description && item.amount > 0)) {
+      toast({ title: "Validation Error", description: "Please add at least one invoice item with description and amount", variant: "destructive" });
+      return;
+    }
+
+    // Validate all items have required fields
+    const invalidItems = formData.items.some(item => item.description && !item.amount);
+    if (invalidItems) {
+      toast({ title: "Validation Error", description: "All items must have a valid amount", variant: "destructive" });
+      return;
+    }
+    
     setIsCreating(true);
     try {
       const response = await api.createInvoice({
-        student_id: 1, // Would come from form
-        items: [],
-        due_date: new Date().toISOString().split('T')[0],
+        student_id: parseInt(formData.studentId),
+        items: formData.items.filter(item => item.description && item.amount > 0),
+        due_date: formData.dueDate,
+        discount: formData.discount || 0,
+        vat_rate: formData.vatRate,
+        notes: formData.notes,
       });
+      
       if (response.success) {
         toast({ title: "Invoice Created", description: "Invoice has been created successfully." });
         fetchInvoices();
         setIsCreateOpen(false);
+        setFormData({
+          studentId: '',
+          dueDate: new Date().toISOString().split('T')[0],
+          discount: 0,
+          vatRate: 15,
+          notes: '',
+          items: [{ description: '', amount: 0 }],
+        });
       } else {
-        toast({ title: "Error", description: response.message || "Failed to create invoice", variant: "destructive" });
+        const errorMsg = response.message || "Failed to create invoice";
+        // Check for common database errors
+        if (errorMsg.includes("invoice_code")) {
+          toast({ 
+            title: "Database Configuration Error", 
+            description: "The system needs to be updated. Please contact your administrator.", 
+            variant: "destructive" 
+          });
+        } else {
+          toast({ title: "Error", description: errorMsg, variant: "destructive" });
+        }
       }
     } catch (error) {
       console.error('Failed to create invoice:', error);
-      toast({ title: "Error", description: "Failed to create invoice", variant: "destructive" });
+      toast({ title: "Error", description: "Failed to create invoice. Please try again.", variant: "destructive" });
     } finally {
       setIsCreating(false);
     }
@@ -212,31 +300,79 @@ const Invoices = () => {
                 <div className="grid gap-4 py-4">
                   <div className="grid grid-cols-2 gap-4">
                     <div><Label>Student</Label>
-                      <Select><SelectTrigger><SelectValue placeholder="Select student" /></SelectTrigger>
+                      <Select value={formData.studentId} onValueChange={(value) => setFormData(prev => ({ ...prev, studentId: value }))}>
+                        <SelectTrigger><SelectValue placeholder="Select student" /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="1">Sarah Johnson - Grade 10A</SelectItem>
                           <SelectItem value="2">Thabo Molefe - Grade 11A</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
-                    <div><Label>Due Date</Label><Input type="date" /></div>
+                    <div><Label>Due Date</Label>
+                      <Input type="date" value={formData.dueDate} onChange={(e) => setFormData(prev => ({ ...prev, dueDate: e.target.value }))} />
+                    </div>
                   </div>
                   <div>
                     <Label>Invoice Items</Label>
                     <div className="border rounded-lg p-4 space-y-3">
-                      <div className="flex gap-3"><Input placeholder="Description" className="flex-1" /><Input type="number" placeholder="Amount" className="w-32" /><Button variant="outline" size="icon"><Plus className="w-4 h-4" /></Button></div>
+                      {formData.items.map((item, index) => (
+                        <div key={index} className="flex gap-3 items-end">
+                          <Input 
+                            placeholder="Description" 
+                            className="flex-1" 
+                            value={item.description}
+                            onChange={(e) => handleUpdateItem(index, 'description', e.target.value)}
+                          />
+                          <Input 
+                            type="number" 
+                            placeholder="Amount" 
+                            className="w-32" 
+                            value={item.amount || ''}
+                            onChange={(e) => handleUpdateItem(index, 'amount', parseFloat(e.target.value) || 0)}
+                          />
+                          {formData.items.length > 1 && (
+                            <Button variant="outline" size="sm" onClick={() => handleRemoveItem(index)}>Remove</Button>
+                          )}
+                        </div>
+                      ))}
+                      <Button variant="outline" onClick={handleAddItem} className="w-full">
+                        <Plus className="w-4 h-4 mr-2" />Add Item
+                      </Button>
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-4">
-                    <div><Label>Discount (R)</Label><Input type="number" defaultValue={0} /></div>
-                    <div><Label>VAT Rate (%)</Label><Input type="number" defaultValue={15} /></div>
-                    <div><Label>Total</Label><Input disabled value="R 0.00" /></div>
+                    <div>
+                      <Label>Discount (R)</Label>
+                      <Input 
+                        type="number" 
+                        value={formData.discount}
+                        onChange={(e) => setFormData(prev => ({ ...prev, discount: parseFloat(e.target.value) || 0 }))}
+                      />
+                    </div>
+                    <div>
+                      <Label>VAT Rate (%)</Label>
+                      <Input 
+                        type="number" 
+                        value={formData.vatRate}
+                        onChange={(e) => setFormData(prev => ({ ...prev, vatRate: parseFloat(e.target.value) || 0 }))}
+                      />
+                    </div>
+                    <div>
+                      <Label>Total</Label>
+                      <Input disabled value={formatCurrency(calculateTotals().total)} />
+                    </div>
                   </div>
-                  <div><Label>Notes</Label><Textarea placeholder="Additional notes..." /></div>
+                  <div>
+                    <Label>Notes</Label>
+                    <Textarea 
+                      placeholder="Additional notes..." 
+                      value={formData.notes}
+                      onChange={(e) => setFormData(prev => ({ ...prev, notes: e.target.value }))}
+                    />
+                  </div>
                 </div>
                 <div className="flex justify-end gap-3">
                   <Button variant="outline" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
-                  <Button variant="outline">Save as Draft</Button>
                   <Button variant="gold" onClick={handleCreateInvoice} disabled={isCreating}>
                     {isCreating ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Creating...</> : "Create & Send"}
                   </Button>
@@ -333,7 +469,7 @@ const Invoices = () => {
               </TableHeader>
               <TableBody>
                 {filteredInvoices.map((invoice, index) => (
-                  <motion.tr key={invoice.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }} className="group">
+                  <motion.tr key={invoice.entity_code} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }} className="group">
                     <TableCell className="font-mono text-sm">{invoice.invoiceNumber}</TableCell>
                     <TableCell>
                       <div>

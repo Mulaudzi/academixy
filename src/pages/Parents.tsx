@@ -5,14 +5,14 @@ import {
   Plus,
   Search,
   Filter,
-  MoreVertical,
+  Eye,
   Edit,
   Trash2,
-  Eye,
   Phone,
   Mail,
   Link2,
   UserPlus,
+  Zap,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -27,12 +27,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   Dialog,
   DialogContent,
@@ -49,32 +43,36 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { ParentFormWizard } from "@/components/forms";
+import { testDataGenerators } from "@/lib/testData";
 import { useParents, useStudents } from "@/hooks/useApi";
 import { useReferentialCheck, type AssociatedData } from "@/hooks/useReferentialCheck";
 import { PageSkeleton } from "@/components/ui/loading-skeleton";
 import { ErrorDisplay } from "@/components/ui/error-boundary";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
-import { DeleteConfirmationModal, EditParentModal } from "@/components/modals";
+import { DeleteConfirmationModal, EditParentModal, LinkStudentModal } from "@/components/modals";
+import { SmartPagination } from "@/components/pagination/SmartPagination";
 import api from "@/lib/api";
 
 interface Parent {
-  id: string;
+  entity_code: string;
   first_name: string;
   last_name: string;
   email: string;
   phone: string;
   occupation: string;
   address: string;
-  linked_students: { id: string; name: string; grade: string; relation: string }[];
+  linked_students: { entity_code: string; name: string; grade: string; relation: string }[];
   emergency_contact: boolean;
   status: "active" | "inactive";
 }
 
 const Parents = () => {
-  const { parents: apiParents, loading, error, fetchParents, createParent, updateParent, linkParentToStudent } = useParents();
+  const { parents: apiParents, pagination, loading, error, fetchParents, createParent, updateParent, linkParentToStudent } = useParents();
   const { students: apiStudents, fetchStudents } = useStudents();
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(33);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isLinkOpen, setIsLinkOpen] = useState(false);
   const [selectedParent, setSelectedParent] = useState<Parent | null>(null);
@@ -89,9 +87,9 @@ const Parents = () => {
   const [parentToEdit, setParentToEdit] = useState<Parent | null>(null);
 
   useEffect(() => {
-    fetchParents();
+    fetchParents({ page: currentPage, limit: pageSize });
     fetchStudents();
-  }, [fetchParents, fetchStudents]);
+  }, [currentPage, pageSize]);
 
   // Transform API data to component format
   const parents: Parent[] = apiParents.map((p: any) => ({
@@ -102,7 +100,7 @@ const Parents = () => {
     phone: p.phone || "",
     occupation: p.occupation || "",
     address: p.address || "",
-    linked_students: p.linked_students || [],
+    linked_students: p.students || p.linked_students || [],
     emergency_contact: p.emergency_contact || false,
     status: p.status || "active",
   }));
@@ -110,7 +108,8 @@ const Parents = () => {
   const students = apiStudents.map((s: any) => ({
     id: String(s.id),
     name: `${s.first_name || ""} ${s.last_name || ""}`.trim(),
-    grade: s.class_name || s.grade || "",
+    grade: s.class_grade || s.grade || s.class_name || "",
+    class: s.class_name || s.class || "",
   }));
 
   const filteredParents = parents.filter((parent) => {
@@ -133,6 +132,9 @@ const Parents = () => {
 
     if (result.success) {
       setIsAddOpen(false);
+      // Refetch with current pagination to show new data
+      setCurrentPage(1);
+      await fetchParents({ page: 1, limit: pageSize });
       toast.success("Parent added successfully");
     } else {
       toast.error(result.error || "Failed to add parent");
@@ -152,6 +154,8 @@ const Parents = () => {
     if (result.success) {
       setIsLinkOpen(false);
       toast.success(`Linked ${student.name} as ${relation}`);
+      // Refetch parents with pagination
+      await fetchParents({ page: currentPage, limit: pageSize });
     } else {
       toast.error(result.error || "Failed to link student");
     }
@@ -202,7 +206,9 @@ const Parents = () => {
       const response = await api.deleteParent(Number(parentToDelete.id));
       if (response.success) {
         toast.success(`${parentToDelete.first_name} ${parentToDelete.last_name} has been deleted successfully.`);
-        fetchParents();
+        // Refetch with pagination
+        await fetchParents({ page: 1, limit: pageSize });
+        setCurrentPage(1);
       } else {
         toast.error(response.message || "Failed to delete parent");
       }
@@ -237,10 +243,24 @@ const Parents = () => {
           </div>
           <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
             <DialogTrigger asChild>
-              <Button variant="gold">
-                <Plus className="w-4 h-4 mr-2" />
-                Add Parent
-              </Button>
+              <div className="flex gap-2">
+                <Button variant="gold">
+                  <Plus className="w-4 h-4 mr-2" />
+                  Add Parent
+                </Button>
+                <Button 
+                  variant="outline" 
+                  size="sm"
+                  onClick={() => {
+                    const testData = testDataGenerators.generateParentData();
+                    setIsAddOpen(true);
+                  }}
+                  title="Populate form with test data for testing"
+                >
+                  <Zap className="w-4 h-4" />
+                  <span className="text-xs">Test Data</span>
+                </Button>
+              </div>
             </DialogTrigger>
             <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
@@ -263,7 +283,7 @@ const Parents = () => {
                   <Users className="w-5 h-5 text-primary" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">{parents.length}</p>
+                  <p className="text-2xl font-bold">{pagination?.total || parents.length}</p>
                   <p className="text-sm text-muted-foreground">Total Parents</p>
                 </div>
               </div>
@@ -279,7 +299,7 @@ const Parents = () => {
                   <p className="text-2xl font-bold">
                     {parents.reduce((acc, p) => acc + p.linked_students.length, 0)}
                   </p>
-                  <p className="text-sm text-muted-foreground">Total Links</p>
+                  <p className="text-sm text-muted-foreground">Linked Students</p>
                 </div>
               </div>
             </CardContent>
@@ -362,6 +382,7 @@ const Parents = () => {
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead className="w-12">#</TableHead>
                   <TableHead>Parent</TableHead>
                   <TableHead>Contact</TableHead>
                   <TableHead>Occupation</TableHead>
@@ -371,8 +392,11 @@ const Parents = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredParents.map((parent) => (
-                  <TableRow key={parent.id}>
+                {filteredParents.map((parent, index) => (
+                  <TableRow key={parent.entity_code}>
+                    <TableCell className="font-medium text-muted-foreground">
+                      {(currentPage - 1) * pageSize + index + 1}
+                    </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-full bg-gradient-hero flex items-center justify-center">
@@ -382,25 +406,25 @@ const Parents = () => {
                         </div>
                         <div>
                           <p className="font-medium">{parent.first_name} {parent.last_name}</p>
-                          <p className="text-sm text-muted-foreground">{parent.id}</p>
+                          <p className="text-sm text-muted-foreground">{parent.entity_code}</p>
                         </div>
                       </div>
                     </TableCell>
                     <TableCell>
                       <div className="text-sm">
                         <p className="flex items-center gap-1">
-                          <Mail className="w-3 h-3" /> {parent.email}
+                          <Mail className="w-3 h-3" /> {parent.email || 'N/A'}
                         </p>
                         <p className="flex items-center gap-1 text-muted-foreground">
-                          <Phone className="w-3 h-3" /> {parent.phone}
+                          <Phone className="w-3 h-3" /> {parent.phone || 'N/A'}
                         </p>
                       </div>
                     </TableCell>
-                    <TableCell>{parent.occupation}</TableCell>
+                    <TableCell>{parent.occupation || 'N/A'}</TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
                         {parent.linked_students.map((student) => (
-                          <Badge key={student.id} variant="outline" className="text-xs">
+                          <Badge key={student.entity_code} variant="outline" className="text-xs">
                             {student.name} ({student.relation})
                           </Badge>
                         ))}
@@ -423,68 +447,48 @@ const Parents = () => {
                       </Badge>
                     </TableCell>
                     <TableCell className="text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="sm">
-                            <MoreVertical className="w-4 h-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem asChild>
-                            <Link to={`/dashboard/parents/${parent.id}`}>
-                              <Eye className="w-4 h-4 mr-2" /> View Profile
-                            </Link>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => handleEditClick(parent)}>
-                            <Edit className="w-4 h-4 mr-2" /> Edit
-                          </DropdownMenuItem>
-                          <DropdownMenuItem 
-                            className="text-destructive"
-                            onClick={() => handleDeleteClick(parent)}
-                          >
-                            <Trash2 className="w-4 h-4 mr-2" /> Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      <Link to={`/dashboard/parents/${parent.entity_code}`}>
+                        <Button variant="ghost" size="sm">
+                          <Eye className="w-4 h-4 mr-2" />
+                          View
+                        </Button>
+                      </Link>
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           </CardContent>
+          {pagination && (
+            <SmartPagination
+              currentPage={currentPage}
+              totalPages={Math.ceil((pagination.total || 0) / pageSize)}
+              pageSize={pageSize}
+              totalItems={pagination.total || 0}
+              onPageChange={(page) => {
+                setCurrentPage(page);
+                fetchParents({ page, limit: pageSize });
+                // Scroll to top
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setCurrentPage(1);
+                fetchParents({ page: 1, limit: size });
+              }}
+            />
+          )}
         </Card>
 
         {/* Link Student Dialog */}
-        <Dialog open={isLinkOpen} onOpenChange={setIsLinkOpen}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Link Student to {selectedParent?.first_name} {selectedParent?.last_name}</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4 mt-4">
-              {students
-                .filter((s) => !selectedParent?.linked_students.find((ls) => ls.id === s.id))
-                .map((student) => (
-                  <div key={student.id} className="flex items-center justify-between p-3 border rounded-lg">
-                    <div>
-                      <p className="font-medium">{student.name}</p>
-                      <p className="text-sm text-muted-foreground">{student.grade}</p>
-                    </div>
-                    <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={() => handleLinkStudent(student.id, "Mother")}>
-                        Mother
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => handleLinkStudent(student.id, "Father")}>
-                        Father
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => handleLinkStudent(student.id, "Guardian")}>
-                        Guardian
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-            </div>
-          </DialogContent>
-        </Dialog>
+        <LinkStudentModal
+          open={isLinkOpen}
+          onOpenChange={setIsLinkOpen}
+          parentName={selectedParent ? `${selectedParent.first_name} ${selectedParent.last_name}` : ""}
+          students={students}
+          linkedStudentIds={selectedParent?.linked_students.map((s) => s.id) || []}
+          onLink={handleLinkStudent}
+        />
 
         <DeleteConfirmationModal
           open={deleteModalOpen}

@@ -5,6 +5,8 @@
 
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
 
 class StudentController {
     private $db;
@@ -41,7 +43,7 @@ class StudentController {
         }
 
         if (!empty($search)) {
-            $where[] = "(s.first_name LIKE ? OR s.last_name LIKE ? OR s.student_id LIKE ? OR u.email LIKE ?)";
+            $where[] = "(s.first_name LIKE ? OR s.last_name LIKE ? OR s.student_id LIKE ? OR s.email LIKE ?)";
             $searchTerm = "%{$search}%";
             $bindings = array_merge($bindings, [$searchTerm, $searchTerm, $searchTerm, $searchTerm]);
         }
@@ -61,51 +63,40 @@ class StudentController {
             $bindings[] = $classId;
         }
 
-        $whereClause = implode(' AND ', $where);
+        $whereClause = !empty($where) ? ' WHERE ' . implode(' AND ', $where) : '';
 
         // Get total count
         $countStmt = $this->db->prepare("
             SELECT COUNT(*) as total 
             FROM students s
-            LEFT JOIN users u ON s.user_id = u.id
-            WHERE {$whereClause}
+            {$whereClause}
         ");
         $countStmt->execute($bindings);
         $total = $countStmt->fetch()['total'];
 
         // Get students
         $stmt = $this->db->prepare("
-            SELECT s.*, u.email, u.avatar,
-                   c.name as class_name, c.grade as class_grade,
-                   CONCAT(p.first_name, ' ', p.last_name) as parent_name,
-                   pu.phone as parent_phone, pu.email as parent_email
+            SELECT s.*
             FROM students s
-            LEFT JOIN users u ON s.user_id = u.id
-            LEFT JOIN classes c ON s.class_id = c.id
-            LEFT JOIN student_parents ps ON s.id = ps.student_id
-            LEFT JOIN parents p ON ps.parent_id = p.id
-            LEFT JOIN users pu ON p.user_id = pu.id
-            WHERE {$whereClause}
+            {$whereClause}
             ORDER BY s.last_name, s.first_name
             LIMIT {$limit} OFFSET {$offset}
         ");
         $stmt->execute($bindings);
         $students = $stmt->fetchAll();
 
-        return $this->success([
-            'students' => $students,
-            'meta' => [
-                'total' => $total,
-                'page' => $page,
-                'limit' => $limit,
-                'pages' => ceil($total / $limit)
-            ]
-        ]);
+        return ApiResponse::paginated(
+            ApiResponse::wrap($students, 'students'),
+            $total,
+            $page,
+            $limit
+        );
     }
 
     public function show($id) {
         $payload = RBACMiddleware::requirePermission('students.view');
 
+        // Try to find student by ID first, then by student_code if needed
         $stmt = $this->db->prepare("
             SELECT s.*, u.email, u.phone, u.avatar,
                    c.name as class_name, c.grade as class_grade,
@@ -114,24 +105,27 @@ class StudentController {
             LEFT JOIN users u ON s.user_id = u.id
             LEFT JOIN classes c ON s.class_id = c.id
             LEFT JOIN schools sch ON s.school_id = sch.id
-            WHERE s.id = ? AND s.school_id = ?
+            WHERE (s.id = ? OR s.student_code = ?) AND s.school_id = ?
         ");
-        $stmt->execute([$id, $payload['school_id']]);
+        $stmt->execute([$id, $id, $payload['school_id']]);
         $student = $stmt->fetch();
 
         if (!$student) {
             return $this->error('Student not found', 404);
         }
 
-        // Get parent info
+        // Use the actual database ID for all subsequent queries
+        $studentId = $student['id'];
+
+        // Get parent info (with school_id filter for multi-tenant safety)
         $stmt = $this->db->prepare("
             SELECT p.*, u.email, u.phone
             FROM parents p
             JOIN student_parents ps ON p.id = ps.parent_id
             JOIN users u ON p.user_id = u.id
-            WHERE ps.student_id = ?
+            WHERE ps.student_id = ? AND p.school_id = ?
         ");
-        $stmt->execute([$id]);
+        $stmt->execute([$studentId, $payload['school_id']]);
         $student['parents'] = $stmt->fetchAll();
 
         // Get attendance summary
@@ -144,12 +138,14 @@ class StudentController {
             FROM attendance
             WHERE student_id = ? AND YEAR(date) = YEAR(CURDATE())
         ");
-        $stmt->execute([$id]);
+        $stmt->execute([$studentId]);
         $student['attendance_summary'] = $stmt->fetch();
 
         // Get recent grades
         $stmt = $this->db->prepare("
-            SELECT g.*, s.name as subject_name, e.title as exam_title
+            SELECT g.id, g.student_id, g.subject_id, g.exam_id, g.marks_obtained, 
+                   g.percentage, g.grade_letter as grade, g.remarks as comments, g.created_at, s.name as subject_name,
+                   e.id as exam_id, e.name as exam_name, e.date as exam_date
             FROM grades g
             JOIN subjects s ON g.subject_id = s.id
             LEFT JOIN exams e ON g.exam_id = e.id
@@ -157,20 +153,66 @@ class StudentController {
             ORDER BY g.created_at DESC
             LIMIT 10
         ");
-        $stmt->execute([$id]);
+        $stmt->execute([$studentId]);
         $student['recent_grades'] = $stmt->fetchAll();
 
-        return $this->success($student);
+        return ApiResponse::wrap($student, 'students');
+    }
+
+    /**
+     * Get parents for a specific student
+     */
+    public function getParents($studentId) {
+        $payload = RBACMiddleware::requirePermission('students.view');
+
+        // Verify student belongs to user's school
+        $stmt = $this->db->prepare("SELECT school_id FROM students WHERE id = ?");
+        $stmt->execute([$studentId]);
+        $student = $stmt->fetch();
+
+        if (!$student || $student['school_id'] != $payload['school_id']) {
+            return $this->error('Student not found or access denied', 404);
+        }
+
+        // Get all parents linked to this student with full details
+        $stmt = $this->db->prepare("
+            SELECT 
+                p.id, p.user_id, u.first_name, u.last_name, u.email, u.phone,
+                sp.relation, sp.is_primary, sp.is_emergency_contact, sp.financial_responsible
+            FROM parents p
+            JOIN users u ON p.user_id = u.id
+            JOIN student_parents sp ON p.id = sp.parent_id
+            WHERE sp.student_id = ? AND p.school_id = ?
+            ORDER BY sp.is_primary DESC, p.id ASC
+        ");
+        $stmt->execute([$studentId, $payload['school_id']]);
+        $parents = $stmt->fetchAll();
+
+        return $this->success($parents);
     }
 
     public function store($data) {
         $payload = RBACMiddleware::requirePermission('students.create');
 
-        // Only first_name and last_name are required, grade is optional
+        // CRITICAL: Validate required fields
         $required = ['first_name', 'last_name'];
         foreach ($required as $field) {
             if (empty($data[$field])) {
-                return $this->error("$field is required", 400);
+                return $this->error("$field is required", 422);
+            }
+        }
+
+        // CRITICAL: Validate email format if provided
+        if (!empty($data['email']) && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
+            return $this->error('Invalid email format', 422);
+        }
+
+        // CRITICAL: Validate class_id exists if provided
+        if (!empty($data['class_id'])) {
+            $stmt = $this->db->prepare("SELECT id FROM classes WHERE id = ? AND school_id = ?");
+            $stmt->execute([$data['class_id'], $payload['school_id']]);
+            if (!$stmt->fetch()) {
+                return $this->error('Class not found or unauthorized access', 422);
             }
         }
 
@@ -187,16 +229,16 @@ class StudentController {
         // Create user account if email provided
         $userId = null;
         if (!empty($data['email'])) {
-            // Check email uniqueness first
-            $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ?");
-            $stmt->execute([$data['email']]);
+            // CRITICAL: Check email uniqueness within school (multi-tenant)
+            $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ? AND school_id = ?");
+            $stmt->execute([$data['email'], $payload['school_id']]);
             if ($stmt->fetch()) {
-                return $this->error('Email already exists', 409);
+                return $this->error('Email already exists in this school', 409);
             }
 
             $stmt = $this->db->prepare("
-                INSERT INTO users (email, password, first_name, last_name, phone, school_id, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'active', NOW())
+                INSERT INTO users (email, password, first_name, last_name, phone, user_code, school_id, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'active', NOW())
             ");
             $defaultPassword = password_hash('student123', PASSWORD_ARGON2ID);
             $stmt->execute([
@@ -205,25 +247,29 @@ class StudentController {
                 $data['first_name'],
                 $data['last_name'],
                 $data['phone'] ?? null,
+                $this->generateCode(),
                 $payload['school_id']
             ]);
             $userId = $this->db->lastInsertId();
 
             // Assign student role
+            $roleCode = $this->generateCode();
             $stmt = $this->db->prepare("
-                INSERT INTO user_roles (user_id, role_id) 
-                SELECT ?, id FROM roles WHERE role_name = 'student'
+                INSERT INTO user_roles (user_id, role_id, user_role_code) 
+                SELECT ?, id, ? FROM roles WHERE role_name = 'student'
             ");
-            $stmt->execute([$userId]);
+            $stmt->execute([$userId, $roleCode]);
         }
 
         // Create student record
+        $studentCode = $this->generateCode();
+        $roleCode = $this->generateCode();
         $stmt = $this->db->prepare("
             INSERT INTO students (
                 student_id, user_id, school_id, first_name, last_name, 
                 date_of_birth, gender, grade, class_id, address, 
-                medical_info, emergency_contact, status, admission_date, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW(), NOW())
+                medical_info, emergency_contact, student_code, status, admission_date, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW(), NOW())
         ");
         $stmt->execute([
             $studentId,
@@ -237,7 +283,8 @@ class StudentController {
             $data['class_id'] ?? null,
             $data['address'] ?? null,
             $data['medical_info'] ?? null,
-            $data['emergency_contact'] ?? null
+            $data['emergency_contact'] ?? null,
+            $studentCode
         ]);
 
         $id = $this->db->lastInsertId();
@@ -259,15 +306,24 @@ class StudentController {
     public function update($id, $data) {
         $payload = RBACMiddleware::requirePermission('students.update');
 
-        // Input validation
+        // CRITICAL: Input validation
         if (isset($data['email']) && !empty($data['email']) && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
-            return $this->error('Invalid email format', 400);
+            return $this->error('Invalid email format', 422);
         }
         if (isset($data['first_name']) && strlen(trim($data['first_name'])) < 2) {
-            return $this->error('First name must be at least 2 characters', 400);
+            return $this->error('First name must be at least 2 characters', 422);
         }
         if (isset($data['last_name']) && strlen(trim($data['last_name'])) < 2) {
-            return $this->error('Last name must be at least 2 characters', 400);
+            return $this->error('Last name must be at least 2 characters', 422);
+        }
+
+        // CRITICAL: Validate class_id FK if provided
+        if (isset($data['class_id']) && !empty($data['class_id'])) {
+            $stmt = $this->db->prepare("SELECT id FROM classes WHERE id = ? AND school_id = ?");
+            $stmt->execute([$data['class_id'], $payload['school_id']]);
+            if (!$stmt->fetch()) {
+                return $this->error('Class not found or unauthorized access', 422);
+            }
         }
 
         // Check if student exists
@@ -330,8 +386,9 @@ class StudentController {
     public function destroy($id) {
         $payload = RBACMiddleware::requirePermission('students.delete');
 
-        $stmt = $this->db->prepare("SELECT * FROM students WHERE id = ? AND school_id = ?");
-        $stmt->execute([$id, $payload['school_id']]);
+        // Support both ID and student_code lookup
+        $stmt = $this->db->prepare("SELECT * FROM students WHERE (id = ? OR student_code = ?) AND school_id = ?");
+        $stmt->execute([$id, $id, $payload['school_id']]);
         $student = $stmt->fetch();
 
         if (!$student) {
@@ -340,7 +397,7 @@ class StudentController {
 
         // Soft delete - use 'inactive' status (valid enum value)
         $stmt = $this->db->prepare("UPDATE students SET status = 'inactive', updated_at = NOW() WHERE id = ?");
-        $stmt->execute([$id]);
+        $stmt->execute([$student['id']]);
 
         // Deactivate user account if exists
         if ($student['user_id']) {
@@ -356,13 +413,17 @@ class StudentController {
     public function getAssociations($id) {
         $payload = RBACMiddleware::requirePermission('students.view');
 
-        $stmt = $this->db->prepare("SELECT * FROM students WHERE id = ? AND school_id = ?");
-        $stmt->execute([$id, $payload['school_id']]);
+        // Support both ID and student_code lookup
+        $stmt = $this->db->prepare("SELECT * FROM students WHERE (id = ? OR student_code = ?) AND school_id = ?");
+        $stmt->execute([$id, $id, $payload['school_id']]);
         $student = $stmt->fetch();
 
         if (!$student) {
             return $this->error('Student not found', 404);
         }
+
+        // Use actual database ID for all association checks
+        $studentId = $student['id'];
 
         $associations = [];
         $warnings = [];
@@ -370,7 +431,7 @@ class StudentController {
 
         // Check grades
         $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM grades WHERE student_id = ?");
-        $stmt->execute([$id]);
+        $stmt->execute([$studentId]);
         $gradesCount = $stmt->fetch()['count'];
         if ($gradesCount > 0) {
             $associations[] = ['label' => 'Grades', 'count' => (int)$gradesCount];
@@ -379,7 +440,7 @@ class StudentController {
 
         // Check attendance records
         $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM attendance WHERE student_id = ?");
-        $stmt->execute([$id]);
+        $stmt->execute([$studentId]);
         $attendanceCount = $stmt->fetch()['count'];
         if ($attendanceCount > 0) {
             $associations[] = ['label' => 'Attendance Records', 'count' => (int)$attendanceCount];
@@ -388,7 +449,7 @@ class StudentController {
 
         // Check invoices
         $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM invoices WHERE student_id = ?");
-        $stmt->execute([$id]);
+        $stmt->execute([$studentId]);
         $invoicesCount = $stmt->fetch()['count'];
         if ($invoicesCount > 0) {
             $associations[] = ['label' => 'Invoices', 'count' => (int)$invoicesCount];
@@ -397,7 +458,7 @@ class StudentController {
 
         // Check payments
         $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM payments WHERE student_id = ?");
-        $stmt->execute([$id]);
+        $stmt->execute([$studentId]);
         $paymentsCount = $stmt->fetch()['count'];
         if ($paymentsCount > 0) {
             $associations[] = ['label' => 'Payments', 'count' => (int)$paymentsCount];
@@ -406,7 +467,7 @@ class StudentController {
 
         // Check discipline records
         $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM discipline_records WHERE student_id = ?");
-        $stmt->execute([$id]);
+        $stmt->execute([$studentId]);
         $disciplineCount = $stmt->fetch()['count'];
         if ($disciplineCount > 0) {
             $associations[] = ['label' => 'Discipline Records', 'count' => (int)$disciplineCount];
@@ -415,7 +476,7 @@ class StudentController {
 
         // Check health records
         $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM health_records WHERE student_id = ?");
-        $stmt->execute([$id]);
+        $stmt->execute([$studentId]);
         $healthCount = $stmt->fetch()['count'];
         if ($healthCount > 0) {
             $associations[] = ['label' => 'Health Records', 'count' => (int)$healthCount];
@@ -425,7 +486,7 @@ class StudentController {
         // Check library records (using library_issues table)
         try {
             $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM library_issues WHERE student_id = ? AND status = 'issued'");
-            $stmt->execute([$id]);
+            $stmt->execute([$studentId]);
             $libraryCount = $stmt->fetch()['count'];
             if ($libraryCount > 0) {
                 $associations[] = ['label' => 'Borrowed Books', 'count' => (int)$libraryCount];
@@ -439,7 +500,7 @@ class StudentController {
         // Check transport assignments
         try {
             $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM transport_assignments WHERE student_id = ?");
-            $stmt->execute([$id]);
+            $stmt->execute([$studentId]);
             $transportCount = $stmt->fetch()['count'];
             if ($transportCount > 0) {
                 $associations[] = ['label' => 'Transport Assignments', 'count' => (int)$transportCount];
@@ -451,7 +512,7 @@ class StudentController {
 
         // Check parent links
         $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM student_parents WHERE student_id = ?");
-        $stmt->execute([$id]);
+        $stmt->execute([$studentId]);
         $parentsCount = $stmt->fetch()['count'];
         if ($parentsCount > 0) {
             $associations[] = ['label' => 'Parent Links', 'count' => (int)$parentsCount];
@@ -463,6 +524,11 @@ class StudentController {
             'canDelete' => $canDelete,
             'totalAssociations' => array_sum(array_column($associations, 'count'))
         ]);
+    }
+
+    // Alias for consistency with frontend API calls
+    public function checkAssociations($id) {
+        return $this->getAssociations($id);
     }
 
     public function bulkImport($data) {
@@ -496,11 +562,14 @@ class StudentController {
     }
 
     private function logAudit($userId, $action, $details) {
+        // Generate unique identifier (13 characters: alphanumeric)
+        $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
+        
         $stmt = $this->db->prepare("
-            INSERT INTO audit_logs (user_id, action, details, ip_address, created_at)
-            VALUES (?, ?, ?, ?, NOW())
+            INSERT INTO audit_logs (log_code, user_id, action, details, ip_address, created_at)
+            VALUES (?, ?, ?, ?, ?, NOW())
         ");
-        $stmt->execute([$userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
+        $stmt->execute([$logCode, $userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
     }
 
     private function success($data, $message = 'Success', $code = 200) {
@@ -511,5 +580,14 @@ class StudentController {
     private function error($message, $code = 400) {
         http_response_code($code);
         return ['success' => false, 'data' => null, 'message' => $message];
+    }
+    
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
     }
 }

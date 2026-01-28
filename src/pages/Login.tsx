@@ -143,12 +143,17 @@ const Login = () => {
             </div>
           </div>
 
-          <p className="mt-8 text-center text-sm text-muted-foreground font-body">
-            Don't have an account?{" "}
-            <Link to="/demo" className="text-primary hover:text-primary-light font-medium transition-colors">
-              Request a demo
+          <div className="mt-8 pt-8 border-t border-border space-y-4">
+            <p className="text-center text-sm text-muted-foreground font-body">
+              Don't have an account?{" "}
+              <Link to="/register" className="text-primary hover:text-primary-light font-medium transition-colors">
+                Sign up here
+              </Link>
+            </p>
+            <Link to="/" className="text-center block text-sm text-muted-foreground hover:text-foreground transition-colors font-body">
+              ← Back to home
             </Link>
-          </p>
+          </div>
         </motion.div>
       </div>
 

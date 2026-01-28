@@ -1,9 +1,11 @@
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import {
   BookOpen,
   Plus,
   Search,
   Edit,
+  Eye,
   Trash2,
   MoreVertical,
   Users,
@@ -51,115 +53,59 @@ import { ExportDropdown } from "@/components/export/ExportDropdown";
 import api from "@/lib/api";
 
 interface Subject {
-  id: string;
+  entity_code: string;
   name: string;
   code: string;
   description: string;
   department: string;
   gradeLevel: string[];
-  teachers: { id: string; name: string }[];
+  teachers: { entity_code: string; name: string }[];
   students: number;
   status: "active" | "inactive";
 }
 
-const mockSubjects: Subject[] = [
-  {
-    id: "SUB001",
-    name: "Mathematics",
-    code: "MATH",
-    description: "Core mathematics including algebra, geometry, and calculus",
-    department: "Sciences",
-    gradeLevel: ["Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"],
-    teachers: [
-      { id: "T001", name: "Dr. Thabo Mokoena" },
-      { id: "T002", name: "Mrs. Susan Peters" },
-    ],
-    students: 456,
-    status: "active",
-  },
-  {
-    id: "SUB002",
-    name: "English Home Language",
-    code: "ENG-HL",
-    description: "English as a home language - literature, writing, and comprehension",
-    department: "Languages",
-    gradeLevel: ["Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"],
-    teachers: [
-      { id: "T003", name: "Mrs. Jennifer Walsh" },
-    ],
-    students: 512,
-    status: "active",
-  },
-  {
-    id: "SUB003",
-    name: "Physical Sciences",
-    code: "PHYS",
-    description: "Physics and Chemistry combined",
-    department: "Sciences",
-    gradeLevel: ["Grade 10", "Grade 11", "Grade 12"],
-    teachers: [
-      { id: "T004", name: "Mr. James Miller" },
-    ],
-    students: 234,
-    status: "active",
-  },
-  {
-    id: "SUB004",
-    name: "Life Sciences",
-    code: "LIFE",
-    description: "Biology and life sciences",
-    department: "Sciences",
-    gradeLevel: ["Grade 10", "Grade 11", "Grade 12"],
-    teachers: [
-      { id: "T005", name: "Dr. Priya Naidoo" },
-    ],
-    students: 198,
-    status: "active",
-  },
-  {
-    id: "SUB005",
-    name: "History",
-    code: "HIST",
-    description: "South African and World History",
-    department: "Humanities",
-    gradeLevel: ["Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"],
-    teachers: [
-      { id: "T006", name: "Mr. Peter Van Wyk" },
-    ],
-    students: 312,
-    status: "active",
-  },
-  {
-    id: "SUB006",
-    name: "Accounting",
-    code: "ACC",
-    description: "Financial accounting and bookkeeping",
-    department: "Commerce",
-    gradeLevel: ["Grade 10", "Grade 11", "Grade 12"],
-    teachers: [
-      { id: "T007", name: "Mrs. Fatima Ahmed" },
-    ],
-    students: 156,
-    status: "active",
-  },
-];
-
 const departments = ["All", "Sciences", "Languages", "Humanities", "Commerce", "Arts"];
 
 const Subjects = () => {
-  const [subjects, setSubjects] = useState<Subject[]>(mockSubjects);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("All");
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [editingSubject, setEditingSubject] = useState<Subject | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [pageLoading, setPageLoading] = useState(true);
   const [newSubject, setNewSubject] = useState({
     name: "",
     code: "",
     description: "",
     department: "",
   });
+
+  // Fetch subjects from API on mount
+  useEffect(() => {
+    fetchSubjects();
+  }, []);
+
+  const fetchSubjects = async () => {
+    setPageLoading(true);
+    try {
+      const schoolId = localStorage.getItem("school_id") || "1";
+      const response = await api.getSubjects({ school_id: schoolId });
+      
+      if (response && response.success && response.data) {
+        setSubjects(Array.isArray(response.data) ? response.data : []);
+      } else {
+        setSubjects([]);
+      }
+    } catch (error) {
+      console.error("Failed to fetch subjects:", error);
+      toast.error("Failed to load subjects");
+      setSubjects([]);
+    } finally {
+      setPageLoading(false);
+    }
+  };
 
   const filteredSubjects = subjects.filter((subject) => {
     const matchesSearch =
@@ -183,63 +129,87 @@ const Subjects = () => {
   }));
 
   const handleAddSubject = async () => {
+    if (!newSubject.name || !newSubject.code || !newSubject.department) {
+      toast.error("Please fill in all required fields");
+      return;
+    }
+
     setIsLoading(true);
     try {
-      const response = await api.createSubject(newSubject);
-      if (response.success) {
+      const schoolId = localStorage.getItem("school_id") || "1";
+      const response = await api.createSubject({
+        ...newSubject,
+        school_id: schoolId,
+        status: "active"
+      });
+
+      if (response && response.success) {
         toast.success("Subject added successfully");
+        setIsAddOpen(false);
+        setNewSubject({ name: "", code: "", description: "", department: "" });
+        // Refresh the list from server
+        await fetchSubjects();
       } else {
-        // Fallback to local
-        const subject: Subject = {
-          id: `SUB${String(subjects.length + 1).padStart(3, "0")}`,
-          ...newSubject,
-          gradeLevel: ["Grade 8", "Grade 9", "Grade 10"],
-          teachers: [],
-          students: 0,
-          status: "active",
-        };
-        setSubjects([...subjects, subject]);
-        toast.success("Subject added locally");
+        toast.error(response?.message || "Failed to add subject");
       }
     } catch (error) {
-      const subject: Subject = {
-        id: `SUB${String(subjects.length + 1).padStart(3, "0")}`,
-        ...newSubject,
-        gradeLevel: ["Grade 8", "Grade 9", "Grade 10"],
-        teachers: [],
-        students: 0,
-        status: "active",
-      };
-      setSubjects([...subjects, subject]);
-      toast.success("Subject added locally");
+      console.error("Error adding subject:", error);
+      toast.error("Failed to add subject");
     } finally {
       setIsLoading(false);
-      setIsAddOpen(false);
-      setNewSubject({ name: "", code: "", description: "", department: "" });
     }
   };
 
   const handleEditSubject = async () => {
     if (!editingSubject) return;
-    
+    if (!editingSubject.name || !editingSubject.code || !editingSubject.department) {
+      toast.error("Please fill in all required fields");
+      return;
+    }
+
     setIsLoading(true);
     try {
-      // Try API first - would be PUT /api/subjects/{id}
-      toast.success("Subject updated successfully");
-      setSubjects(subjects.map(s => s.id === editingSubject.id ? editingSubject : s));
+      const schoolId = localStorage.getItem("school_id") || "1";
+      const response = await api.updateSubject(editingSubject.entity_code, {
+        ...editingSubject,
+        school_id: schoolId
+      });
+
+      if (response && response.success) {
+        toast.success("Subject updated successfully");
+        setIsEditOpen(false);
+        setEditingSubject(null);
+        // Refresh the list from server
+        await fetchSubjects();
+      } else {
+        toast.error(response?.message || "Failed to update subject");
+      }
     } catch (error) {
-      setSubjects(subjects.map(s => s.id === editingSubject.id ? editingSubject : s));
-      toast.success("Subject updated locally");
+      console.error("Error updating subject:", error);
+      toast.error("Failed to update subject");
     } finally {
       setIsLoading(false);
-      setIsEditOpen(false);
-      setEditingSubject(null);
     }
   };
 
-  const handleDelete = (id: string) => {
-    setSubjects(subjects.filter((s) => s.id !== id));
-    toast.success("Subject deleted");
+  const handleDelete = async (entityCode: string) => {
+    if (!confirm("Are you sure you want to delete this subject?")) return;
+
+    try {
+      const schoolId = localStorage.getItem("school_id") || "1";
+      const response = await api.deleteSubject(entityCode, { school_id: schoolId });
+
+      if (response && response.success) {
+        toast.success("Subject deleted successfully");
+        // Refresh the list from server
+        await fetchSubjects();
+      } else {
+        toast.error(response?.message || "Failed to delete subject");
+      }
+    } catch (error) {
+      console.error("Error deleting subject:", error);
+      toast.error("Failed to delete subject");
+    }
   };
 
   const openEditModal = (subject: Subject) => {
@@ -489,7 +459,7 @@ const Subjects = () => {
               </TableHeader>
               <TableBody>
                 {filteredSubjects.map((subject) => (
-                  <TableRow key={subject.id}>
+                  <TableRow key={subject.entity_code}>
                     <TableCell>
                       <div>
                         <p className="font-medium">{subject.name}</p>
@@ -520,7 +490,7 @@ const Subjects = () => {
                       <div className="flex -space-x-2">
                         {subject.teachers.slice(0, 3).map((teacher) => (
                           <div
-                            key={teacher.id}
+                            key={teacher.entity_code}
                             className="w-8 h-8 rounded-full bg-gradient-hero flex items-center justify-center border-2 border-background"
                             title={teacher.name}
                           >
@@ -545,11 +515,16 @@ const Subjects = () => {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
+                          <DropdownMenuItem asChild>
+                            <Link to={`/dashboard/subjects/${subject.entity_code}`}>
+                              <Eye className="w-4 h-4 mr-2" /> View
+                            </Link>
+                          </DropdownMenuItem>
                           <DropdownMenuItem onClick={() => openEditModal(subject)}>
                             <Edit className="w-4 h-4 mr-2" /> Edit
                           </DropdownMenuItem>
                           <DropdownMenuItem
-                            onClick={() => handleDelete(subject.id)}
+                            onClick={() => handleDelete(subject.entity_code)}
                             className="text-destructive"
                           >
                             <Trash2 className="w-4 h-4 mr-2" /> Delete

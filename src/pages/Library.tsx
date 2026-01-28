@@ -55,7 +55,7 @@ import { DeleteConfirmationModal } from "@/components/modals";
 import api from "@/lib/api";
 
 interface LibraryBook {
-  id: string;
+  entity_code: string;
   title: string;
   author: string;
   isbn: string;
@@ -67,7 +67,7 @@ interface LibraryBook {
 }
 
 interface BookIssue {
-  id: string;
+  entity_code: string;
   book_id: string;
   book_title: string;
   borrower_id: string;
@@ -251,7 +251,7 @@ const Library = () => {
                       </SelectTrigger>
                       <SelectContent>
                         {books.filter((b) => b.available > 0).map((book) => (
-                          <SelectItem key={book.id} value={book.id}>
+                          <SelectItem key={book.entity_code} value={book.entity_code}>
                             {book.title} ({book.available} available)
                           </SelectItem>
                         ))}
@@ -343,7 +343,7 @@ const Library = () => {
 
         {/* Stats */}
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-          <Card>
+          <Card className="border-border bg-card">
             <CardContent className="p-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -470,7 +470,7 @@ const Library = () => {
                     </TableHeader>
                     <TableBody>
                       {filteredBooks.map((book) => (
-                        <TableRow key={book.id}>
+                        <TableRow key={book.entity_code}>
                           <TableCell>
                             <div>
                               <p className="font-medium">{book.title}</p>
@@ -542,7 +542,7 @@ const Library = () => {
                     </TableHeader>
                     <TableBody>
                       {issues.map((issue) => (
-                        <TableRow key={issue.id}>
+                        <TableRow key={issue.entity_code}>
                           <TableCell className="font-medium">{issue.book_title}</TableCell>
                           <TableCell>
                             <div>

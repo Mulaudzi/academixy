@@ -57,7 +57,7 @@ import { DeleteConfirmationModal } from "@/components/modals";
 import api from "@/lib/api";
 
 interface Alumnus {
-  id: string;
+  entity_code: string;
   name: string;
   email: string;
   phone: string;
@@ -245,7 +245,7 @@ const Alumni = () => {
                   <Briefcase className="w-5 h-5 text-warning" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">R{(totalDonations / 1000).toFixed(0)}K</p>
+                  <p className="text-2xl font-bold">R{Math.round(totalDonations / 1000)}K</p>
                   <p className="text-sm text-muted-foreground">Total Donations</p>
                 </div>
               </div>
@@ -306,7 +306,7 @@ const Alumni = () => {
               </TableHeader>
               <TableBody>
                 {filteredAlumni.map((alumnus) => (
-                  <TableRow key={alumnus.id}>
+                  <TableRow key={alumnus.entity_code}>
                     <TableCell>
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-full bg-gradient-hero flex items-center justify-center">

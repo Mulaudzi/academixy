@@ -1,0 +1,941 @@
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
+import { 
+  GraduationCap, Mail, Lock, Eye, EyeOff, ArrowRight, ArrowLeft,
+  Building2, Phone, MapPin, Users, Globe, BookOpen, CheckCircle2,
+  AlertCircle
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useToast } from "@/hooks/use-toast";
+import { api } from "@/lib/api";
+
+type RegistrationType = "individual" | "group" | null;
+type Step = "type-select" | "account" | "school" | "group-schools" | "review" | "success";
+
+interface FormData {
+  // Account
+  email: string;
+  password: string;
+  confirmPassword: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+
+  // School (Individual)
+  schoolName: string;
+  schoolRegistration: string;
+  province: string;
+  city: string;
+  address: string;
+  schoolPhone: string;
+  schoolEmail: string;
+  principalName: string;
+  studentCount: string;
+  yearFounded: string;
+  website: string;
+  
+  // Group
+  organizationName: string;
+  numberOfSchools: string;
+  groupEmail: string;
+  groupPhone: string;
+  groupAddress: string;
+  groupCity: string;
+  groupProvince: string;
+  
+  // Pricing
+  subscriptionTier: "essential" | "prestige" | "legacy";
+  billingEmail: string;
+}
+
+const provinces = [
+  "Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal",
+  "Limpopo", "Mpumalanga", "Northern Cape", "North West", "Western Cape"
+];
+
+const Register = () => {
+  const [step, setStep] = useState<Step>("type-select");
+  const [registrationType, setRegistrationType] = useState<RegistrationType>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  
+  const [formData, setFormData] = useState<FormData>({
+    email: "",
+    password: "",
+    confirmPassword: "",
+    firstName: "",
+    lastName: "",
+    phone: "",
+    schoolName: "",
+    schoolRegistration: "",
+    province: "",
+    city: "",
+    address: "",
+    schoolPhone: "",
+    schoolEmail: "",
+    principalName: "",
+    studentCount: "",
+    yearFounded: "",
+    website: "",
+    organizationName: "",
+    numberOfSchools: "1",
+    groupEmail: "",
+    groupPhone: "",
+    groupAddress: "",
+    groupCity: "",
+    groupProvince: "",
+    subscriptionTier: "prestige",
+    billingEmail: "",
+  });
+
+  const navigate = useNavigate();
+  const { toast } = useToast();
+
+  const handleInputChange = (field: keyof FormData, value: string) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+    // Clear error for this field
+    if (errors[field]) {
+      setErrors(prev => ({ ...prev, [field]: "" }));
+    }
+  };
+
+  const validateStep = () => {
+    const newErrors: Record<string, string> = {};
+
+    if (step === "account") {
+      if (!formData.firstName.trim()) newErrors.firstName = "First name is required";
+      if (!formData.lastName.trim()) newErrors.lastName = "Last name is required";
+      if (!formData.email.trim()) newErrors.email = "Email is required";
+      if (!formData.email.includes("@")) newErrors.email = "Invalid email format";
+      if (formData.password.length < 8) newErrors.password = "Password must be at least 8 characters";
+      if (formData.password !== formData.confirmPassword) newErrors.confirmPassword = "Passwords do not match";
+      if (!formData.phone.trim()) newErrors.phone = "Phone number is required";
+    }
+
+    if (step === "school") {
+      if (!formData.schoolName.trim()) newErrors.schoolName = "School name is required";
+      if (!formData.province) newErrors.province = "Province is required";
+      if (!formData.city.trim()) newErrors.city = "City is required";
+      if (!formData.address.trim()) newErrors.address = "Address is required";
+      if (!formData.schoolPhone.trim()) newErrors.schoolPhone = "School phone is required";
+      if (!formData.principalName.trim()) newErrors.principalName = "Principal name is required";
+      if (!formData.studentCount) newErrors.studentCount = "Expected student count is required";
+    }
+
+    if (step === "group-schools" && registrationType === "group") {
+      if (!formData.organizationName.trim()) newErrors.organizationName = "Organization name is required";
+      if (!formData.numberOfSchools || parseInt(formData.numberOfSchools) < 2) {
+        newErrors.numberOfSchools = "At least 2 schools expected";
+      }
+      if (!formData.groupProvince) newErrors.groupProvince = "Organization province is required";
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleNext = () => {
+    if (!validateStep()) {
+      toast({
+        title: "Validation Error",
+        description: "Please fill in all required fields",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (step === "type-select") {
+      if (registrationType === "individual") {
+        setStep("account");
+      } else if (registrationType === "group") {
+        setFormData(prev => ({ ...prev, subscriptionTier: "legacy" }));
+        setStep("account");
+      }
+    } else if (step === "account") {
+      if (registrationType === "individual") {
+        setStep("school");
+      } else if (registrationType === "group") {
+        setStep("group-schools");
+      }
+    } else if (step === "school") {
+      setStep("review");
+    } else if (step === "group-schools") {
+      setStep("review");
+    } else if (step === "review") {
+      handleSubmit();
+    }
+  };
+
+  const handleBack = () => {
+    if (step === "type-select") {
+      navigate("/");
+    } else if (step === "account") {
+      setStep("type-select");
+      setRegistrationType(null);
+    } else if (step === "school") {
+      setStep("account");
+    } else if (step === "group-schools") {
+      setStep("account");
+    } else if (step === "review") {
+      if (registrationType === "individual") {
+        setStep("school");
+      } else {
+        setStep("group-schools");
+      }
+    }
+  };
+
+  const handleSubmit = async () => {
+    setIsLoading(true);
+
+    try {
+      const payload = {
+        subscription_tier: formData.subscriptionTier,
+        email: formData.email,
+        password: formData.password,
+        first_name: formData.firstName,
+        last_name: formData.lastName,
+        phone: formData.phone,
+        school_name: registrationType === "individual" ? formData.schoolName : formData.organizationName,
+        school_email: registrationType === "individual" ? formData.schoolEmail : formData.groupEmail,
+        province: registrationType === "individual" ? formData.province : formData.groupProvince,
+        city: registrationType === "individual" ? formData.city : formData.groupCity,
+        address: registrationType === "individual" ? formData.address : formData.groupAddress,
+        school_phone: registrationType === "individual" ? formData.schoolPhone : formData.groupPhone,
+        principal_name: formData.principalName,
+        student_count: formData.studentCount,
+        year_founded: formData.yearFounded,
+        website: formData.website,
+        ...(registrationType === "group" && {
+          organization_name: formData.organizationName,
+          number_of_schools: parseInt(formData.numberOfSchools),
+        }),
+      };
+
+      const response = await api.post("/auth/register", payload);
+
+      if (response.success) {
+        setStep("success");
+        setTimeout(() => {
+          navigate("/login");
+        }, 3000);
+      }
+    } catch (error) {
+      toast({
+        title: "Registration Failed",
+        description: error instanceof Error ? error.message : "Please try again",
+        variant: "destructive",
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex bg-gradient-to-b from-stone-50 via-white to-stone-50/80">
+      {/* Left Side - Brand & Progress */}
+      <div className="hidden lg:flex flex-1 bg-gradient-dark items-center justify-center p-8 relative overflow-hidden flex-col">
+        <motion.div
+          animate={{ scale: [1, 1.1, 1], opacity: [0.2, 0.3, 0.2] }}
+          transition={{ duration: 8, repeat: Infinity }}
+          className="absolute top-1/3 left-1/3 w-80 h-80 bg-primary/30 rounded-full blur-3xl"
+        />
+
+        <div className="relative z-10 text-center max-w-md">
+          <Link to="/" className="flex items-center gap-3 mb-12 justify-center">
+            <div className="w-16 h-16 rounded-xl bg-gradient-hero flex items-center justify-center shadow-lg">
+              <GraduationCap className="w-8 h-8 text-primary-foreground" />
+            </div>
+            <span className="font-display text-3xl font-bold text-primary-foreground">Academixy</span>
+          </Link>
+
+          <h2 className="font-display text-3xl font-bold text-primary-foreground mb-4">
+            Join Thousands of Schools
+          </h2>
+          <p className="text-primary-foreground/80 font-body mb-8">
+            Start your free trial today. Set up your school management system in minutes.
+          </p>
+
+          {/* Progress Steps */}
+          <div className="space-y-3">
+            {[
+              { step: "type-select", label: "Choose Type" },
+              { step: "account", label: "Your Account" },
+              { step: "school", label: registrationType === "group" ? "Organization" : "School Info" },
+              { step: "group-schools", label: "School Details" },
+              { step: "review", label: "Review" },
+            ].map((item, idx) => (
+              <div key={item.step} className="flex items-center gap-3">
+                <div
+                  className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
+                    step === item.step
+                      ? "bg-accent text-foreground"
+                      : ["type-select", "account", "school", registrationType === "group" ? "group-schools" : ""].includes(step) &&
+                        ["type-select", "account", "school", "group-schools"].indexOf(item.step as any) <=
+                          ["type-select", "account", "school", "group-schools"].indexOf(step as any)
+                      ? "bg-success text-success-foreground"
+                      : "bg-primary/30 text-primary-foreground/60"
+                  }`}
+                >
+                  {["type-select", "account", "school", "group-schools"].indexOf(item.step as any) <
+                  ["type-select", "account", "school", "group-schools"].indexOf(step as any) ? (
+                    <CheckCircle2 className="w-4 h-4" />
+                  ) : (
+                    idx + 1
+                  )}
+                </div>
+                <span className="text-sm font-medium text-primary-foreground/80">{item.label}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Right Side - Form */}
+      <div className="flex-1 flex items-center justify-center p-8">
+        <motion.div
+          key={step}
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5 }}
+          className="w-full max-w-md"
+        >
+          {/* Mobile Logo */}
+          <Link to="/" className="flex lg:hidden items-center gap-2 mb-6">
+            <div className="w-10 h-10 rounded-lg bg-gradient-hero flex items-center justify-center">
+              <GraduationCap className="w-6 h-6 text-primary-foreground" />
+            </div>
+            <span className="font-display text-xl font-bold text-foreground">Academixy</span>
+          </Link>
+
+          {/* Type Selection */}
+          {step === "type-select" && (
+            <>
+              <h1 className="font-display text-3xl font-bold text-foreground mb-2">Get Started</h1>
+              <p className="text-muted-foreground font-body mb-8">
+                Are you registering for a single school or managing multiple campuses?
+              </p>
+
+              <div className="space-y-3">
+                <motion.button
+                  whileHover={{ scale: 1.02 }}
+                  onClick={() => {
+                    setRegistrationType("individual");
+                    setFormData(prev => ({ ...prev, subscriptionTier: "prestige" }));
+                  }}
+                  className="w-full p-6 rounded-xl border-2 border-border hover:border-primary hover:bg-primary/5 transition-all text-left"
+                >
+                  <div className="flex items-start gap-4">
+                    <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
+                      <Building2 className="w-6 h-6 text-primary" />
+                    </div>
+                    <div>
+                      <h3 className="font-display font-bold text-foreground mb-1">Single School</h3>
+                      <p className="text-sm text-muted-foreground">
+                        Perfect for independent schools. Choose Essential or Prestige plan.
+                      </p>
+                    </div>
+                  </div>
+                </motion.button>
+
+                <motion.button
+                  whileHover={{ scale: 1.02 }}
+                  onClick={() => {
+                    setRegistrationType("group");
+                    setFormData(prev => ({ ...prev, subscriptionTier: "legacy" }));
+                  }}
+                  className="w-full p-6 rounded-xl border-2 border-border hover:border-accent hover:bg-accent/5 transition-all text-left"
+                >
+                  <div className="flex items-start gap-4">
+                    <div className="w-12 h-12 rounded-lg bg-accent/10 flex items-center justify-center flex-shrink-0">
+                      <Globe className="w-6 h-6 text-accent" />
+                    </div>
+                    <div>
+                      <h3 className="font-display font-bold text-foreground mb-1">Multi-Campus</h3>
+                      <p className="text-sm text-muted-foreground">
+                        Managing multiple schools. Enterprise-grade Legacy plan.
+                      </p>
+                    </div>
+                  </div>
+                </motion.button>
+              </div>
+
+              <Link to="/" className="w-full mt-6">
+                <Button variant="outline" className="w-full">
+                  <ArrowLeft className="w-4 h-4 mr-2" />
+                  Back to Home
+                </Button>
+              </Link>
+            </>
+          )}
+
+          {/* Account Information */}
+          {step === "account" && (
+            <>
+              <h1 className="font-display text-3xl font-bold text-foreground mb-2">Your Account</h1>
+              <p className="text-muted-foreground font-body mb-8">
+                Create your login credentials
+              </p>
+
+              <form className="space-y-5">
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-foreground font-body mb-2">
+                      First Name *
+                    </label>
+                    <Input
+                      value={formData.firstName}
+                      onChange={(e) => handleInputChange("firstName", e.target.value)}
+                      placeholder="John"
+                      className={errors.firstName ? "border-destructive" : ""}
+                    />
+                    {errors.firstName && <p className="text-xs text-destructive mt-1">{errors.firstName}</p>}
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground font-body mb-2">
+                      Last Name *
+                    </label>
+                    <Input
+                      value={formData.lastName}
+                      onChange={(e) => handleInputChange("lastName", e.target.value)}
+                      placeholder="Doe"
+                      className={errors.lastName ? "border-destructive" : ""}
+                    />
+                    {errors.lastName && <p className="text-xs text-destructive mt-1">{errors.lastName}</p>}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground font-body mb-2">
+                    Email Address *
+                  </label>
+                  <div className="relative">
+                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                    <Input
+                      type="email"
+                      value={formData.email}
+                      onChange={(e) => handleInputChange("email", e.target.value)}
+                      placeholder="you@school.com"
+                      className={`pl-10 ${errors.email ? "border-destructive" : ""}`}
+                    />
+                  </div>
+                  {errors.email && <p className="text-xs text-destructive mt-1">{errors.email}</p>}
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground font-body mb-2">
+                    Phone Number *
+                  </label>
+                  <div className="relative">
+                    <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                    <Input
+                      type="tel"
+                      value={formData.phone}
+                      onChange={(e) => handleInputChange("phone", e.target.value)}
+                      placeholder="+27 21 555 0100"
+                      className={`pl-10 ${errors.phone ? "border-destructive" : ""}`}
+                    />
+                  </div>
+                  {errors.phone && <p className="text-xs text-destructive mt-1">{errors.phone}</p>}
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground font-body mb-2">
+                    Password *
+                  </label>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                    <Input
+                      type={showPassword ? "text" : "password"}
+                      value={formData.password}
+                      onChange={(e) => handleInputChange("password", e.target.value)}
+                      placeholder="••••••••"
+                      className={`pl-10 pr-10 ${errors.password ? "border-destructive" : ""}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    >
+                      {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                    </button>
+                  </div>
+                  {errors.password && <p className="text-xs text-destructive mt-1">{errors.password}</p>}
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground font-body mb-2">
+                    Confirm Password *
+                  </label>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                    <Input
+                      type={showConfirmPassword ? "text" : "password"}
+                      value={formData.confirmPassword}
+                      onChange={(e) => handleInputChange("confirmPassword", e.target.value)}
+                      placeholder="••••••••"
+                      className={`pl-10 pr-10 ${errors.confirmPassword ? "border-destructive" : ""}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    >
+                      {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                    </button>
+                  </div>
+                  {errors.confirmPassword && <p className="text-xs text-destructive mt-1">{errors.confirmPassword}</p>}
+                </div>
+              </form>
+
+              <div className="flex gap-3 mt-8">
+                <Button variant="outline" className="flex-1" onClick={handleBack}>
+                  <ArrowLeft className="w-4 h-4 mr-2" />
+                  Back
+                </Button>
+                <Button className="flex-1 bg-primary" onClick={handleNext}>
+                  Continue
+                  <ArrowRight className="w-4 h-4 ml-2" />
+                </Button>
+              </div>
+            </>
+          )}
+
+          {/* School Information (Individual) */}
+          {step === "school" && registrationType === "individual" && (
+            <>
+              <h1 className="font-display text-3xl font-bold text-foreground mb-2">School Information</h1>
+              <p className="text-muted-foreground font-body mb-8">
+                Tell us about your school
+              </p>
+
+              <form className="space-y-5 max-h-96 overflow-y-auto pr-2">
+                <div>
+                  <label className="block text-sm font-medium text-foreground font-body mb-2">
+                    School Name *
+                  </label>
+                  <div className="relative">
+                    <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                    <Input
+                      value={formData.schoolName}
+                      onChange={(e) => handleInputChange("schoolName", e.target.value)}
+                      placeholder="e.g., Stellenbosch Academy"
+                      className={`pl-10 ${errors.schoolName ? "border-destructive" : ""}`}
+                    />
+                  </div>
+                  {errors.schoolName && <p className="text-xs text-destructive mt-1">{errors.schoolName}</p>}
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground font-body mb-2">
+                    School Registration Number
+                  </label>
+                  <Input
+                    value={formData.schoolRegistration}
+                    onChange={(e) => handleInputChange("schoolRegistration", e.target.value)}
+                    placeholder="e.g., 930017962"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-foreground font-body mb-2">
+                      Province *
+                    </label>
+                    <Select value={formData.province} onValueChange={(v) => handleInputChange("province", v)}>
+                      <SelectTrigger className={errors.province ? "border-destructive" : ""}>
+                        <SelectValue placeholder="Select province" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {provinces.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    {errors.province && <p className="text-xs text-destructive mt-1">{errors.province}</p>}
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground font-body mb-2">
+                      City *
+                    </label>
+                    <Input
+                      value={formData.city}
+                      onChange={(e) => handleInputChange("city", e.target.value)}
+                      placeholder="e.g., Stellenbosch"
+                      className={errors.city ? "border-destructive" : ""}
+                    />
+                    {errors.city && <p className="text-xs text-destructive mt-1">{errors.city}</p>}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground font-body mb-2">
+                    Physical Address *
+                  </label>
+                  <Textarea
+                    value={formData.address}
+                    onChange={(e) => handleInputChange("address", e.target.value)}
+                    placeholder="Enter full school address"
+                    className={`min-h-20 ${errors.address ? "border-destructive" : ""}`}
+                  />
+                  {errors.address && <p className="text-xs text-destructive mt-1">{errors.address}</p>}
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-foreground font-body mb-2">
+                      School Phone *
+                    </label>
+                    <Input
+                      type="tel"
+                      value={formData.schoolPhone}
+                      onChange={(e) => handleInputChange("schoolPhone", e.target.value)}
+                      placeholder="+27 21 555 0100"
+                      className={errors.schoolPhone ? "border-destructive" : ""}
+                    />
+                    {errors.schoolPhone && <p className="text-xs text-destructive mt-1">{errors.schoolPhone}</p>}
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground font-body mb-2">
+                      School Email
+                    </label>
+                    <Input
+                      type="email"
+                      value={formData.schoolEmail}
+                      onChange={(e) => handleInputChange("schoolEmail", e.target.value)}
+                      placeholder="info@school.com"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground font-body mb-2">
+                    Principal Name *
+                  </label>
+                  <Input
+                    value={formData.principalName}
+                    onChange={(e) => handleInputChange("principalName", e.target.value)}
+                    placeholder="Dr. Sarah van der Merwe"
+                    className={errors.principalName ? "border-destructive" : ""}
+                  />
+                  {errors.principalName && <p className="text-xs text-destructive mt-1">{errors.principalName}</p>}
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-foreground font-body mb-2">
+                      Expected Students *
+                    </label>
+                    <Select value={formData.studentCount} onValueChange={(v) => handleInputChange("studentCount", v)}>
+                      <SelectTrigger className={errors.studentCount ? "border-destructive" : ""}>
+                        <SelectValue placeholder="Select range" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="1-100">1-100 students</SelectItem>
+                        <SelectItem value="101-300">101-300 students</SelectItem>
+                        <SelectItem value="301-500">301-500 students</SelectItem>
+                        <SelectItem value="501-1000">501-1000 students</SelectItem>
+                        <SelectItem value="1000+">1000+ students</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    {errors.studentCount && <p className="text-xs text-destructive mt-1">{errors.studentCount}</p>}
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground font-body mb-2">
+                      Year Founded
+                    </label>
+                    <Input
+                      type="number"
+                      value={formData.yearFounded}
+                      onChange={(e) => handleInputChange("yearFounded", e.target.value)}
+                      placeholder="1995"
+                      min="1900"
+                      max={new Date().getFullYear()}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground font-body mb-2">
+                    School Website
+                  </label>
+                  <Input
+                    type="url"
+                    value={formData.website}
+                    onChange={(e) => handleInputChange("website", e.target.value)}
+                    placeholder="https://school.com"
+                  />
+                </div>
+              </form>
+
+              <div className="flex gap-3 mt-8">
+                <Button variant="outline" className="flex-1" onClick={handleBack}>
+                  <ArrowLeft className="w-4 h-4 mr-2" />
+                  Back
+                </Button>
+                <Button className="flex-1 bg-primary" onClick={handleNext}>
+                  Continue
+                  <ArrowRight className="w-4 h-4 ml-2" />
+                </Button>
+              </div>
+            </>
+          )}
+
+          {/* Organization Information (Group) */}
+          {step === "school" && registrationType === "group" && (
+            <>
+              <h1 className="font-display text-3xl font-bold text-foreground mb-2">Organization Details</h1>
+              <p className="text-muted-foreground font-body mb-8">
+                Information about your multi-campus organization
+              </p>
+
+              <form className="space-y-5 max-h-96 overflow-y-auto pr-2">
+                <div>
+                  <label className="block text-sm font-medium text-foreground font-body mb-2">
+                    Organization Name *
+                  </label>
+                  <div className="relative">
+                    <Globe className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                    <Input
+                      value={formData.organizationName}
+                      onChange={(e) => handleInputChange("organizationName", e.target.value)}
+                      placeholder="e.g., ABC Education Trust"
+                      className={`pl-10 ${errors.organizationName ? "border-destructive" : ""}`}
+                    />
+                  </div>
+                  {errors.organizationName && <p className="text-xs text-destructive mt-1">{errors.organizationName}</p>}
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground font-body mb-2">
+                    Number of Schools Expected *
+                  </label>
+                  <div className="relative">
+                    <Users className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                    <Input
+                      type="number"
+                      value={formData.numberOfSchools}
+                      onChange={(e) => handleInputChange("numberOfSchools", e.target.value)}
+                      placeholder="e.g., 5"
+                      min="2"
+                      className={`pl-10 ${errors.numberOfSchools ? "border-destructive" : ""}`}
+                    />
+                  </div>
+                  {errors.numberOfSchools && <p className="text-xs text-destructive mt-1">{errors.numberOfSchools}</p>}
+                  <p className="text-xs text-muted-foreground mt-1">Legacy plan: R799/month per school</p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-foreground font-body mb-2">
+                      Province *
+                    </label>
+                    <Select value={formData.groupProvince} onValueChange={(v) => handleInputChange("groupProvince", v)}>
+                      <SelectTrigger className={errors.groupProvince ? "border-destructive" : ""}>
+                        <SelectValue placeholder="Select province" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {provinces.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    {errors.groupProvince && <p className="text-xs text-destructive mt-1">{errors.groupProvince}</p>}
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground font-body mb-2">
+                      City
+                    </label>
+                    <Input
+                      value={formData.groupCity}
+                      onChange={(e) => handleInputChange("groupCity", e.target.value)}
+                      placeholder="e.g., Johannesburg"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground font-body mb-2">
+                    Organization Address
+                  </label>
+                  <Textarea
+                    value={formData.groupAddress}
+                    onChange={(e) => handleInputChange("groupAddress", e.target.value)}
+                    placeholder="Headquarters address"
+                    className="min-h-20"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-foreground font-body mb-2">
+                      Organization Phone
+                    </label>
+                    <Input
+                      type="tel"
+                      value={formData.groupPhone}
+                      onChange={(e) => handleInputChange("groupPhone", e.target.value)}
+                      placeholder="+27 11 555 0200"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground font-body mb-2">
+                      Organization Email
+                    </label>
+                    <Input
+                      type="email"
+                      value={formData.groupEmail}
+                      onChange={(e) => handleInputChange("groupEmail", e.target.value)}
+                      placeholder="info@organization.com"
+                    />
+                  </div>
+                </div>
+              </form>
+
+              <div className="flex gap-3 mt-8">
+                <Button variant="outline" className="flex-1" onClick={handleBack}>
+                  <ArrowLeft className="w-4 h-4 mr-2" />
+                  Back
+                </Button>
+                <Button className="flex-1 bg-primary" onClick={handleNext}>
+                  Continue
+                  <ArrowRight className="w-4 h-4 ml-2" />
+                </Button>
+              </div>
+            </>
+          )}
+
+          {/* Review & Subscribe */}
+          {step === "review" && (
+            <>
+              <h1 className="font-display text-3xl font-bold text-foreground mb-2">Review & Subscribe</h1>
+              <p className="text-muted-foreground font-body mb-8">
+                Verify your information before creating your account
+              </p>
+
+              <div className="space-y-4 max-h-96 overflow-y-auto pr-2 mb-8">
+                <div className="p-4 rounded-lg bg-muted/50 border border-border space-y-3">
+                  <div>
+                    <p className="text-xs text-muted-foreground font-body">Account Owner</p>
+                    <p className="font-medium text-foreground">{formData.firstName} {formData.lastName}</p>
+                    <p className="text-sm text-muted-foreground">{formData.email}</p>
+                  </div>
+                  <div className="border-t pt-3">
+                    <p className="text-xs text-muted-foreground font-body">Phone</p>
+                    <p className="font-medium text-foreground">{formData.phone}</p>
+                  </div>
+                  
+                  {registrationType === "individual" && (
+                    <>
+                      <div className="border-t pt-3">
+                        <p className="text-xs text-muted-foreground font-body">School</p>
+                        <p className="font-medium text-foreground">{formData.schoolName}</p>
+                        <p className="text-sm text-muted-foreground">{formData.city}, {formData.province}</p>
+                      </div>
+                      <div className="border-t pt-3">
+                        <p className="text-xs text-muted-foreground font-body">Subscription Plan</p>
+                        <p className="font-medium text-foreground capitalize">{formData.subscriptionTier}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {formData.subscriptionTier === "essential" && "R499/month"}
+                          {formData.subscriptionTier === "prestige" && "R999/month"}
+                        </p>
+                      </div>
+                    </>
+                  )}
+
+                  {registrationType === "group" && (
+                    <>
+                      <div className="border-t pt-3">
+                        <p className="text-xs text-muted-foreground font-body">Organization</p>
+                        <p className="font-medium text-foreground">{formData.organizationName}</p>
+                        <p className="text-sm text-muted-foreground">{formData.numberOfSchools} schools expected</p>
+                      </div>
+                      <div className="border-t pt-3">
+                        <p className="text-xs text-muted-foreground font-body">Subscription Plan</p>
+                        <p className="font-medium text-foreground">Legacy (Multi-Campus)</p>
+                        <p className="text-sm text-muted-foreground">
+                          R799/month × {formData.numberOfSchools} schools = R{parseInt(formData.numberOfSchools) * 799}/month
+                        </p>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div className="p-4 rounded-lg bg-success/10 border border-success/30 flex gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-success flex-shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-medium text-foreground text-sm">30-Day Free Trial</p>
+                    <p className="text-xs text-muted-foreground">No credit card required. Full access to all features.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex gap-3 mb-4">
+                <Button variant="outline" className="flex-1" onClick={handleBack}>
+                  <ArrowLeft className="w-4 h-4 mr-2" />
+                  Back
+                </Button>
+                <Button className="flex-1 bg-primary" onClick={handleNext} disabled={isLoading}>
+                  {isLoading ? "Creating Account..." : "Create Account"}
+                  {!isLoading && <ArrowRight className="w-4 h-4 ml-2" />}
+                </Button>
+              </div>
+
+              <p className="text-xs text-muted-foreground text-center">
+                By signing up, you agree to our{" "}
+                <Link to="/terms" className="text-primary hover:underline">
+                  Terms of Service
+                </Link>
+                {" and "}
+                <Link to="/privacy" className="text-primary hover:underline">
+                  Privacy Policy
+                </Link>
+              </p>
+            </>
+          )}
+
+          {/* Success */}
+          {step === "success" && (
+            <div className="text-center">
+              <motion.div
+                initial={{ scale: 0 }}
+                animate={{ scale: 1 }}
+                transition={{ type: "spring", delay: 0.2 }}
+                className="w-20 h-20 rounded-full bg-success/20 mx-auto flex items-center justify-center mb-6"
+              >
+                <CheckCircle2 className="w-10 h-10 text-success" />
+              </motion.div>
+
+              <h1 className="font-display text-3xl font-bold text-foreground mb-4">
+                Welcome to Academixy!
+              </h1>
+              <p className="text-muted-foreground font-body mb-8">
+                Your account has been created successfully. Your 30-day free trial is now active.
+              </p>
+
+              <div className="p-4 rounded-lg bg-muted/50 border border-border mb-8">
+                <p className="text-sm font-medium text-foreground mb-2">Next Steps:</p>
+                <ul className="text-sm text-muted-foreground space-y-1 text-left">
+                  <li>✓ Check your email for confirmation</li>
+                  <li>✓ Redirecting to login in 3 seconds...</li>
+                  <li>✓ Set up your classes and users</li>
+                </ul>
+              </div>
+
+              <Link to="/login">
+                <Button variant="default" size="lg" className="w-full">
+                  Go to Login
+                  <ArrowRight className="w-4 h-4 ml-2" />
+                </Button>
+              </Link>
+            </div>
+          )}
+        </motion.div>
+      </div>
+    </div>
+  );
+};
+
+export default Register;

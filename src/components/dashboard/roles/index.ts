@@ -1,4 +1,5 @@
 export { DeveloperWidgets } from "./DeveloperWidgets";
+export { OwnerWidgets } from "./OwnerWidgets";
 export { MasterWidgets } from "./MasterWidgets";
 export { AdminWidgets } from "./AdminWidgets";
 export { TeacherWidgets } from "./TeacherWidgets";

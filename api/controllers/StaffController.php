@@ -5,8 +5,8 @@
  */
 
 require_once __DIR__ . '/../config/db.php';
-require_once __DIR__ . '/../middleware/AuthMiddleware.php';
-require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../middleware/AuthMiddleware.php';require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/IdentifierService.php';require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 
 class StaffController {
     private $db;
@@ -16,11 +16,10 @@ class StaffController {
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
         $this->auth = new AuthMiddleware();
-        $this->rbac = new RBACMiddleware();
     }
 
     public function index($params = []) {
-        $this->rbac->requirePermission('staff.view');
+        RBACMiddleware::requirePermission('staff.view');
         
         $page = isset($params['page']) ? (int)$params['page'] : 1;
         $limit = isset($params['limit']) ? min((int)$params['limit'], 100) : 20;
@@ -69,38 +68,47 @@ class StaffController {
         $stmt->execute($bindParams);
         $staff = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return $this->success([
-            'staff' => $staff,
-            'pagination' => [
-                'total' => $total,
-                'page' => $page,
-                'limit' => $limit,
-                'pages' => ceil($total / $limit)
-            ]
-        ], 'Staff retrieved successfully');
+        return ApiResponse::paginated(
+            ApiResponse::wrap($staff, 'staff'),
+            $total,
+            $page,
+            $limit
+        );
     }
 
-    public function show($id) {
-        $this->rbac->requirePermission('staff.view');
+    public function show($id, $schoolId = null) {
+        RBACMiddleware::requirePermission('staff.view');
         
-        $sql = "SELECT st.*, s.name as school_name
-                FROM staff st
-                LEFT JOIN schools s ON st.school_id = s.id
-                WHERE st.id = ?";
+        // SECURITY: If schoolId provided, verify ownership
+        if ($schoolId) {
+            $sql = "SELECT st.*, s.name as school_name
+                    FROM staff st
+                    LEFT JOIN schools s ON st.school_id = s.id
+                    WHERE st.id = ? AND st.school_id = ?";
+            
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute([$id, $schoolId]);
+        } else {
+            $sql = "SELECT st.*, s.name as school_name
+                    FROM staff st
+                    LEFT JOIN schools s ON st.school_id = s.id
+                    WHERE st.id = ?";
+            
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute([$id]);
+        }
         
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute([$id]);
         $staff = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$staff) {
             return $this->error('Staff member not found', 404);
         }
 
-        return $this->success($staff, 'Staff member retrieved successfully');
+        return ApiResponse::wrap($staff, 'staff');
     }
 
     public function store($data) {
-        $this->rbac->requirePermission('staff.create');
+        RBACMiddleware::requirePermission('staff.create');
         
         $required = ['first_name', 'last_name', 'school_id'];
         foreach ($required as $field) {
@@ -118,8 +126,8 @@ class StaffController {
 
         $sql = "INSERT INTO staff (employee_id, school_id, first_name, last_name, email, phone, 
                 id_number, date_of_birth, gender, department, position, salary, hire_date, 
-                contract_type, bank_name, bank_account, tax_number, address, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                contract_type, bank_name, bank_account, tax_number, address, staff_code, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
@@ -141,6 +149,7 @@ class StaffController {
             $data['bank_account'] ?? null,
             $data['tax_number'] ?? null,
             $data['address'] ?? null,
+            $this->generateCode(),
             $data['status'] ?? 'active'
         ]);
 
@@ -154,12 +163,19 @@ class StaffController {
     }
 
     public function update($id, $data) {
-        $this->rbac->requirePermission('staff.update');
+        RBACMiddleware::requirePermission('staff.update');
         
-        $stmt = $this->db->prepare("SELECT id FROM staff WHERE id = ?");
-        $stmt->execute([$id]);
+        // SECURITY: school_id verification
+        if (!isset($data['school_id']) || empty($data['school_id'])) {
+            return $this->error('school_id is required', 400);
+        }
+        
+        $schoolId = (int)$data['school_id'];
+        
+        $stmt = $this->db->prepare("SELECT id FROM staff WHERE id = ? AND school_id = ?");
+        $stmt->execute([$id, $schoolId]);
         if (!$stmt->fetch()) {
-            return $this->error('Staff member not found', 404);
+            return $this->error('Staff member not found or does not belong to your school', 403);
         }
 
         $fields = [];
@@ -183,33 +199,42 @@ class StaffController {
         }
 
         $values[] = $id;
+        $values[] = $schoolId;
 
-        $sql = "UPDATE staff SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ?";
+        $sql = "UPDATE staff SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ? AND school_id = ?";
         $stmt = $this->db->prepare($sql);
 
         if ($stmt->execute($values)) {
             $this->logAudit('staff.updated', 'staff', $id);
-            return $this->show($id);
+            return $this->show($id, $schoolId);
         }
 
         return $this->error('Failed to update staff member', 500);
     }
 
-    public function destroy($id) {
-        $this->rbac->requirePermission('staff.delete');
+    public function destroy($id, $schoolId = null) {
+        RBACMiddleware::requirePermission('staff.delete');
         
-        $stmt = $this->db->prepare("DELETE FROM staff WHERE id = ?");
-
-        if ($stmt->execute([$id])) {
-            $this->logAudit('staff.deleted', 'staff', $id);
-            return $this->success(null, 'Staff member deleted successfully');
+        // SECURITY: Verify school_id ownership
+        if ($schoolId) {
+            $stmt = $this->db->prepare("DELETE FROM staff WHERE id = ? AND school_id = ?");
+            if ($stmt->execute([$id, $schoolId])) {
+                $this->logAudit('staff.deleted', 'staff', $id);
+                return $this->success(null, 'Staff member deleted successfully');
+            }
+        } else {
+            $stmt = $this->db->prepare("DELETE FROM staff WHERE id = ?");
+            if ($stmt->execute([$id])) {
+                $this->logAudit('staff.deleted', 'staff', $id);
+                return $this->success(null, 'Staff member deleted successfully');
+            }
         }
 
         return $this->error('Failed to delete staff member', 500);
     }
 
     public function getAssociations($id) {
-        $this->rbac->requirePermission('staff.view');
+        RBACMiddleware::requirePermission('staff.view');
         
         $stmt = $this->db->prepare("SELECT * FROM staff WHERE id = ?");
         $stmt->execute([$id]);
@@ -258,8 +283,7 @@ class StaffController {
             $associations[] = ['label' => 'Audit Log Entries', 'count' => (int)$auditCount];
         }
 
-        return $this->success([
-            'associations' => $associations,
+        return ApiResponse::wrap(['associations' => $associations,
             'warnings' => $warnings,
             'canDelete' => $canDelete,
             'totalAssociations' => array_sum(array_column($associations, 'count'))
@@ -276,18 +300,34 @@ class StaffController {
             $departments[] = $row['department'];
         }
 
-        return $this->success($departments, 'Departments retrieved successfully');
+        return ApiResponse::wrap($departments, 'staff');
+    }
+
+    public function checkAssociations($id) {
+        return $this->getAssociations($id);
     }
 
     private function logAudit($action, $entityType, $entityId) {
-        $user = $this->auth->authenticate();
+        // Generate unique identifier (13 characters: alphanumeric)
+        $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
+        
+        $user = AuthMiddleware::authenticate();
         $userId = $user ? $user['user_id'] : null;
         
         $stmt = $this->db->prepare(
-            "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, ip_address) VALUES (?, ?, ?, ?, ?)"
+            "INSERT INTO audit_logs (log_code, user_id, action, entity_type, entity_id, ip_address) VALUES (?, ?, ?, ?, ?, ?)"
         );
         $ip = $_SERVER['REMOTE_ADDR'] ?? null;
-        $stmt->execute([$userId, $action, $entityType, $entityId, $ip]);
+        $stmt->execute([$logCode, $userId, $action, $entityType, $entityId, $ip]);
+    }
+
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
     }
 
     private function success($data, $message = 'Success', $code = 200) {

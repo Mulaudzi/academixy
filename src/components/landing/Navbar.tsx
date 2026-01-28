@@ -76,9 +76,9 @@ export function Navbar() {
                 Sign In
               </Button>
             </Link>
-            <Link to="/demo">
+            <Link to="/register">
               <Button variant="gold" size="default">
-                Request Demo
+                Sign Up
               </Button>
             </Link>
           </div>
@@ -119,9 +119,9 @@ export function Navbar() {
                     Sign In
                   </Button>
                 </Link>
-                <Link to="/demo" className="block">
+                <Link to="/register" className="block">
                   <Button variant="gold" className="w-full">
-                    Request Demo
+                    Sign Up
                   </Button>
                 </Link>
               </div>

@@ -7,6 +7,8 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class AssignmentController {
     private $db;
@@ -16,41 +18,48 @@ class AssignmentController {
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
         $this->auth = new AuthMiddleware();
-        $this->rbac = new RBACMiddleware();
     }
 
     public function index($params = []) {
-        $this->rbac->requirePermission('assignments.view');
+        $payload = RBACMiddleware::requirePermission('assignments.view');
         
         $page = isset($params['page']) ? (int)$params['page'] : 1;
         $limit = isset($params['limit']) ? min((int)$params['limit'], 100) : 20;
         $offset = ($page - 1) * $limit;
-        $schoolId = isset($params['school_id']) ? (int)$params['school_id'] : null;
-        $classId = isset($params['class_id']) ? (int)$params['class_id'] : null;
-        $subjectId = isset($params['subject_id']) ? (int)$params['subject_id'] : null;
+        $classCode = isset($params['class_code']) ? trim($params['class_code']) : null;
+        $subjectCode = isset($params['subject_code']) ? trim($params['subject_code']) : null;
         $status = isset($params['status']) ? trim($params['status']) : '';
 
-        $where = "WHERE 1=1";
-        $bindParams = [];
+        // MANDATORY: Always enforce school_id from authenticated payload
+        $schoolId = $payload['school_id'];
+        $userRole = $payload['role'];
+        $userId = $payload['user_id'];
 
-        if ($schoolId) {
-            $where .= " AND a.school_id = ?";
-            $bindParams[] = $schoolId;
+        $where = "WHERE a.school_id = ?";
+        $bindParams = [$schoolId];
+
+        if ($classCode) {
+            $where .= " AND c.class_code = ?";
+            $bindParams[] = $classCode;
         }
 
-        if ($classId) {
-            $where .= " AND a.class_id = ?";
-            $bindParams[] = $classId;
-        }
-
-        if ($subjectId) {
-            $where .= " AND a.subject_id = ?";
-            $bindParams[] = $subjectId;
+        if ($subjectCode) {
+            $where .= " AND s.subject_code = ?";
+            $bindParams[] = $subjectCode;
         }
 
         if ($status) {
             $where .= " AND a.status = ?";
             $bindParams[] = $status;
+        }
+
+        // Role-based filtering
+        if ($userRole == ROLE_STUDENT) {
+            $where .= " AND a.class_id IN (SELECT class_id FROM students WHERE user_id = ?)";
+            $bindParams[] = $userId;
+        } elseif ($userRole == ROLE_TEACHER) {
+            $where .= " AND a.teacher_id = (SELECT id FROM teachers WHERE user_id = ?)";
+            $bindParams[] = $userId;
         }
 
         $countSql = "SELECT COUNT(*) as total FROM assignments a {$where}";
@@ -74,8 +83,7 @@ class AssignmentController {
         $stmt->execute($bindParams);
         $assignments = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return $this->success([
-            'assignments' => $assignments,
+        return ApiResponse::wrap(['assignments' => $assignments,
             'pagination' => [
                 'total' => $total,
                 'page' => $page,
@@ -86,7 +94,7 @@ class AssignmentController {
     }
 
     public function show($id) {
-        $this->rbac->requirePermission('assignments.view');
+        $payload = RBACMiddleware::requirePermission('assignments.view');
         
         $sql = "SELECT a.*, s.name as subject_name, c.name as class_name,
                 CONCAT(t.first_name, ' ', t.last_name) as teacher_name
@@ -94,10 +102,10 @@ class AssignmentController {
                 LEFT JOIN subjects s ON a.subject_id = s.id
                 LEFT JOIN classes c ON a.class_id = c.id
                 LEFT JOIN teachers t ON a.teacher_id = t.id
-                WHERE a.id = ?";
+                WHERE a.id = ? AND a.school_id = ?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$id]);
+        $stmt->execute([$id, $payload['school_id']]);
         $assignment = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$assignment) {
@@ -115,26 +123,27 @@ class AssignmentController {
         $stmt->execute([$id]);
         $assignment['submissions'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return $this->success($assignment, 'Assignment retrieved successfully');
+        return ApiResponse::wrap($assignment, 'assignments');
     }
 
     public function store($data) {
-        $this->rbac->requirePermission('assignments.create');
+        $payload = RBACMiddleware::requirePermission('assignments.create');
         
-        $required = ['title', 'subject_id', 'class_id', 'teacher_id', 'due_date', 'school_id'];
+        $required = ['title', 'subject_id', 'class_id', 'teacher_id', 'due_date'];
         foreach ($required as $field) {
             if (empty($data[$field])) {
                 return $this->error("Field '{$field}' is required", 400);
             }
         }
 
+        // Use school_id from authenticated payload, not from request
         $sql = "INSERT INTO assignments (school_id, subject_id, class_id, teacher_id, title,
-                description, due_date, due_time, total_marks, attachment, term, academic_year, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                description, due_date, due_time, total_marks, attachment, assignment_code, term, academic_year, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
-            $data['school_id'],
+            $payload['school_id'],
             $data['subject_id'],
             $data['class_id'],
             $data['teacher_id'],
@@ -144,6 +153,7 @@ class AssignmentController {
             $data['due_time'] ?? null,
             $data['total_marks'] ?? null,
             $data['attachment'] ?? null,
+            $this->generateCode(),
             $data['term'] ?? 1,
             $data['academic_year'] ?? date('Y'),
             $data['status'] ?? 'draft'
@@ -158,7 +168,7 @@ class AssignmentController {
     }
 
     public function update($id, $data) {
-        $this->rbac->requirePermission('assignments.update');
+        RBACMiddleware::requirePermission('assignments.update');
         
         $stmt = $this->db->prepare("SELECT id FROM assignments WHERE id = ?");
         $stmt->execute([$id]);
@@ -195,7 +205,7 @@ class AssignmentController {
     }
 
     public function destroy($id) {
-        $this->rbac->requirePermission('assignments.delete');
+        RBACMiddleware::requirePermission('assignments.delete');
         
         $stmt = $this->db->prepare("DELETE FROM assignments WHERE id = ?");
 
@@ -207,7 +217,7 @@ class AssignmentController {
     }
 
     public function submit($assignmentId, $data) {
-        $this->rbac->requirePermission('assignments.submit');
+        RBACMiddleware::requirePermission('assignments.submit');
         
         if (empty($data['student_id'])) {
             return $this->error('student_id is required', 400);
@@ -252,13 +262,13 @@ class AssignmentController {
     }
 
     public function grade($submissionId, $data) {
-        $this->rbac->requirePermission('assignments.grade');
+        RBACMiddleware::requirePermission('assignments.grade');
         
         if (!isset($data['marks_obtained'])) {
             return $this->error('marks_obtained is required', 400);
         }
 
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
 
         $sql = "UPDATE assignment_submissions SET 
                 marks_obtained = ?, feedback = ?, graded_at = NOW(), graded_by = ?, status = 'graded'
@@ -276,6 +286,15 @@ class AssignmentController {
         }
 
         return $this->error('Failed to grade submission', 500);
+    }
+
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
     }
 
     private function success($data, $message = 'Success', $code = 200) {

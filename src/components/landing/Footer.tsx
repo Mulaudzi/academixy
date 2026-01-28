@@ -3,28 +3,26 @@ import { GraduationCap, Facebook, Twitter, Linkedin, Instagram, Youtube } from "
 
 const footerLinks = {
   product: [
-    { name: "Features", href: "#features" },
-    { name: "Pricing", href: "#pricing" },
-    { name: "Integrations", href: "#" },
-    { name: "Changelog", href: "#" },
+    { name: "Features", href: "/features" },
+    { name: "Pricing", href: "/pricing" },
+    { name: "Integrations", href: "/integrations" },
+    { name: "Changelog", href: "/changelog" },
   ],
   company: [
     { name: "About Us", href: "#about" },
-    { name: "Careers", href: "#" },
-    { name: "Blog", href: "#" },
-    { name: "Press", href: "#" },
+    { name: "Careers", href: "/careers" },
   ],
   resources: [
-    { name: "Documentation", href: "#" },
-    { name: "Help Center", href: "#" },
-    { name: "API Reference", href: "#" },
-    { name: "Status", href: "#" },
+    { name: "Documentation", href: "/documentation" },
+    { name: "Help Center", href: "/help-center" },
+    { name: "Status", href: "/status" },
+    { name: "Pages", href: "/pages" },
   ],
   legal: [
-    { name: "Privacy Policy", href: "#" },
-    { name: "Terms of Service", href: "#" },
-    { name: "POPIA Compliance", href: "#" },
-    { name: "Cookie Policy", href: "#" },
+    { name: "Privacy Policy", href: "/privacy" },
+    { name: "Terms of Service", href: "/terms" },
+    { name: "POPIA Compliance", href: "/popia" },
+    { name: "Cookie Policy", href: "/cookies" },
   ],
 };
 
@@ -147,7 +145,15 @@ export function Footer() {
               © {new Date().getFullYear()} Academixy. All rights reserved.
             </p>
             <p className="text-sm text-secondary-foreground/50 font-body">
-              Made with ❤️ in South Africa
+              Made with ❤️ by{" "}
+              <a
+                href="https://ieosuia.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-accent hover:underline font-semibold"
+              >
+                IEOSUIA
+              </a>
             </p>
           </div>
         </div>

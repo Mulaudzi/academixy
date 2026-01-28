@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
   Search,
@@ -11,6 +11,7 @@ import {
   MoreVertical,
   Eye,
   Receipt,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -47,57 +48,85 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
+import api from "@/lib/api";
 
 interface Payment {
-  id: string;
-  receiptNumber: string;
-  invoiceNumber: string;
-  studentId: string;
-  studentName: string;
+  entity_code: string;
+  receipt_number?: string;
+  invoice_number?: string;
+  student_id?: string;
+  student_name?: string;
   amount: number;
-  method: "eft" | "card" | "cash" | "debit_order" | "cheque";
-  reference: string;
-  date: string;
+  payment_method: "eft" | "card" | "cash" | "debit_order" | "cheque";
+  reference?: string;
+  payment_date?: string;
   status: "completed" | "pending" | "failed" | "refunded";
-  processedBy: string;
+  processed_by_name?: string;
 }
 
-const mockPayments: Payment[] = [
-  { id: "1", receiptNumber: "RCP-202401-001", invoiceNumber: "INV-202401-00001", studentId: "STU001", studentName: "Sarah Johnson", amount: 55775, method: "eft", reference: "EFT-789456", date: "2024-01-20", status: "completed", processedBy: "Admin" },
-  { id: "2", receiptNumber: "RCP-202401-002", invoiceNumber: "INV-202401-00002", studentId: "STU002", studentName: "Thabo Molefe", amount: 30000, method: "card", reference: "CARD-456123", date: "2024-01-22", status: "completed", processedBy: "Admin" },
-  { id: "3", receiptNumber: "RCP-202401-003", invoiceNumber: "INV-202401-00005", studentId: "STU005", studentName: "Anika Patel", amount: 20000, method: "debit_order", reference: "DO-123456", date: "2024-01-25", status: "pending", processedBy: "System" },
-  { id: "4", receiptNumber: "RCP-202401-004", invoiceNumber: "INV-202401-00006", studentId: "STU006", studentName: "David Botha", amount: 15000, method: "cash", reference: "CASH-001", date: "2024-01-26", status: "completed", processedBy: "Bursar" },
-];
-
 const Payments = () => {
-  const [payments, setPayments] = useState<Payment[]>(mockPayments);
+  const [payments, setPayments] = useState<Payment[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [methodFilter, setMethodFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [isRecordOpen, setIsRecordOpen] = useState(false);
-  const [newPayment, setNewPayment] = useState({ invoiceNumber: "", amount: 0, method: "eft", reference: "" });
-  const { toast } = useToast();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [newPayment, setNewPayment] = useState({ 
+    invoice_number: "", 
+    amount: 0, 
+    payment_method: "eft" as const, 
+    reference: "",
+    notes: ""
+  });
+  const [stats, setStats] = useState({
+    total: 0,
+    thisMonth: 0,
+    pending: 0,
+    count: 0,
+  });
+
+  useEffect(() => {
+    loadPayments();
+  }, []);
+
+  const loadPayments = async () => {
+    try {
+      setLoading(true);
+      const response = await api.getPayments();
+      if (response.success && response.data?.payments) {
+        setPayments(response.data.payments);
+        // Update stats from response if available
+        if (response.data.stats) {
+          setStats({
+            total: response.data.stats.total_received || 0,
+            thisMonth: response.data.stats.this_month_received || 0,
+            pending: response.data.stats.total_pending || 0,
+            count: response.data.stats.completed_count || 0,
+          });
+        }
+      } else {
+        toast.error("Failed to load payments");
+      }
+    } catch (error: any) {
+      console.error("Error loading payments:", error);
+      toast.error("Failed to load payments");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const filteredPayments = payments.filter(p => {
-    const matchesSearch = p.studentName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.receiptNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.invoiceNumber.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesMethod = methodFilter === "all" || p.method === methodFilter;
+    const matchesSearch = (p.student_name?.toLowerCase() ?? "").includes(searchQuery.toLowerCase()) ||
+      (p.receipt_number?.toLowerCase() ?? "").includes(searchQuery.toLowerCase()) ||
+      (p.invoice_number?.toLowerCase() ?? "").includes(searchQuery.toLowerCase());
+    const matchesMethod = methodFilter === "all" || p.payment_method === methodFilter;
     const matchesStatus = statusFilter === "all" || p.status === statusFilter;
     return matchesSearch && matchesMethod && matchesStatus;
   });
 
-  const stats = {
-    total: payments.filter(p => p.status === "completed").reduce((s, p) => s + p.amount, 0),
-    thisMonth: payments.filter(p => p.status === "completed" && p.date.startsWith("2024-01")).reduce((s, p) => s + p.amount, 0),
-    pending: payments.filter(p => p.status === "pending").reduce((s, p) => s + p.amount, 0),
-    count: payments.filter(p => p.status === "completed").length,
-  };
-
-  const formatCurrency = (amount: number) => `R ${amount.toLocaleString()}`;
-
-  const getMethodIcon = (method: Payment["method"]) => {
+  const getMethodIcon = (method: Payment["payment_method"]) => {
     switch (method) {
       case "card": return <CreditCard className="w-4 h-4" />;
       case "eft": return <DollarSign className="w-4 h-4" />;
@@ -115,76 +144,104 @@ const Payments = () => {
     return <Badge className={styles[status]}>{status}</Badge>;
   };
 
-  const handleRecordPayment = () => {
-    const payment: Payment = {
-      id: String(payments.length + 1),
-      receiptNumber: `RCP-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(payments.length + 1).padStart(3, "0")}`,
-      invoiceNumber: newPayment.invoiceNumber,
-      studentId: "STU001",
-      studentName: "New Student",
-      amount: newPayment.amount,
-      method: newPayment.method as Payment["method"],
-      reference: newPayment.reference,
-      date: new Date().toISOString().split("T")[0],
-      status: "completed",
-      processedBy: "Admin",
-    };
-    setPayments([payment, ...payments]);
-    setNewPayment({ invoiceNumber: "", amount: 0, method: "eft", reference: "" });
-    setIsRecordOpen(false);
-    toast({ title: "Payment Recorded", description: `Receipt ${payment.receiptNumber} generated.` });
+  const handleRecordPayment = async () => {
+    if (!newPayment.invoice_number || newPayment.amount <= 0) {
+      toast.error("Please fill in all required fields");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const paymentData = {
+        invoice_number: newPayment.invoice_number,
+        amount: newPayment.amount,
+        payment_method: newPayment.payment_method,
+        reference: newPayment.reference || undefined,
+        notes: newPayment.notes || undefined,
+      };
+
+      const response = await api.createPayment(paymentData);
+      if (response.success) {
+        toast.success("Payment recorded successfully");
+        setIsRecordOpen(false);
+        setNewPayment({ 
+          invoice_number: "", 
+          amount: 0, 
+          payment_method: "eft", 
+          reference: "",
+          notes: ""
+        });
+        await loadPayments();
+      } else {
+        toast.error(response.message || "Failed to record payment");
+      }
+    } catch (error: any) {
+      console.error("Error recording payment:", error);
+      toast.error("Failed to record payment");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="font-display text-3xl font-bold text-foreground">Payments</h1>
-            <p className="text-muted-foreground font-body mt-1">Track and record all fee payments</p>
+        {loading ? (
+          <div className="flex items-center justify-center min-h-screen">
+            <div className="flex flex-col items-center gap-3">
+              <Loader2 className="w-8 h-8 animate-spin text-primary" />
+              <p className="text-muted-foreground">Loading payments...</p>
+            </div>
           </div>
-          <Dialog open={isRecordOpen} onOpenChange={setIsRecordOpen}>
-            <DialogTrigger asChild>
-              <Button variant="gold"><Plus className="w-4 h-4 mr-2" />Record Payment</Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-lg">
-              <DialogHeader><DialogTitle>Record New Payment</DialogTitle></DialogHeader>
-              <div className="grid gap-4 py-4">
-                <div><Label>Invoice Number</Label>
-                  <Select value={newPayment.invoiceNumber} onValueChange={v => setNewPayment({ ...newPayment, invoiceNumber: v })}>
-                    <SelectTrigger><SelectValue placeholder="Select invoice" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="INV-202401-00002">INV-202401-00002 - Thabo Molefe (R31,525 due)</SelectItem>
-                      <SelectItem value="INV-202401-00003">INV-202401-00003 - Emma Van Der Berg (R55,775 due)</SelectItem>
-                      <SelectItem value="INV-202401-00004">INV-202401-00004 - Sipho Nkosi (R58,075 due)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div><Label>Amount (R)</Label><Input type="number" value={newPayment.amount} onChange={e => setNewPayment({ ...newPayment, amount: parseFloat(e.target.value) || 0 })} /></div>
-                  <div><Label>Method</Label>
-                    <Select value={newPayment.method} onValueChange={v => setNewPayment({ ...newPayment, method: v })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="eft">EFT</SelectItem>
-                        <SelectItem value="card">Card</SelectItem>
-                        <SelectItem value="cash">Cash</SelectItem>
-                        <SelectItem value="debit_order">Debit Order</SelectItem>
-                        <SelectItem value="cheque">Cheque</SelectItem>
-                      </SelectContent>
-                    </Select>
+        ) : (
+          <>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div>
+                <h1 className="font-display text-3xl font-bold text-foreground">Payments</h1>
+                <p className="text-muted-foreground font-body mt-1">Track and record all fee payments</p>
+              </div>
+              <Dialog open={isRecordOpen} onOpenChange={setIsRecordOpen}>
+                <DialogTrigger asChild>
+                  <Button variant="gold"><Plus className="w-4 h-4 mr-2" />Record Payment</Button>
+                </DialogTrigger>
+                <DialogContent className="max-w-lg">
+                  <DialogHeader><DialogTitle>Record New Payment</DialogTitle></DialogHeader>
+                  <div className="grid gap-4 py-4">
+                    <div><Label>Invoice Number</Label>
+                      <Input
+                        value={newPayment.invoice_number}
+                        onChange={v => setNewPayment({ ...newPayment, invoice_number: v.target.value })}
+                        placeholder="Invoice number"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div><Label>Amount (R)</Label><Input type="number" value={newPayment.amount} onChange={e => setNewPayment({ ...newPayment, amount: parseFloat(e.target.value) || 0 })} placeholder="0" min="0" step="0.01" /></div>
+                      <div><Label>Method</Label>
+                        <Select value={newPayment.payment_method} onValueChange={v => setNewPayment({ ...newPayment, payment_method: v as any })}>
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="eft">EFT</SelectItem>
+                            <SelectItem value="card">Card</SelectItem>
+                            <SelectItem value="cash">Cash</SelectItem>
+                            <SelectItem value="debit_order">Debit Order</SelectItem>
+                            <SelectItem value="cheque">Cheque</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                    <div><Label>Reference</Label><Input value={newPayment.reference} onChange={e => setNewPayment({ ...newPayment, reference: e.target.value })} placeholder="Bank reference / Transaction ID" /></div>
+                    <div><Label>Notes</Label><Textarea value={newPayment.notes} onChange={e => setNewPayment({ ...newPayment, notes: e.target.value })} placeholder="Optional notes..." /></div>
                   </div>
-                </div>
-                <div><Label>Reference</Label><Input value={newPayment.reference} onChange={e => setNewPayment({ ...newPayment, reference: e.target.value })} placeholder="Bank reference / Transaction ID" /></div>
-                <div><Label>Notes</Label><Textarea placeholder="Optional notes..." /></div>
-              </div>
-              <div className="flex justify-end gap-3">
-                <Button variant="outline" onClick={() => setIsRecordOpen(false)}>Cancel</Button>
-                <Button variant="gold" onClick={handleRecordPayment}>Record Payment</Button>
-              </div>
-            </DialogContent>
-          </Dialog>
-        </div>
+                  <div className="flex justify-end gap-3">
+                    <Button variant="outline" onClick={() => setIsRecordOpen(false)}>Cancel</Button>
+                    <Button variant="gold" onClick={handleRecordPayment} disabled={isSubmitting}>
+                      {isSubmitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                      Record Payment
+                    </Button>
+                  </div>
+                </DialogContent>
+              </Dialog>
+            </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           <Card className="border-border">
@@ -281,24 +338,24 @@ const Payments = () => {
               </TableHeader>
               <TableBody>
                 {filteredPayments.map((payment, index) => (
-                  <motion.tr key={payment.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }} className="group">
-                    <TableCell className="font-mono text-sm">{payment.receiptNumber}</TableCell>
-                    <TableCell className="font-medium">{payment.studentName}</TableCell>
-                    <TableCell className="hidden md:table-cell font-mono text-sm">{payment.invoiceNumber}</TableCell>
-                    <TableCell className="font-mono font-medium text-success">{formatCurrency(payment.amount)}</TableCell>
+                  <motion.tr key={payment.entity_code} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }} className="group">
+                    <TableCell className="font-mono text-sm">{payment.receipt_number || "-"}</TableCell>
+                    <TableCell className="font-medium">{payment.student_name || "Unknown"}</TableCell>
+                    <TableCell className="hidden md:table-cell font-mono text-sm">{payment.invoice_number || "-"}</TableCell>
+                    <TableCell className="font-mono font-medium text-success">R {(payment.amount ?? 0).toLocaleString()}</TableCell>
                     <TableCell className="hidden sm:table-cell">
-                      <div className="flex items-center gap-2">{getMethodIcon(payment.method)}<span className="capitalize">{payment.method.replace("_", " ")}</span></div>
+                      <div className="flex items-center gap-2">{getMethodIcon(payment.payment_method)}<span className="capitalize">{payment.payment_method.replace("_", " ")}</span></div>
                     </TableCell>
-                    <TableCell className="hidden lg:table-cell">{payment.date}</TableCell>
+                    <TableCell className="hidden lg:table-cell">{payment.payment_date || "-"}</TableCell>
                     <TableCell>{getStatusBadge(payment.status)}</TableCell>
                     <TableCell className="text-right">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="opacity-0 group-hover:opacity-100"><MoreVertical className="w-4 h-4" /></Button>
+                          <Button variant="ghost" size="icon"><MoreVertical className="w-4 h-4" /></Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem><Eye className="w-4 h-4 mr-2" />View Details</DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => toast({ title: "Receipt Downloaded" })}><Download className="w-4 h-4 mr-2" />Download Receipt</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => toast.success("Receipt downloaded")}><Download className="w-4 h-4 mr-2" />Download Receipt</DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </TableCell>
@@ -306,8 +363,17 @@ const Payments = () => {
                 ))}
               </TableBody>
             </Table>
+            
+            {filteredPayments.length === 0 && !loading && (
+              <div className="text-center py-8 text-muted-foreground">
+                No payments found
+              </div>
+            )}
+
           </CardContent>
         </Card>
+          </>
+        )}
       </div>
     </DashboardLayout>
   );

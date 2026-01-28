@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import {
   FileText,
   Plus,
@@ -6,6 +7,7 @@ import {
   Calendar,
   Clock,
   MapPin,
+  Eye,
   Edit,
   Trash2,
   MoreVertical,
@@ -55,7 +57,7 @@ import { ExportDropdown } from "@/components/export/ExportDropdown";
 import { api } from "@/lib/api";
 
 interface Exam {
-  id: string;
+  entity_code: string;
   name: string;
   subject: string;
   grade: string;
@@ -185,12 +187,12 @@ const Exams = () => {
         type: updatedExam.type,
       });
       if (response.success) {
-        setExams(exams.map((e) => e.id === updatedExam.id ? { ...e, ...updatedExam } : e));
+        setExams(exams.map((e) => e.id === updatedExam.entity_code ? { ...e, ...updatedExam } : e));
         toast.success("Exam updated successfully");
       }
     } catch (error) {
       // Fallback: update locally
-      setExams(exams.map((e) => e.id === updatedExam.id ? { ...e, ...updatedExam } : e));
+      setExams(exams.map((e) => e.id === updatedExam.entity_code ? { ...e, ...updatedExam } : e));
       toast.success("Exam updated successfully");
     }
     setIsEditOpen(false);
@@ -219,34 +221,36 @@ const Exams = () => {
         const newExamData = response.data as any;
         setExams([...exams, {
           id: String(newExamData.id),
-          ...newExam,
+          name: newExam.name,
+          subject: newExam.subject,
+          grade: newExam.grade,
+          date: newExam.date,
+          startTime: newExam.startTime,
+          duration: newExam.duration,
+          venue: newExam.venue,
+          totalMarks: newExam.totalMarks,
+          passMarks: newExam.passMarks,
           students: 0,
           status: "scheduled",
+          type: newExam.type,
         }]);
         toast.success("Exam scheduled successfully");
+        setIsAddOpen(false);
+        setNewExam({
+          name: "",
+          subject: "",
+          grade: "Grade 10",
+          date: "",
+          startTime: "09:00",
+          duration: 120,
+          venue: "",
+          totalMarks: 100,
+          passMarks: 40,
+          type: "mid-term",
+        });
       } else {
-        // Fallback
-        setExams([...exams, {
-          id: `EX${Date.now()}`,
-          ...newExam,
-          students: 0,
-          status: "scheduled",
-        }]);
-        toast.success("Exam scheduled successfully");
+        toast.error(response.message || "Failed to schedule exam");
       }
-      setIsAddOpen(false);
-      setNewExam({
-        name: "",
-        subject: "",
-        grade: "Grade 10",
-        date: "",
-        startTime: "09:00",
-        duration: 120,
-        venue: "",
-        totalMarks: 100,
-        passMarks: 40,
-        type: "mid-term",
-      });
     } catch (error) {
       console.error('Error creating exam:', error);
       toast.error("Failed to schedule exam");
@@ -578,7 +582,7 @@ const Exams = () => {
                   </TableRow>
                 ) : (
                   filteredExams.map((exam) => (
-                    <TableRow key={exam.id}>
+                    <TableRow key={exam.entity_code}>
                       <TableCell>
                         <div>
                           <p className="font-medium">{exam.name}</p>
@@ -629,6 +633,11 @@ const Exams = () => {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
+                            <DropdownMenuItem asChild>
+                              <Link to={`/dashboard/exams/${exam.entity_code}`}>
+                                <Eye className="w-4 h-4 mr-2" /> View
+                              </Link>
+                            </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => handleEditClick(exam)}>
                               <Edit className="w-4 h-4 mr-2" /> Edit
                             </DropdownMenuItem>

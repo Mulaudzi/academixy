@@ -6,6 +6,8 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class TimetableController {
     private $db;
@@ -13,11 +15,10 @@ class TimetableController {
 
     public function __construct() {
         $this->db = getDB();
-        $this->rbac = new RBACMiddleware();
     }
 
     public function index($params = []) {
-        $this->rbac->requirePermission('timetable.view');
+        RBACMiddleware::requirePermission('timetable.view');
         
         $classId = isset($params['class_id']) ? (int)$params['class_id'] : null;
         $teacherId = isset($params['teacher_id']) ? (int)$params['teacher_id'] : null;
@@ -54,11 +55,11 @@ class TimetableController {
         $stmt->execute($bindParams);
         $timetables = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
-        return $this->success($timetables, 'Timetable retrieved successfully');
+        return ApiResponse::wrap($timetables, 'timetables');
     }
 
     public function store($data) {
-        $this->rbac->requirePermission('timetable.create');
+        RBACMiddleware::requirePermission('timetable.create');
         
         $required = ['school_id', 'class_id', 'subject_id', 'teacher_id', 'day_of_week', 'start_time', 'end_time'];
         foreach ($required as $field) {
@@ -73,8 +74,8 @@ class TimetableController {
             return $this->error($conflict, 400);
         }
 
-        $sql = "INSERT INTO timetables (school_id, class_id, subject_id, teacher_id, day_of_week, start_time, end_time, room, term, academic_year)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        $sql = "INSERT INTO timetables (school_id, class_id, subject_id, teacher_id, day_of_week, start_time, end_time, room, term, academic_year, timetable_code)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
@@ -87,14 +88,15 @@ class TimetableController {
             $data['end_time'],
             $data['room'] ?? null,
             $data['term'] ?? 1,
-            $data['academic_year'] ?? date('Y')
+            $data['academic_year'] ?? date('Y'),
+            $this->generateCode()
         ]);
 
-        return $this->success(['id' => $this->db->lastInsertId()], 'Timetable entry created');
+        return ApiResponse::wrap(['id' => $this->db->lastInsertId()], 'Timetable entry created');
     }
 
     public function update($id, $data) {
-        $this->rbac->requirePermission('timetable.update');
+        RBACMiddleware::requirePermission('timetable.update');
         
         $fields = [];
         $values = [];
@@ -122,7 +124,7 @@ class TimetableController {
     }
 
     public function destroy($id) {
-        $this->rbac->requirePermission('timetable.delete');
+        RBACMiddleware::requirePermission('timetable.delete');
         
         $stmt = $this->db->prepare("DELETE FROM timetables WHERE id = ?");
         $stmt->execute([$id]);
@@ -171,7 +173,31 @@ class TimetableController {
             return 'Class already has a lesson at this time';
         }
 
+        // Check room conflict (if room specified)
+        if (!empty($data['room'])) {
+            $sql = "SELECT id FROM timetables WHERE room = ? AND day_of_week = ? AND 
+                    ((start_time <= ? AND end_time > ?) OR (start_time < ? AND end_time >= ?))";
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute([
+                $data['room'],
+                $data['day_of_week'],
+                $data['start_time'],
+                $data['start_time'],
+                $data['end_time'],
+                $data['end_time']
+            ]);
+            if ($stmt->fetch(\PDO::FETCH_ASSOC)) {
+                return 'Room already booked at this time';
+            }
+        }
+
         return null;
+    }
+
+    private function generateCode() {
+        $timestamp = microtime(true) * 10000;
+        $random = mt_rand(1000, 9999);
+        return 'TT' . substr((int)$timestamp, -8) . $random;
     }
 
     private function success($data, $message = 'Success') {

@@ -1,0 +1,55 @@
+# Page snapshot
+
+```yaml
+- generic [ref=e2]:
+  - region "Notifications (F8)":
+    - list
+  - region "Notifications alt+T"
+  - generic [ref=e3]:
+    - generic [ref=e5]:
+      - link "Academixy" [ref=e6] [cursor=pointer]:
+        - /url: /
+        - img [ref=e8]
+        - generic [ref=e11]: Academixy
+      - heading "Welcome back" [level=1] [ref=e12]
+      - paragraph [ref=e13]: Sign in to your account to continue
+      - generic [ref=e14]:
+        - generic [ref=e15]:
+          - generic [ref=e16]: Email Address
+          - generic [ref=e17]:
+            - img [ref=e18]
+            - textbox "you@academixy.com" [active] [ref=e21]: <script>alert("xss")</script>
+        - generic [ref=e22]:
+          - generic [ref=e23]:
+            - generic [ref=e24]: Password
+            - link "Forgot password?" [ref=e25] [cursor=pointer]:
+              - /url: /forgot-password
+          - generic [ref=e26]:
+            - img [ref=e27]
+            - textbox "••••••••" [ref=e30]
+            - button [ref=e31] [cursor=pointer]:
+              - img [ref=e32]
+        - button "Sign In" [ref=e35] [cursor=pointer]:
+          - text: Sign In
+          - img
+      - generic [ref=e36]:
+        - paragraph [ref=e37]: "Demo Credentials:"
+        - generic [ref=e38]:
+          - paragraph [ref=e39]: "Developer: developer@academixy.com / Test@123"
+          - paragraph [ref=e40]: "Admin: admin@academixy.com / Test@123"
+          - paragraph [ref=e41]: "Teacher: teacher@academixy.com / Test@123"
+          - paragraph [ref=e42]: "Student: student@academixy.com / Test@123"
+          - paragraph [ref=e43]: "Parent: parent@academixy.com / Test@123"
+          - paragraph [ref=e44]: "Staff: staff@academixy.com / Test@123"
+      - generic [ref=e45]:
+        - paragraph [ref=e46]:
+          - text: Don't have an account?
+          - link "Sign up here" [ref=e47] [cursor=pointer]:
+            - /url: /register
+        - link "← Back to home" [ref=e48] [cursor=pointer]:
+          - /url: /
+    - generic [ref=e53]:
+      - img [ref=e55]
+      - heading "Excellence in Education" [level=2] [ref=e58]
+      - paragraph [ref=e59]: Managing 500+ schools and 150,000+ students across South Africa. Join the leading platform for elite educational institutions.
+```

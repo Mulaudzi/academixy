@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
   Plus,
@@ -50,7 +50,7 @@ import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 
 interface FeeStructure {
-  id: string;
+  entity_code: string;
   name: string;
   category: "tuition" | "transport" | "boarding" | "meals" | "books" | "activities" | "other";
   amount: number;
@@ -83,7 +83,10 @@ const categoryIcons: Record<string, any> = {
 };
 
 const FeeStructures = () => {
-  const [fees, setFees] = useState<FeeStructure[]>(initialFees);
+  const [fees, setFees] = useState<FeeStructure[]>(() => {
+    const stored = localStorage.getItem("feeStructures");
+    return stored ? JSON.parse(stored) : initialFees;
+  });
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [editingFee, setEditingFee] = useState<FeeStructure | null>(null);
   const [newFee, setNewFee] = useState<Partial<FeeStructure>>({
@@ -97,6 +100,11 @@ const FeeStructures = () => {
     status: "active",
   });
   const { toast } = useToast();
+
+  // Save fees to localStorage whenever they change
+  useEffect(() => {
+    localStorage.setItem("feeStructures", JSON.stringify(fees));
+  }, [fees]);
 
   const totalAnnualRevenue = fees
     .filter(f => f.status === "active" && f.mandatory)
@@ -125,7 +133,7 @@ const FeeStructures = () => {
 
   const handleUpdateFee = () => {
     if (!editingFee) return;
-    setFees(fees.map(f => f.id === editingFee.id ? editingFee : f));
+    setFees(fees.map(f => f.id === editingFee.entity_code ? editingFee : f));
     setEditingFee(null);
     toast({ title: "Fee Updated", description: "Fee structure has been updated." });
   };
@@ -262,7 +270,7 @@ const FeeStructures = () => {
                 {fees.map((fee, index) => {
                   const Icon = categoryIcons[fee.category] || DollarSign;
                   return (
-                    <motion.tr key={fee.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }} className="group">
+                    <motion.tr key={fee.entity_code} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }} className="group">
                       <TableCell>
                         <div className="flex items-center gap-3">
                           <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">

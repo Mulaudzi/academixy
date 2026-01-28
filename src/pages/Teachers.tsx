@@ -4,7 +4,6 @@ import { motion } from "framer-motion";
 import {
   Search,
   Plus,
-  MoreVertical,
   Eye,
   Trash2,
   Mail,
@@ -13,6 +12,7 @@ import {
   Users,
   Award,
   Calendar,
+  Zap,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -27,12 +27,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   Dialog,
   DialogContent,
@@ -49,16 +43,18 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { TeacherFormWizard } from "@/components/forms";
+import { testDataGenerators } from "@/lib/testData";
 import { useTeachers } from "@/hooks/useApi";
 import { useReferentialCheck, type AssociatedData } from "@/hooks/useReferentialCheck";
 import { PageSkeleton } from "@/components/ui/loading-skeleton";
 import { ErrorDisplay } from "@/components/ui/error-boundary";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
 import { DeleteConfirmationModal, EditTeacherModal } from "@/components/modals";
+import { SmartPagination } from "@/components/pagination/SmartPagination";
 import api from "@/lib/api";
 
 interface Teacher {
-  id: string;
+  entity_code: string;
   employee_id: string;
   first_name: string;
   last_name: string;
@@ -75,10 +71,12 @@ interface Teacher {
 }
 
 const Teachers = () => {
-  const { teachers: apiTeachers, loading, error, fetchTeachers, createTeacher, updateTeacher } = useTeachers();
+  const { teachers: apiTeachers, pagination, loading, error, fetchTeachers, createTeacher, updateTeacher } = useTeachers();
   const [searchQuery, setSearchQuery] = useState("");
   const [subjectFilter, setSubjectFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(33);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [teacherToDelete, setTeacherToDelete] = useState<Teacher | null>(null);
@@ -92,8 +90,8 @@ const Teachers = () => {
   const { toast } = useToast();
 
   useEffect(() => {
-    fetchTeachers();
-  }, [fetchTeachers]);
+    fetchTeachers({ page: currentPage, limit: pageSize });
+  }, [currentPage, pageSize]);
 
   // Transform API data to component format
   const teachers: Teacher[] = apiTeachers.map((t: any) => ({
@@ -139,6 +137,9 @@ const Teachers = () => {
     });
 
     if (result.success) {
+      // Refetch with current pagination
+      setCurrentPage(1);
+      await fetchTeachers({ page: 1, limit: pageSize });
       setIsAddDialogOpen(false);
       toast({
         title: "Teacher Added",
@@ -203,7 +204,9 @@ const Teachers = () => {
           title: "Teacher Deleted",
           description: `${teacherToDelete.first_name} ${teacherToDelete.last_name} has been deleted successfully.`,
         });
-        fetchTeachers();
+        // Refetch with pagination
+        await fetchTeachers({ page: 1, limit: pageSize });
+        setCurrentPage(1);
       } else {
         toast({
           title: "Error",
@@ -270,10 +273,24 @@ const Teachers = () => {
           </div>
           <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
             <DialogTrigger asChild>
-              <Button variant="gold">
-                <Plus className="w-4 h-4 mr-2" />
-                Add Teacher
-              </Button>
+              <div className="flex gap-2">
+                <Button variant="gold">
+                  <Plus className="w-4 h-4 mr-2" />
+                  Add Teacher
+                </Button>
+                <Button 
+                  variant="outline" 
+                  size="sm"
+                  onClick={() => {
+                    const testData = testDataGenerators.generateTeacherData();
+                    setIsAddDialogOpen(true);
+                  }}
+                  title="Populate form with test data for testing"
+                >
+                  <Zap className="w-4 h-4" />
+                  <span className="text-xs">Test Data</span>
+                </Button>
+              </div>
             </DialogTrigger>
             <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
@@ -298,7 +315,7 @@ const Teachers = () => {
               </div>
               <div>
                 <p className="text-2xl font-display font-bold text-foreground">
-                  {teachers.length}
+                  {pagination?.total || teachers.length}
                 </p>
                 <p className="text-sm text-muted-foreground font-body">
                   Total Teachers
@@ -414,17 +431,12 @@ const Teachers = () => {
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead className="w-12">#</TableHead>
                   <TableHead>Employee ID</TableHead>
                   <TableHead>Name</TableHead>
-                  <TableHead className="hidden md:table-cell">
-                    Contact
-                  </TableHead>
-                  <TableHead className="hidden lg:table-cell">
-                    Subjects
-                  </TableHead>
-                  <TableHead className="hidden sm:table-cell">
-                    Experience
-                  </TableHead>
+                  <TableHead>Contact</TableHead>
+                  <TableHead>Subjects</TableHead>
+                  <TableHead>Experience</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -432,12 +444,15 @@ const Teachers = () => {
               <TableBody>
                 {filteredTeachers.map((teacher, index) => (
                   <motion.tr
-                    key={teacher.id}
+                    key={teacher.entity_code}
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: index * 0.05 }}
                     className="group"
                   >
+                    <TableCell className="font-medium text-muted-foreground">
+                      {(currentPage - 1) * pageSize + index + 1}
+                    </TableCell>
                     <TableCell className="font-mono text-sm">
                       {teacher.employee_id}
                     </TableCell>
@@ -461,73 +476,73 @@ const Teachers = () => {
                       <div className="space-y-1">
                         <p className="text-sm flex items-center gap-1">
                           <Phone className="w-3 h-3" />
-                          {teacher.phone}
+                          {teacher.phone || 'N/A'}
                         </p>
                         <p className="text-xs text-muted-foreground flex items-center gap-1">
                           <Mail className="w-3 h-3" />
-                          {teacher.email}
+                          {teacher.email || 'N/A'}
                         </p>
                       </div>
                     </TableCell>
-                    <TableCell className="hidden lg:table-cell">
+                    <TableCell>
                       <div className="flex flex-wrap gap-1">
-                        {teacher.subjects.slice(0, 2).map((subject) => (
-                          <Badge
-                            key={subject}
-                            variant="outline"
-                            className="text-xs"
-                          >
-                            {subject}
-                          </Badge>
-                        ))}
-                        {teacher.subjects.length > 2 && (
-                          <Badge variant="outline" className="text-xs">
-                            +{teacher.subjects.length - 2}
-                          </Badge>
+                        {teacher.subjects && teacher.subjects.length > 0 ? (
+                          <>
+                            {teacher.subjects.slice(0, 2).map((subject) => (
+                              <Badge
+                                key={subject}
+                                variant="outline"
+                                className="text-xs"
+                              >
+                                {subject}
+                              </Badge>
+                            ))}
+                            {teacher.subjects.length > 2 && (
+                              <Badge variant="outline" className="text-xs">
+                                +{teacher.subjects.length - 2}
+                              </Badge>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">No subjects assigned</span>
                         )}
                       </div>
                     </TableCell>
-                    <TableCell className="hidden sm:table-cell">
-                      {teacher.experience_years} years
+                    <TableCell>
+                      {teacher.experience_years ? `${teacher.experience_years} years` : 'N/A'}
                     </TableCell>
                     <TableCell>{getStatusBadge(teacher.status)}</TableCell>
                     <TableCell className="text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="opacity-0 group-hover:opacity-100 transition-opacity"
-                          >
-                            <MoreVertical className="w-4 h-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onClick={() => handleEditClick(teacher)}>
-                            <Eye className="w-4 h-4 mr-2" />
-                            Edit
-                          </DropdownMenuItem>
-                          <DropdownMenuItem asChild>
-                            <Link to={`/dashboard/teachers/${teacher.id}`}>
-                              <Eye className="w-4 h-4 mr-2" />
-                              View Profile
-                            </Link>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem 
-                            className="text-destructive"
-                            onClick={() => handleDeleteClick(teacher)}
-                          >
-                            <Trash2 className="w-4 h-4 mr-2" />
-                            Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      <Link to={`/dashboard/teachers/${teacher.id || teacher.teacher_code}`}>
+                        <Button variant="ghost" size="sm">
+                          <Eye className="w-4 h-4 mr-2" />
+                          View
+                        </Button>
+                      </Link>
                     </TableCell>
                   </motion.tr>
                 ))}
               </TableBody>
             </Table>
           </CardContent>
+          {pagination && (
+            <SmartPagination
+              currentPage={currentPage}
+              totalPages={Math.ceil((pagination.total || 0) / pageSize)}
+              pageSize={pageSize}
+              totalItems={pagination.total || 0}
+              onPageChange={(page) => {
+                setCurrentPage(page);
+                fetchTeachers({ page, limit: pageSize });
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setCurrentPage(1);
+                fetchTeachers({ page: 1, limit: size });
+              }}
+            />
+          )}
         </Card>
 
         <DeleteConfirmationModal

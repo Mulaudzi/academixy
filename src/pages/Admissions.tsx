@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
+import { HelpTooltip } from "@/components/ui/help-tooltip";
 import {
   Search,
   Plus,
@@ -62,7 +63,7 @@ import { toast } from "sonner";
 import api from "@/lib/api";
 
 interface Admission {
-  id: string;
+  entity_code: string;
   application_number: string;
   first_name: string;
   last_name: string;
@@ -122,6 +123,8 @@ const Admissions = () => {
     emergency_phone: "",
   });
 
+  const [uploadedDocuments, setUploadedDocuments] = useState<{ name: string; file: File }[]>([]);
+
   useEffect(() => {
     fetchData();
   }, []);
@@ -131,7 +134,7 @@ const Admissions = () => {
     try {
       const response = await api.getAdmissions({ school_id: 1 });
       if (response.success) {
-        const data = (response.data as Admission[]) || [];
+        const data = (response.data?.admissions as Admission[]) || [];
         setAdmissions(data);
         setStats({
           total: data.length,
@@ -199,6 +202,7 @@ const Admissions = () => {
         toast.success("Application submitted successfully");
         setIsNewOpen(false);
         setWizardStep(0);
+        setUploadedDocuments([]);
         setNewApplication({
           first_name: "",
           last_name: "",
@@ -321,7 +325,10 @@ const Admissions = () => {
                     </div>
                     <div className="grid grid-cols-2 gap-4">
                       <div>
-                        <Label>Date of Birth *</Label>
+                        <div className="flex items-center gap-2">
+                          <Label>Date of Birth *</Label>
+                          <HelpTooltip content="Student's date of birth for age verification and record keeping" />
+                        </div>
                         <Input
                           type="date"
                           value={newApplication.date_of_birth}
@@ -329,7 +336,10 @@ const Admissions = () => {
                         />
                       </div>
                       <div>
-                        <Label>Gender *</Label>
+                        <div className="flex items-center gap-2">
+                          <Label>Gender *</Label>
+                          <HelpTooltip content="Student's gender for statistical records" />
+                        </div>
                         <Select
                           value={newApplication.gender}
                           onValueChange={(value) => setNewApplication({ ...newApplication, gender: value })}
@@ -491,19 +501,53 @@ const Admissions = () => {
 
                 {wizardStep === 4 && (
                   <div className="space-y-4">
-                    <h3 className="font-semibold flex items-center gap-2">
-                      <FileText className="w-5 h-5" /> Required Documents
-                    </h3>
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-semibold flex items-center gap-2">
+                        <FileText className="w-5 h-5" /> Required Documents
+                      </h3>
+                      <HelpTooltip content="Please upload all required documents. You can use PDF, images, or Word documents" />
+                    </div>
                     <p className="text-sm text-muted-foreground">
-                      Documents can be uploaded after submission.
+                      Upload all required documents before submission.
                     </p>
-                    <div className="space-y-2">
-                      {["Birth Certificate", "Previous Report", "ID Copy", "Medical Records"].map((doc) => (
-                        <div key={doc} className="flex items-center justify-between p-3 border rounded-lg">
-                          <span>{doc}</span>
-                          <Badge variant="outline">Required</Badge>
-                        </div>
-                      ))}
+                    
+                    {/* Document Upload Areas */}
+                    <div className="space-y-3">
+                      {["Birth Certificate", "Previous Report", "ID Copy", "Medical Records"].map((doc) => {
+                        const uploaded = uploadedDocuments.find(d => d.name === doc);
+                        return (
+                          <div key={doc} className="p-4 border-2 border-dashed rounded-lg hover:border-primary transition-colors">
+                            <label className="flex flex-col items-center justify-center cursor-pointer">
+                              <div className="flex items-center justify-between w-full">
+                                <div className="flex items-center gap-3">
+                                  <FileText className="w-4 h-4 text-muted-foreground" />
+                                  <div>
+                                    <p className="font-medium text-sm">{doc}</p>
+                                    <p className="text-xs text-muted-foreground">
+                                      {uploaded ? uploaded.file.name : "Click to upload or drag and drop"}
+                                    </p>
+                                  </div>
+                                </div>
+                                {uploaded && <CheckCircle className="w-5 h-5 text-success" />}
+                              </div>
+                              <input
+                                type="file"
+                                className="hidden"
+                                onChange={(e) => {
+                                  if (e.target.files?.[0]) {
+                                    const file = e.target.files[0];
+                                    setUploadedDocuments(prev => {
+                                      const filtered = prev.filter(d => d.name !== doc);
+                                      return [...filtered, { name: doc, file }];
+                                    });
+                                    toast.success(`${doc} uploaded`);
+                                  }
+                                }}
+                              />
+                            </label>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -649,7 +693,7 @@ const Admissions = () => {
                 </TableHeader>
                 <TableBody>
                   {filteredAdmissions.map((app) => (
-                    <TableRow key={app.id}>
+                    <TableRow key={app.entity_code}>
                       <TableCell className="font-mono">{app.application_number}</TableCell>
                       <TableCell>
                         <div>

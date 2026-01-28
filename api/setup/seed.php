@@ -85,13 +85,12 @@ class DatabaseSeeder {
         $schoolNames = ['Greenwood Academy', 'Sunrise High School', 'Riverside College', 'Mountain View School', 'Valley Heights Academy'];
         
         for ($i = 0; $i < min($count, count($schoolNames)); $i++) {
-            $stmt = $this->pdo->prepare("INSERT INTO schools (name, address, phone, email, principal_name, created_at) VALUES (?, ?, ?, ?, ?, NOW())");
+            $stmt = $this->pdo->prepare("INSERT INTO schools (name, address, phone, email, created_at) VALUES (?, ?, ?, ?, NOW())");
             $stmt->execute([
                 $schoolNames[$i],
                 ($i + 100) . ' Education Street, City ' . ($i + 1),
                 '+27 ' . rand(10, 99) . ' ' . rand(100, 999) . ' ' . rand(1000, 9999),
-                strtolower(str_replace(' ', '', $schoolNames[$i])) . '@edu.za',
-                $this->randomName()
+                strtolower(str_replace(' ', '', $schoolNames[$i])) . '@edu.za'
             ]);
             $this->schoolIds[] = $this->pdo->lastInsertId();
         }

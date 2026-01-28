@@ -1,0 +1,407 @@
+import React, { useState, useEffect } from 'react';
+import { Send, Clock, Eye, BarChart3, Trash2, Copy } from 'lucide-react';
+import { api } from '@/lib/api';
+import { DashboardLayout } from '@/components/dashboard/DashboardLayout';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { PageErrorBoundary } from '@/components/errors/PageErrorBoundary';
+import { PageLoadingFallback } from '@/components/errors/PageLoadingFallback';
+
+interface Campaign {
+  id: number;
+  name: string;
+  campaign_type: 'sms' | 'email' | 'both';
+  status: 'draft' | 'scheduled' | 'sending' | 'sent' | 'failed';
+  recipient_count: number;
+  sent_count: number;
+  opened_count: number;
+  created_at: string;
+  send_rate?: number;
+  open_rate?: number;
+}
+
+interface ContactGroup {
+  id: number;
+  name: string;
+  member_count: number;
+}
+
+export default function CampaignBuilder() {
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [groups, setGroups] = useState<ContactGroup[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [showBuilder, setShowBuilder] = useState(false);
+  const [selectedTab, setSelectedTab] = useState<'sms' | 'email' | 'both'>('email');
+  const [selectedGroups, setSelectedGroups] = useState<number[]>([]);
+  const [formData, setFormData] = useState({
+    name: '',
+    subject: '',
+    message: '',
+  });
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  const fetchData = async () => {
+    setLoading(true);
+    try {
+      const campaignsRes = await api.get(`/campaigns?school_id=${localStorage.getItem('school_id')}`);
+      setCampaigns(campaignsRes.data?.campaigns || []);
+
+      const groupsRes = await api.get(`/contact-groups?school_id=${localStorage.getItem('school_id')}`);
+      setGroups(groupsRes.data?.groups || []);
+    } catch (error) {
+      console.error('Error fetching data:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCreateCampaign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (selectedGroups.length === 0) {
+      alert('Please select at least one group');
+      return;
+    }
+
+    try {
+      const response = await api.post('/campaigns', {
+        school_id: localStorage.getItem('school_id'),
+        campaign_type: selectedTab,
+        name: formData.name,
+        subject: selectedTab === 'email' ? formData.subject : undefined,
+        message: formData.message,
+        group_ids: selectedGroups,
+        created_by: localStorage.getItem('user_id'),
+      });
+
+      alert('Campaign created! Now preparing recipients...');
+      
+      // Prepare recipients
+      await api.post(`/campaigns/${response.data.id}/prepare-recipients`);
+      
+      setShowBuilder(false);
+      setFormData({ name: '', subject: '', message: '' });
+      setSelectedGroups([]);
+      fetchData();
+    } catch (error) {
+      console.error('Error creating campaign:', error);
+    }
+  };
+
+  const handleSendCampaign = async (campaignId: number) => {
+    if (confirm('Are you sure you want to send this campaign?')) {
+      try {
+        await api.post(`/campaigns/${campaignId}/send`);
+        alert('Campaign sent successfully!');
+        fetchData();
+      } catch (error) {
+        console.error('Error sending campaign:', error);
+      }
+    }
+  };
+
+  const getStatusColor = (status: string) => {
+    switch (status) {
+      case 'draft':
+        return 'bg-slate-100 text-slate-700';
+      case 'scheduled':
+        return 'bg-blue-100 text-blue-700';
+      case 'sending':
+        return 'bg-yellow-100 text-yellow-700';
+      case 'sent':
+        return 'bg-green-100 text-green-700';
+      case 'failed':
+        return 'bg-red-100 text-red-700';
+      default:
+        return 'bg-slate-100 text-slate-700';
+    }
+  };
+
+  const getCampaignTypeIcon = (type: string) => {
+    switch (type) {
+      case 'sms':
+        return '💬';
+      case 'email':
+        return '📧';
+      case 'both':
+        return '📨';
+      default:
+        return '📬';
+    }
+  };
+
+  if (loading && campaigns.length === 0) {
+    return <PageLoadingFallback title="Campaigns" />;
+  }
+
+  return (
+    <PageErrorBoundary pageName="Campaigns">
+      <DashboardLayout>
+        <div className="space-y-6">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="font-display text-3xl font-bold text-foreground">Campaigns</h1>
+            <p className="text-muted-foreground mt-1">Create and manage SMS and email campaigns</p>
+          </div>
+          <Button
+            variant="gold"
+            onClick={() => setShowBuilder(true)}
+          >
+            <Send className="w-4 h-4 mr-2" /> New Campaign
+          </Button>
+        </div>
+
+        {/* Stats */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Card className="border-border">
+            <CardContent className="p-6">
+              <p className="text-muted-foreground text-sm mb-2">Total Campaigns</p>
+            <p className="text-3xl font-bold text-foreground">{campaigns.length}</p>
+            </CardContent>
+          </Card>
+          <Card className="border-border">
+            <CardContent className="p-6">
+              <p className="text-muted-foreground text-sm mb-2">Sent</p>
+              <p className="text-3xl font-bold text-success">{campaigns.filter(c => c.status === 'sent').length}</p>
+            </CardContent>
+          </Card>
+          <Card className="border-border">
+            <CardContent className="p-6">
+              <p className="text-muted-foreground text-sm mb-2">Total Recipients</p>
+              <p className="text-3xl font-bold text-foreground">{campaigns.reduce((sum, c) => sum + c.sent_count, 0)}</p>
+            </CardContent>
+          </Card>
+          <Card className="border-border">
+            <CardContent className="p-6">
+              <p className="text-muted-foreground text-sm mb-2">Avg Open Rate</p>
+              <p className="text-3xl font-bold text-primary">
+                {campaigns.length > 0 ? (campaigns.reduce((sum, c) => sum + (c.open_rate || 0), 0) / campaigns.length).toFixed(1) : 0}%
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Campaigns Table */}
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <table className="w-full">
+            <thead className="bg-slate-50 border-b border-slate-200">
+              <tr>
+                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-700">Campaign</th>
+                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-700">Type</th>
+                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-700">Status</th>
+                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-700">Recipients</th>
+                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-700">Analytics</th>
+                <th className="px-6 py-3 text-right text-sm font-semibold text-slate-700">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={6} className="px-6 py-8 text-center text-slate-500">
+                    Loading campaigns...
+                  </td>
+                </tr>
+              ) : campaigns.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-6 py-8 text-center text-slate-500">
+                    No campaigns yet. Create your first campaign!
+                  </td>
+                </tr>
+              ) : (
+                campaigns.map(campaign => (
+                  <tr key={campaign.id} className="border-t border-slate-200 hover:bg-slate-50 transition">
+                    <td className="px-6 py-4">
+                      <div className="font-medium text-slate-900">{campaign.name}</div>
+                      <div className="text-sm text-slate-600">{new Date(campaign.created_at).toLocaleDateString()}</div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className="text-2xl">{getCampaignTypeIcon(campaign.campaign_type)}</span>
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusColor(campaign.status)}`}>
+                        {campaign.status.charAt(0).toUpperCase() + campaign.status.slice(1)}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="font-medium text-slate-900">{campaign.sent_count}/{campaign.recipient_count}</div>
+                      <div className="text-sm text-slate-600">
+                        {campaign.recipient_count > 0 ? ((campaign.sent_count / campaign.recipient_count) * 100).toFixed(0) : 0}% sent
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="text-sm">
+                        <div className="flex items-center gap-1 text-blue-600">
+                          <Eye size={16} /> {campaign.opened_count} opens
+                        </div>
+                        {campaign.send_rate && (
+                          <div className="text-slate-600">{campaign.send_rate.toFixed(1)}% sent</div>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 text-right">
+                      <div className="flex justify-end gap-2">
+                        {campaign.status === 'draft' && (
+                          <button
+                            onClick={() => handleSendCampaign(campaign.id)}
+                            className="p-2 hover:bg-slate-100 rounded-lg transition text-green-600"
+                            title="Send"
+                          >
+                            <Send size={16} />
+                          </button>
+                        )}
+                        <button className="p-2 hover:bg-slate-100 rounded-lg transition text-slate-600" title="View Analytics">
+                          <BarChart3 size={16} />
+                        </button>
+                        <button className="p-2 hover:bg-slate-100 rounded-lg transition text-slate-600" title="Duplicate">
+                          <Copy size={16} />
+                        </button>
+                        <button className="p-2 hover:bg-slate-100 rounded-lg transition text-red-600" title="Delete">
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Campaign Builder Modal */}
+        {showBuilder && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl shadow-lg max-w-2xl w-full max-h-screen overflow-y-auto p-6">
+            <h2 className="text-2xl font-bold text-slate-900 mb-6">Create New Campaign</h2>
+
+            {/* Campaign Type Tabs */}
+            <div className="flex gap-3 mb-6 border-b border-slate-200">
+              {(['email', 'sms', 'both'] as const).map(type => (
+                <button
+                  key={type}
+                  onClick={() => setSelectedTab(type)}
+                  className={`px-4 py-3 font-medium transition ${
+                    selectedTab === type
+                      ? 'text-indigo-600 border-b-2 border-indigo-600'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {type === 'both' ? '📨 Both SMS & Email' : type === 'email' ? '📧 Email' : '💬 SMS'}
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={handleCreateCampaign} className="space-y-6">
+              {/* Campaign Name */}
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-2">Campaign Name</label>
+                <input
+                  type="text"
+                  required
+                  value={formData.name}
+                  onChange={(e) => setFormData({...formData, name: e.target.value})}
+                  placeholder="e.g., Back to School Announcement"
+                  className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                />
+              </div>
+
+              {/* Email Subject (only for email campaigns) */}
+              {(selectedTab === 'email' || selectedTab === 'both') && (
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-2">Email Subject</label>
+                  <input
+                    type="text"
+                    value={formData.subject}
+                    onChange={(e) => setFormData({...formData, subject: e.target.value})}
+                    placeholder="Email subject line"
+                    className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                  />
+                </div>
+              )}
+
+              {/* Message */}
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-2">Message</label>
+                <textarea
+                  required
+                  value={formData.message}
+                  onChange={(e) => setFormData({...formData, message: e.target.value})}
+                  placeholder={selectedTab === 'sms' ? 'SMS message (160 characters)' : 'Email message'}
+                  rows={selectedTab === 'sms' ? 3 : 6}
+                  className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                />
+                {selectedTab === 'sms' && (
+                  <div className="text-sm text-slate-600 mt-2">
+                    {formData.message.length}/160 characters
+                    {Math.ceil(formData.message.length / 160) > 1 && ` (${Math.ceil(formData.message.length / 160)} SMS)`}
+                  </div>
+                )}
+              </div>
+
+              {/* Select Recipients */}
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-3">Select Recipients</label>
+                <div className="space-y-2 max-h-48 overflow-y-auto border border-slate-300 rounded-lg p-4">
+                  {groups.map(group => (
+                    <label key={group.id} className="flex items-center gap-3 cursor-pointer hover:bg-slate-50 p-2 rounded">
+                      <input
+                        type="checkbox"
+                        checked={selectedGroups.includes(group.id)}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedGroups([...selectedGroups, group.id]);
+                          } else {
+                            setSelectedGroups(selectedGroups.filter(id => id !== group.id));
+                          }
+                        }}
+                        className="w-4 h-4 rounded border-slate-300"
+                      />
+                      <div>
+                        <div className="font-medium text-slate-700">{group.name}</div>
+                        <div className="text-sm text-slate-600">{group.member_count} contacts</div>
+                      </div>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {/* Estimated Cost */}
+              {selectedGroups.length > 0 && (
+                <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
+                  <p className="text-sm text-blue-700">
+                    <strong>Estimated Cost:</strong> {selectedGroups.reduce((sum, id) => sum + (groups.find(g => g.id === id)?.member_count || 0), 0)} recipients
+                  </p>
+                </div>
+              )}
+
+              {/* Buttons */}
+              <div className="flex gap-3 pt-4">
+                <Button
+                  type="submit"
+                  variant="gold"
+                  className="flex-1"
+                >
+                  Create Campaign
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowBuilder(false)}
+                  className="flex-1"
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+        )}
+      </div>
+    </DashboardLayout>
+    </PageErrorBoundary>
+  );
+}

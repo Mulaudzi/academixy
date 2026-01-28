@@ -1,0 +1,5 @@
+# Ignore all files in storage directory except configuration
+*
+!.gitignore
+!.gitkeep
+!README.md

@@ -7,6 +7,8 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class GradeController {
     private $db;
@@ -16,25 +18,35 @@ class GradeController {
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
         $this->auth = new AuthMiddleware();
-        $this->rbac = new RBACMiddleware();
     }
 
     public function index($params = []) {
-        $this->rbac->requirePermission('grades.view');
+        $payload = RBACMiddleware::requirePermission('grades.view');
         
-        $schoolId = isset($params['school_id']) ? (int)$params['school_id'] : null;
+        // CRITICAL: Always enforce school_id for all users
+        $userSchoolId = $payload['school_id'];
+        $userRole = $payload['role'];
+        $userId = $payload['user_id'];
+        
         $studentId = isset($params['student_id']) ? (int)$params['student_id'] : null;
         $classId = isset($params['class_id']) ? (int)$params['class_id'] : null;
         $subjectId = isset($params['subject_id']) ? (int)$params['subject_id'] : null;
         $term = isset($params['term']) ? (int)$params['term'] : null;
         $year = isset($params['year']) ? (int)$params['year'] : null;
 
-        $where = "WHERE 1=1";
-        $bindParams = [];
+        $where = "WHERE g.school_id = ?";
+        $bindParams = [$userSchoolId];
 
-        if ($schoolId) {
-            $where .= " AND g.school_id = ?";
-            $bindParams[] = $schoolId;
+        // Role-based filtering
+        if ($userRole === ROLE_STUDENT) {
+            $where .= " AND g.student_id = ?";
+            $bindParams[] = $userId;
+        } elseif ($userRole === ROLE_PARENT) {
+            $where .= " AND g.student_id IN (SELECT student_id FROM student_parents WHERE parent_id IN (SELECT id FROM parents WHERE user_id = ?))";
+            $bindParams[] = $userId;
+        } elseif ($userRole === ROLE_TEACHER) {
+            $where .= " AND g.class_id IN (SELECT class_id FROM teacher_classes WHERE teacher_id IN (SELECT id FROM teachers WHERE user_id = ?))";
+            $bindParams[] = $userId;
         }
 
         if ($studentId) {
@@ -75,16 +87,20 @@ class GradeController {
                 LEFT JOIN exams e ON g.exam_id = e.id
                 {$where}
                 ORDER BY st.last_name, st.first_name, s.name";
-
         $stmt = $this->db->prepare($sql);
         $stmt->execute($bindParams);
         $grades = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return $this->success($grades, 'Grades retrieved successfully');
+        return ApiResponse::success($grades, 'Grades retrieved successfully');
     }
 
     public function show($id) {
-        $this->rbac->requirePermission('grades.view');
+        $payload = RBACMiddleware::requirePermission('grades.view');
+        
+        // CRITICAL: Verify grade belongs to user's school and respects role boundaries
+        $userSchoolId = $payload['school_id'];
+        $userRole = $payload['role'];
+        $userId = $payload['user_id'];
         
         $sql = "SELECT g.*, 
                 CONCAT(st.first_name, ' ', st.last_name) as student_name,
@@ -95,21 +111,32 @@ class GradeController {
                 LEFT JOIN subjects s ON g.subject_id = s.id
                 LEFT JOIN classes c ON g.class_id = c.id
                 LEFT JOIN exams e ON g.exam_id = e.id
-                WHERE g.id = ?";
+                WHERE g.id = ? AND g.school_id = ?";
+        
+        $bindParams = [$id, $userSchoolId];
+        
+        // Apply role-based filtering
+        if ($userRole === ROLE_STUDENT) {
+            $sql .= " AND g.student_id = ?";
+            $bindParams[] = $userId;
+        } elseif ($userRole === ROLE_PARENT) {
+            $sql .= " AND g.student_id IN (SELECT student_id FROM student_parents WHERE parent_id IN (SELECT id FROM parents WHERE user_id = ?))";
+            $bindParams[] = $userId;
+        }
         
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$id]);
+        $stmt->execute($bindParams);
         $grade = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$grade) {
-            return $this->error('Grade not found', 404);
+            return $this->error('Grade not found or access denied', 404);
         }
 
-        return $this->success($grade, 'Grade retrieved successfully');
+        return ApiResponse::wrap($grade, 'grades');
     }
 
     public function store($data) {
-        $this->rbac->requirePermission('grades.create');
+        RBACMiddleware::requirePermission('grades.create');
         
         $required = ['student_id', 'subject_id', 'class_id', 'marks_obtained', 'school_id'];
         foreach ($required as $field) {
@@ -118,15 +145,15 @@ class GradeController {
             }
         }
 
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         
         // Calculate grade letter and percentage if exam provided
         $percentage = $data['percentage'] ?? 0;
         $gradeLetter = $data['grade_letter'] ?? $this->calculateGrade($percentage);
 
         $sql = "INSERT INTO grades (school_id, student_id, exam_id, subject_id, class_id,
-                marks_obtained, grade_letter, percentage, remarks, term, academic_year, graded_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                marks_obtained, grade_letter, percentage, remarks, term, academic_year, grade_code, graded_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
@@ -141,6 +168,7 @@ class GradeController {
             $data['remarks'] ?? null,
             $data['term'] ?? 1,
             $data['academic_year'] ?? date('Y'),
+            $this->generateCode(),
             $user['user_id']
         ]);
 
@@ -153,18 +181,33 @@ class GradeController {
     }
 
     public function update($id, $data) {
-        $this->rbac->requirePermission('grades.update');
+        $payload = RBACMiddleware::requirePermission('grades.update');
         
-        $stmt = $this->db->prepare("SELECT id FROM grades WHERE id = ?");
-        $stmt->execute([$id]);
-        if (!$stmt->fetch()) {
-            return $this->error('Grade not found', 404);
+        // CRITICAL: Fetch grade with school ID validation
+        $stmt = $this->db->prepare("SELECT * FROM grades WHERE id = ? AND school_id = ?");
+        $stmt->execute([$id, $payload['school_id']]);
+        $grade = $stmt->fetch();
+        
+        if (!$grade) {
+            return $this->error('Grade not found or access denied', 404);
         }
 
-        $user = $this->auth->authenticate();
+        // CRITICAL: If teacher, verify teacher owns this grade (taught the subject/class)
+        if ($payload['role'] === ROLE_TEACHER) {
+            $stmt = $this->db->prepare("
+                SELECT id FROM teachers
+                WHERE user_id = ? 
+                AND id IN (SELECT teacher_id FROM teacher_subjects WHERE subject_id = ?)
+                AND id IN (SELECT teacher_id FROM teacher_classes WHERE class_id = ?)
+            ");
+            $stmt->execute([$payload['user_id'], $grade['subject_id'], $grade['class_id']]);
+            if (!$stmt->fetch()) {
+                return $this->error('Cannot modify grades for subjects/classes you do not teach', 403);
+            }
+        }
 
-        $fields = ['graded_by = ?'];
-        $values = [$user['user_id']];
+        $fields = ['graded_by = ?', 'updated_at = NOW()'];
+        $values = [$payload['user_id']];
 
         $allowedFields = ['marks_obtained', 'grade_letter', 'percentage', 'remarks'];
 
@@ -177,7 +220,7 @@ class GradeController {
 
         $values[] = $id;
 
-        $sql = "UPDATE grades SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ?";
+        $sql = "UPDATE grades SET " . implode(", ", $fields) . " WHERE id = ?";
         $stmt = $this->db->prepare($sql);
 
         if ($stmt->execute($values)) {
@@ -188,9 +231,24 @@ class GradeController {
     }
 
     public function destroy($id) {
-        $this->rbac->requirePermission('grades.delete');
+        $payload = RBACMiddleware::requirePermission('grades.delete');
         
-        $stmt = $this->db->prepare("DELETE FROM grades WHERE id = ?");
+        // CRITICAL: Verify grade exists and belongs to user's school
+        $stmt = $this->db->prepare("SELECT * FROM grades WHERE id = ? AND school_id = ?");
+        $stmt->execute([$id, $payload['school_id']]);
+        $grade = $stmt->fetch();
+        
+        if (!$grade) {
+            return $this->error('Grade not found or access denied', 404);
+        }
+
+        // CRITICAL: Only admin/principal can delete grades, or teacher who created it
+        if ($payload['role'] === ROLE_TEACHER && $grade['graded_by'] !== $payload['user_id']) {
+            return $this->error('Can only delete grades you created', 403);
+        }
+
+        // CRITICAL: Use soft delete (status = 'deleted') instead of hard delete
+        $stmt = $this->db->prepare("UPDATE grades SET status = 'deleted', updated_at = NOW() WHERE id = ?");
 
         if ($stmt->execute([$id])) {
             return $this->success(null, 'Grade deleted successfully');
@@ -200,7 +258,7 @@ class GradeController {
     }
 
     public function getStudentReport($studentId, $params = []) {
-        $this->rbac->requirePermission('grades.view');
+        RBACMiddleware::requirePermission('grades.view');
         
         $term = isset($params['term']) ? (int)$params['term'] : null;
         $year = isset($params['year']) ? (int)$params['year'] : date('Y');
@@ -244,8 +302,7 @@ class GradeController {
 
         $averagePercentage = $count > 0 ? $totalPercentage / $count : 0;
 
-        return $this->success([
-            'student' => $student,
+        return ApiResponse::wrap(['student' => $student,
             'grades' => $grades,
             'summary' => [
                 'total_subjects' => count(array_unique(array_column($grades, 'subject_id'))),
@@ -256,7 +313,7 @@ class GradeController {
     }
 
     public function getClassReport($classId, $params = []) {
-        $this->rbac->requirePermission('grades.view');
+        RBACMiddleware::requirePermission('grades.view');
         
         $term = isset($params['term']) ? (int)$params['term'] : null;
         $year = isset($params['year']) ? (int)$params['year'] : date('Y');
@@ -301,7 +358,7 @@ class GradeController {
             $rankings[] = $row;
         }
 
-        return $this->success($rankings, 'Class report generated successfully');
+        return ApiResponse::wrap($rankings, 'grades');
     }
 
     private function calculateGrade($percentage) {
@@ -311,6 +368,15 @@ class GradeController {
         if ($percentage >= 50) return 'D';
         if ($percentage >= 40) return 'E';
         return 'F';
+    }
+
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
     }
 
     private function success($data, $message = 'Success', $code = 200) {

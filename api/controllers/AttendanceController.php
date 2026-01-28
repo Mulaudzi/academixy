@@ -5,6 +5,8 @@
 
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class AttendanceController {
     private $db;
@@ -90,14 +92,11 @@ class AttendanceController {
         $stmt->execute($bindings);
         $attendance = $stmt->fetchAll();
 
-        return $this->success([
-            'attendance' => $attendance,
-            'meta' => [
-                'total' => $total,
-                'page' => $page,
-                'limit' => $limit,
-                'pages' => ceil($total / $limit)
-            ]
+        return ApiResponse::success($attendance, 'Attendance records retrieved successfully', [
+            'total' => $total,
+            'page' => $page,
+            'limit' => $limit,
+            'pages' => ceil($total / $limit)
         ]);
     }
 
@@ -120,7 +119,7 @@ class AttendanceController {
             return $this->error('Attendance record not found', 404);
         }
 
-        return $this->success($record);
+        return ApiResponse::wrap($record, 'attendance');
     }
 
     public function store($data) {
@@ -152,8 +151,8 @@ class AttendanceController {
         $stmt = $this->db->prepare("
             INSERT INTO attendance (
                 student_id, school_id, date, status, period,
-                remarks, marked_by, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
+                remarks, attendance_code, marked_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
         ");
         $stmt->execute([
             $data['student_id'],
@@ -162,6 +161,7 @@ class AttendanceController {
             $data['status'],
             $data['period'] ?? 'full_day',
             $data['remarks'] ?? null,
+            $this->generateCode(),
             $payload['user_id']
         ]);
 
@@ -172,7 +172,7 @@ class AttendanceController {
             $this->sendAbsenceNotification($data['student_id'], $data['date']);
         }
 
-        return $this->success(['id' => $id], 'Attendance marked successfully', 201);
+        return ApiResponse::wrap(['id' => $id], 'Attendance marked successfully', 201);
     }
 
     public function bulkStore($data) {
@@ -241,8 +241,7 @@ class AttendanceController {
 
         $this->logAudit($payload['user_id'], 'attendance_bulk', "Marked attendance for {$marked} students on {$date}");
 
-        return $this->success([
-            'marked' => $marked,
+        return ApiResponse::wrap(['marked' => $marked,
             'errors' => $errors
         ], "Attendance marked for {$marked} students");
     }
@@ -333,8 +332,7 @@ class AttendanceController {
             }
         }
 
-        return $this->success([
-            'date' => $date,
+        return ApiResponse::wrap(['date' => $date,
             'class_id' => $classId,
             'students' => $students,
             'summary' => $summary
@@ -376,8 +374,7 @@ class AttendanceController {
             );
         }
 
-        return $this->success([
-            'records' => $records,
+        return ApiResponse::wrap(['records' => $records,
             'stats' => $stats,
             'period' => ['start' => $startDate, 'end' => $endDate]
         ]);
@@ -420,8 +417,7 @@ class AttendanceController {
         $stmt->execute($bindings);
         $report = $stmt->fetchAll();
 
-        return $this->success([
-            'report' => $report,
+        return ApiResponse::wrap(['report' => $report,
             'period' => ['start' => $startDate, 'end' => $endDate]
         ]);
     }
@@ -454,12 +450,24 @@ class AttendanceController {
         }
     }
 
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
+    }
+
     private function logAudit($userId, $action, $details) {
+        // Generate unique identifier (13 characters: alphanumeric)
+        $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
+        
         $stmt = $this->db->prepare("
-            INSERT INTO audit_logs (user_id, action, details, ip_address, created_at)
-            VALUES (?, ?, ?, ?, NOW())
+            INSERT INTO audit_logs (log_code, user_id, action, details, ip_address, created_at)
+            VALUES (?, ?, ?, ?, ?, NOW())
         ");
-        $stmt->execute([$userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
+        $stmt->execute([$logCode, $userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
     }
 
     private function success($data, $message = 'Success', $code = 200) {

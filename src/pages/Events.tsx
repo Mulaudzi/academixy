@@ -46,7 +46,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import api from "@/lib/api";
 
 interface SchoolEvent {
-  id: string;
+  entity_code: string;
   title: string;
   description: string;
   date: string;
@@ -333,7 +333,7 @@ const Events = () => {
         {/* Events Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredEvents.map((event) => (
-            <Card key={event.id} className="hover:shadow-lg transition-shadow">
+            <Card key={event.entity_code} className="hover:shadow-lg transition-shadow">
               <CardHeader className="pb-3">
                 <div className="flex items-start justify-between">
                   <div>

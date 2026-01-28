@@ -83,20 +83,20 @@ export const DeveloperWidgets = () => {
         lastBackup="2 hours ago"
       />
 
-      <ApiErrorWidget onRefresh={() => {}} onViewAll={() => navigate("/dashboard/developer/api-tester")} />
+      <ApiErrorWidget onRefresh={() => {}} onViewAll={() => navigate("/dashboard/developer")} />
 
       <MetricChart
         title="System Health Trend"
         subtitle="Uptime: 99.9% | Active Sessions: 45"
         data={systemHealthData}
         type="area"
-        onViewMore={() => navigate("/dashboard/developer/api-tester")}
+        onViewMore={() => navigate("/dashboard/developer")}
       />
 
       <ActivityList
         title="Recent System Logs"
         activities={recentLogs}
-        viewAllHref="/dashboard/developer/api-tester"
+        viewAllHref="/dashboard/developer"
       />
 
       <MetricChart
@@ -104,7 +104,7 @@ export const DeveloperWidgets = () => {
         subtitle={`Total: ${databaseStats.reduce((s, d) => s + d.value, 0).toLocaleString()}`}
         data={databaseStats}
         type="bar"
-        onViewMore={() => navigate("/dashboard/developer/schema")}
+        onViewMore={() => navigate("/dashboard/developer")}
       />
 
       <div className="lg:col-span-2">
@@ -138,9 +138,9 @@ export const DeveloperWidgets = () => {
         insights={[
           { id: 1, label: "API Response Time", value: "Avg: 120ms", type: "info" },
           { id: 2, label: "Queries per minute", value: "120 qpm", type: "info" },
-          { id: 3, label: "Run Test Agent", type: "action", actionLabel: "Start Tests" },
+          { id: 3, label: "Run Comprehensive Tests", type: "action", actionLabel: "Start Tests" },
         ]}
-        onViewProfile={() => navigate("/dashboard/developer/test-agent")}
+        onViewProfile={() => navigate("/dashboard/developer")}
       />
 
       <MessagesWidget onViewAll={() => navigate("/dashboard/notification-logs")} />

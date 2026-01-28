@@ -34,9 +34,11 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAuth } from "@/contexts/AuthContext";
+import { StudentAttendanceView } from "@/components/dashboard/StudentAttendanceView";
 
 interface AttendanceRecord {
-  id: string;
+  entity_code: string;
   studentId: string;
   studentName: string;
   studentCode: string;
@@ -48,7 +50,7 @@ interface AttendanceRecord {
 }
 
 interface StudentAttendance {
-  id: string;
+  entity_code: string;
   studentId: string;
   name: string;
   class: string;
@@ -77,12 +79,20 @@ const mockAttendanceHistory: AttendanceRecord[] = [
 ];
 
 const Attendance = () => {
+  const { user } = useAuth();
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split("T")[0]);
   const [selectedClass, setSelectedClass] = useState<string>("Grade 10A");
   const [students, setStudents] = useState<StudentAttendance[]>(mockStudents);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const { toast } = useToast();
+
+  // If user is a student, show student attendance view
+  if (user?.role === "student") {
+    return <StudentAttendanceView />;
+  }
+
+  // Otherwise show teacher/staff view
 
   const filteredStudents = students.filter((student) => {
     const matchesSearch = student.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -294,7 +304,7 @@ const Attendance = () => {
                   <TableBody>
                     {filteredStudents.map((student, index) => (
                       <motion.tr
-                        key={student.id}
+                        key={student.entity_code}
                         initial={{ opacity: 0, y: 10 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: index * 0.03 }}
@@ -400,7 +410,7 @@ const Attendance = () => {
                   <TableBody>
                     {mockAttendanceHistory.map((record, index) => (
                       <motion.tr
-                        key={record.id}
+                        key={record.entity_code}
                         initial={{ opacity: 0, y: 10 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: index * 0.03 }}

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import {
   Heart,
   Plus,
@@ -7,6 +8,7 @@ import {
   Activity,
   Pill,
   FileText,
+  Eye,
   Edit,
   Trash2,
   MoreVertical,
@@ -58,7 +60,7 @@ import { ExportDropdown } from "@/components/export/ExportDropdown";
 import api from "@/lib/api";
 
 interface HealthRecord {
-  id: string;
+  entity_code: string;
   studentId: string;
   studentName: string;
   class: string;
@@ -75,7 +77,7 @@ interface HealthRecord {
 }
 
 interface HealthIncident {
-  id: string;
+  entity_code: string;
   studentId: string;
   studentName: string;
   date: string;
@@ -141,7 +143,7 @@ const Health = () => {
   };
 
   const handleSaveEdit = (updatedRecord: HealthRecord) => {
-    setRecords(records.map((r) => r.id === updatedRecord.id ? updatedRecord : r));
+    setRecords(records.map((r) => r.id === updatedRecord.entity_code ? updatedRecord : r));
   };
 
   const handleDeleteClick = (record: HealthRecord) => {
@@ -260,7 +262,7 @@ const Health = () => {
                     <Select>
                       <SelectTrigger><SelectValue placeholder="Select student" /></SelectTrigger>
                       <SelectContent>
-                        {records.map((r) => (<SelectItem key={r.id} value={r.studentId}>{r.studentName}</SelectItem>))}
+                        {records.map((r) => (<SelectItem key={r.entity_code} value={r.studentId}>{r.studentName}</SelectItem>))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -421,7 +423,7 @@ const Health = () => {
                   </TableHeader>
                   <TableBody>
                     {filteredRecords.map((record) => (
-                      <TableRow key={record.id}>
+                      <TableRow key={record.entity_code}>
                         <TableCell>
                           <div>
                             <p className="font-medium">{record.studentName}</p>
@@ -459,6 +461,11 @@ const Health = () => {
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><MoreVertical className="w-4 h-4" /></Button></DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
+                              <DropdownMenuItem asChild>
+                                <Link to={`/dashboard/health/${record.entity_code}`}>
+                                  <Eye className="w-4 h-4 mr-2" /> View
+                                </Link>
+                              </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => handleEdit(record)}><Edit className="w-4 h-4 mr-2" /> Edit</DropdownMenuItem>
                               <DropdownMenuItem onClick={() => handleDeleteClick(record)} className="text-destructive"><Trash2 className="w-4 h-4 mr-2" /> Delete</DropdownMenuItem>
                             </DropdownMenuContent>
@@ -489,7 +496,7 @@ const Health = () => {
                   </TableHeader>
                   <TableBody>
                     {incidents.map((incident) => (
-                      <TableRow key={incident.id}>
+                      <TableRow key={incident.entity_code}>
                         <TableCell>{new Date(incident.date).toLocaleDateString()}</TableCell>
                         <TableCell className="font-medium">{incident.studentName}</TableCell>
                         <TableCell><Badge variant={getTypeColor(incident.type)}>{incident.type}</Badge></TableCell>

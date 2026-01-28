@@ -1,0 +1,378 @@
+<?php
+
+/**
+ * School Controller
+ * Manages school CRUD operations and multi-school functionality
+ */
+
+require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+
+class SchoolController {
+    private $db;
+    private $apiResponse;
+    private $identifierService;
+
+    public function __construct() {
+        $this->db = getDB();
+        $this->apiResponse = new ApiResponse();
+        $this->identifierService = new IdentifierService();
+    }
+
+    /**
+     * List all schools (admin only or user's accessible schools)
+     */
+    public function index($params = []) {
+        $payload = RBACMiddleware::requirePermission('schools.view');
+
+        $page = max(1, intval($params['page'] ?? 1));
+        $limit = min(MAX_PAGE_SIZE, max(1, intval($params['limit'] ?? DEFAULT_PAGE_SIZE)));
+        $offset = ($page - 1) * $limit;
+        $search = $params['search'] ?? '';
+        $status = $params['status'] ?? '';
+
+        $where = [];
+        $bindings = [];
+
+        // If not super admin, only show accessible schools
+        if ($payload['role'] !== ROLE_ADMIN) {
+            $where[] = "s.id IN (SELECT school_id FROM user_school_access WHERE user_id = ?)";
+            $bindings[] = $payload['user_id'];
+        }
+
+        if (!empty($search)) {
+            $where[] = "(s.name LIKE ? OR s.email LIKE ? OR s.phone LIKE ? OR s.school_code LIKE ?)";
+            $searchTerm = "%{$search}%";
+            $bindings = array_merge($bindings, [$searchTerm, $searchTerm, $searchTerm, $searchTerm]);
+        }
+
+        if (!empty($status)) {
+            $where[] = "s.status = ?";
+            $bindings[] = $status;
+        }
+
+        $whereClause = !empty($where) ? "WHERE " . implode(' AND ', $where) : "";
+
+        // Get total
+        $countStmt = $this->db->prepare("SELECT COUNT(*) as total FROM schools s {$whereClause}");
+        $countStmt->execute($bindings);
+        $total = $countStmt->fetch()['total'];
+
+        // Get schools
+        $stmt = $this->db->prepare("
+            SELECT s.*, 
+                   COUNT(DISTINCT st.id) as total_students,
+                   COUNT(DISTINCT t.id) as total_teachers,
+                   COUNT(DISTINCT st2.id) as total_staff
+            FROM schools s
+            LEFT JOIN students st ON s.id = st.school_id
+            LEFT JOIN teachers t ON s.id = t.school_id
+            LEFT JOIN staff st2 ON s.id = st2.school_id
+            {$whereClause}
+            GROUP BY s.id
+            ORDER BY s.name ASC
+            LIMIT {$limit} OFFSET {$offset}
+        ");
+        $stmt->execute($bindings);
+        $schools = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Add codes to response
+        $schools = $this->apiResponse->wrap($schools, 'schools');
+
+        return $this->apiResponse->paginated($schools, $total, $page, $limit);
+    }
+
+    /**
+     * Get single school by code
+     */
+    public function show($schoolCode) {
+        $payload = RBACMiddleware::requirePermission('schools.view');
+
+        $schoolId = $this->identifierService->getSchoolIdByCode($schoolCode);
+        if (!$schoolId) {
+            return $this->apiResponse->error('School not found', 'NOT_FOUND');
+        }
+
+        // Check access
+        if ($payload['role'] !== ROLE_ADMIN) {
+            $access = $this->db->prepare("
+                SELECT id FROM user_school_access 
+                WHERE user_id = ? AND school_id = ?
+            ");
+            $access->execute([$payload['user_id'], $schoolId]);
+            if (!$access->fetch()) {
+                return $this->apiResponse->error('Access denied', 'FORBIDDEN');
+            }
+        }
+
+        $stmt = $this->db->prepare("
+            SELECT s.*,
+                   COUNT(DISTINCT st.id) as total_students,
+                   COUNT(DISTINCT t.id) as total_teachers,
+                   COUNT(DISTINCT st2.id) as total_staff,
+                   COUNT(DISTINCT c.id) as total_classes
+            FROM schools s
+            LEFT JOIN students st ON s.id = st.school_id
+            LEFT JOIN teachers t ON s.id = t.school_id
+            LEFT JOIN staff st2 ON s.id = st2.school_id
+            LEFT JOIN classes c ON s.id = c.school_id
+            WHERE s.id = ?
+            GROUP BY s.id
+        ");
+        $stmt->execute([$schoolId]);
+        $school = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$school) {
+            return $this->apiResponse->error('School not found', 'NOT_FOUND');
+        }
+
+        $school = $this->apiResponse->wrap($school, 'schools');
+        return $this->apiResponse->success($school);
+    }
+
+    /**
+     * Create new school
+     */
+    public function store($params) {
+        RBACMiddleware::requirePermission('schools.create');
+        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_SUPER_ADMIN]);
+
+        $this->validate($params, [
+            'name' => 'required|string|max:255',
+            'email' => 'required|email',
+            'phone' => 'required|string|max:20',
+            'address' => 'required|string',
+            'city' => 'required|string',
+            'state' => 'required|string',
+            'country' => 'required|string',
+            'postal_code' => 'required|string',
+            'school_group_id' => 'nullable|integer',
+        ]);
+
+        try {
+            $stmt = $this->db->prepare("
+                INSERT INTO schools (
+                    name, email, phone, address, city, state, 
+                    country, postal_code, school_group_id, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
+            ");
+
+            $stmt->execute([
+                $params['name'],
+                $params['email'],
+                $params['phone'],
+                $params['address'],
+                $params['city'],
+                $params['state'],
+                $params['country'],
+                $params['postal_code'],
+                $params['school_group_id'] ?? null,
+            ]);
+
+            $schoolId = $this->db->lastInsertId();
+            $school = $this->getSchoolById($schoolId);
+            $school = $this->apiResponse->wrap($school, 'schools');
+
+            return $this->apiResponse->success($school, 'School created successfully');
+        } catch (Exception $e) {
+            return $this->apiResponse->error('Failed to create school: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Update school
+     */
+    public function update($schoolCode, $params) {
+        RBACMiddleware::requirePermission('schools.edit');
+
+        $schoolId = $this->identifierService->getSchoolIdByCode($schoolCode);
+        if (!$schoolId) {
+            return $this->apiResponse->error('School not found', 'NOT_FOUND');
+        }
+
+        $payload = RBACMiddleware::getPayload();
+        if ($payload['role'] !== ROLE_ADMIN && $payload['role'] !== ROLE_SUPER_ADMIN) {
+            return $this->apiResponse->error('Access denied', 'FORBIDDEN');
+        }
+
+        try {
+            $updates = [];
+            $bindings = [];
+
+            $updateableFields = [
+                'name', 'email', 'phone', 'address', 'city', 'state',
+                'country', 'postal_code', 'status', 'school_group_id'
+            ];
+
+            foreach ($updateableFields as $field) {
+                if (isset($params[$field])) {
+                    $updates[] = "`{$field}` = ?";
+                    $bindings[] = $params[$field];
+                }
+            }
+
+            if (empty($updates)) {
+                return $this->apiResponse->error('No fields to update');
+            }
+
+            $updates[] = "updated_at = NOW()";
+            $bindings[] = $schoolId;
+
+            $sql = "UPDATE schools SET " . implode(', ', $updates) . " WHERE id = ?";
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute($bindings);
+
+            $school = $this->getSchoolById($schoolId);
+            $school = $this->apiResponse->wrap($school, 'schools');
+
+            return $this->apiResponse->success($school, 'School updated successfully');
+        } catch (Exception $e) {
+            return $this->apiResponse->error('Failed to update school: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Delete school
+     */
+    public function destroy($schoolCode) {
+        RBACMiddleware::requirePermission('schools.delete');
+        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_SUPER_ADMIN]);
+
+        $schoolId = $this->identifierService->getSchoolIdByCode($schoolCode);
+        if (!$schoolId) {
+            return $this->apiResponse->error('School not found', 'NOT_FOUND');
+        }
+
+        try {
+            // Check if school has critical data
+            $checks = [
+                'students' => "SELECT COUNT(*) FROM students WHERE school_id = ?",
+                'teachers' => "SELECT COUNT(*) FROM teachers WHERE school_id = ?",
+                'staff' => "SELECT COUNT(*) FROM staff WHERE school_id = ?",
+            ];
+
+            foreach ($checks as $entity => $query) {
+                $stmt = $this->db->prepare($query);
+                $stmt->execute([$schoolId]);
+                $count = $stmt->fetchColumn();
+                if ($count > 0) {
+                    return $this->apiResponse->error(
+                        "Cannot delete school with existing {$entity}",
+                        'CONSTRAINT_VIOLATION'
+                    );
+                }
+            }
+
+            // Delete school
+            $stmt = $this->db->prepare("DELETE FROM schools WHERE id = ?");
+            $stmt->execute([$schoolId]);
+
+            return $this->apiResponse->success(null, 'School deleted successfully');
+        } catch (Exception $e) {
+            return $this->apiResponse->error('Failed to delete school: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Get school statistics
+     */
+    public function stats($schoolCode) {
+        $payload = RBACMiddleware::requirePermission('schools.view');
+
+        $schoolId = $this->identifierService->getSchoolIdByCode($schoolCode);
+        if (!$schoolId) {
+            return $this->apiResponse->error('School not found', 'NOT_FOUND');
+        }
+
+        // Check access
+        if ($payload['role'] !== ROLE_ADMIN) {
+            $access = $this->db->prepare("
+                SELECT id FROM user_school_access 
+                WHERE user_id = ? AND school_id = ?
+            ");
+            $access->execute([$payload['user_id'], $schoolId]);
+            if (!$access->fetch()) {
+                return $this->apiResponse->error('Access denied', 'FORBIDDEN');
+            }
+        }
+
+        $stats = [];
+
+        // Students
+        $stmt = $this->db->prepare("SELECT COUNT(*) FROM students WHERE school_id = ?");
+        $stmt->execute([$schoolId]);
+        $stats['total_students'] = intval($stmt->fetchColumn());
+
+        // Teachers
+        $stmt = $this->db->prepare("SELECT COUNT(*) FROM teachers WHERE school_id = ?");
+        $stmt->execute([$schoolId]);
+        $stats['total_teachers'] = intval($stmt->fetchColumn());
+
+        // Staff
+        $stmt = $this->db->prepare("SELECT COUNT(*) FROM staff WHERE school_id = ?");
+        $stmt->execute([$schoolId]);
+        $stats['total_staff'] = intval($stmt->fetchColumn());
+
+        // Classes
+        $stmt = $this->db->prepare("SELECT COUNT(*) FROM classes WHERE school_id = ?");
+        $stmt->execute([$schoolId]);
+        $stats['total_classes'] = intval($stmt->fetchColumn());
+
+        // Pending invoices
+        $stmt = $this->db->prepare("
+            SELECT SUM(total_amount - paid_amount) as pending 
+            FROM invoices 
+            WHERE school_id = ? AND status != 'paid'
+        ");
+        $stmt->execute([$schoolId]);
+        $pending = $stmt->fetch(PDO::FETCH_ASSOC);
+        $stats['pending_payments'] = floatval($pending['pending'] ?? 0);
+
+        return $this->apiResponse->success($stats);
+    }
+
+    /**
+     * Get school by ID (helper)
+     */
+    private function getSchoolById($schoolId) {
+        $stmt = $this->db->prepare("
+            SELECT s.*,
+                   COUNT(DISTINCT st.id) as total_students,
+                   COUNT(DISTINCT t.id) as total_teachers,
+                   COUNT(DISTINCT st2.id) as total_staff
+            FROM schools s
+            LEFT JOIN students st ON s.id = st.school_id
+            LEFT JOIN teachers t ON s.id = t.school_id
+            LEFT JOIN staff st2 ON s.id = st2.school_id
+            WHERE s.id = ?
+            GROUP BY s.id
+        ");
+        $stmt->execute([$schoolId]);
+        return $stmt->fetch(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Validate parameters
+     */
+    private function validate($params, $rules) {
+        // Basic validation - extend as needed
+        foreach ($rules as $field => $rule) {
+            if (strpos($rule, 'required') !== false && !isset($params[$field])) {
+                throw new Exception("Field {$field} is required");
+            }
+        }
+    }
+
+    /**
+     * Response helpers
+     */
+    private function success($data = [], $message = 'Success', $meta = null) {
+        return $this->apiResponse->success($data, $message, $meta);
+    }
+
+    private function error($message = 'Error', $code = null) {
+        return $this->apiResponse->error($message, $code);
+    }
+}

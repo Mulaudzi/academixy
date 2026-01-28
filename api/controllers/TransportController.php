@@ -5,6 +5,8 @@
 
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class TransportController {
     private $db;
@@ -12,20 +14,18 @@ class TransportController {
 
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
-        $this->rbac = new RBACMiddleware();
     }
 
-    // Index method for listing routes (works with or without school_id)
+    // Index method for listing routes (MANDATORY school_id)
     public function index($params = []) {
-        $schoolId = isset($params['school_id']) ? (int)$params['school_id'] : null;
-        
-        $where = "WHERE 1=1";
-        $bindParams = [];
-        
-        if ($schoolId) {
-            $where .= " AND r.school_id = ?";
-            $bindParams[] = $schoolId;
+        // SECURITY: school_id is MANDATORY - no cross-tenant data access
+        if (!isset($params['school_id']) || empty($params['school_id'])) {
+            return $this->error('school_id is required in headers (X-School-ID) or params', 400);
         }
+        
+        $schoolId = (int)$params['school_id'];
+        $where = "WHERE r.school_id = ?";
+        $bindParams = [$schoolId];
         
         $sql = "SELECT r.*, 
                 (SELECT COUNT(*) FROM transport_assignments ta WHERE ta.route_id = r.id AND ta.status = 'active') as student_count,
@@ -42,7 +42,7 @@ class TransportController {
             }
         }
 
-        return $this->success($routes);
+        return ApiResponse::wrap($routes, 'transports');
     }
 
     public function getRoutes($schoolId) {
@@ -61,14 +61,14 @@ class TransportController {
             }
         }
 
-        return $this->success($routes);
+        return ApiResponse::wrap($routes, 'transports');
     }
 
     public function createRoute($data) {
-        $this->rbac->requirePermission('transport.create');
+        RBACMiddleware::requirePermission('transport.create');
         
-        $sql = "INSERT INTO transport_routes (school_id, route_name, description, pickup_points, distance_km, monthly_fee)
-                VALUES (?, ?, ?, ?, ?, ?)";
+        $sql = "INSERT INTO transport_routes (school_id, route_name, description, pickup_points, distance_km, monthly_fee, route_code)
+                VALUES (?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $pickupPoints = json_encode($data['pickup_points'] ?? []);
@@ -78,11 +78,12 @@ class TransportController {
             $data['description'] ?? null,
             $pickupPoints,
             $data['distance_km'] ?? null,
-            $data['monthly_fee'] ?? 0
+            $data['monthly_fee'] ?? 0,
+            $this->generateCode()
         ]);
 
         if ($stmt->rowCount() > 0) {
-            return $this->success(['id' => $this->db->lastInsertId()], 'Route created');
+            return ApiResponse::wrap(['id' => $this->db->lastInsertId()], 'Route created');
         }
 
         return $this->error('Failed to create route', 500);
@@ -98,14 +99,27 @@ class TransportController {
         $stmt->execute([$schoolId]);
         $vehicles = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
-        return $this->success($vehicles);
+        return ApiResponse::wrap($vehicles, 'transports');
     }
 
     public function createVehicle($data) {
-        $this->rbac->requirePermission('transport.create');
+        RBACMiddleware::requirePermission('transport.create');
         
-        $sql = "INSERT INTO transport_vehicles (school_id, route_id, vehicle_number, vehicle_type, capacity, driver_name, driver_phone, driver_license, assistant_name, assistant_phone, insurance_expiry, fitness_expiry)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        // Validate required fields
+        if (!isset($data['school_id']) || empty($data['school_id'])) {
+            return $this->error('school_id is required', 400);
+        }
+        if (!isset($data['vehicle_number']) || empty($data['vehicle_number'])) {
+            return $this->error('vehicle_number is required', 400);
+        }
+        if (!isset($data['capacity']) || empty($data['capacity'])) {
+            return $this->error('capacity is required', 400);
+        }
+
+        // NOTE: Driver information should be managed via DriverController
+        // Vehicle should only store: vehicle details, route assignment, maintenance dates
+        $sql = "INSERT INTO transport_vehicles (school_id, route_id, vehicle_number, vehicle_type, capacity, insurance_expiry, fitness_expiry, vehicle_code, gps_enabled, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
@@ -114,24 +128,44 @@ class TransportController {
             $data['vehicle_number'],
             $data['vehicle_type'] ?? 'bus',
             $data['capacity'],
-            $data['driver_name'] ?? null,
-            $data['driver_phone'] ?? null,
-            $data['driver_license'] ?? null,
-            $data['assistant_name'] ?? null,
-            $data['assistant_phone'] ?? null,
             $data['insurance_expiry'] ?? null,
-            $data['fitness_expiry'] ?? null
+            $data['fitness_expiry'] ?? null,
+            $this->generateCode(),
+            $data['gps_enabled'] ?? false,
+            $data['status'] ?? 'active'
         ]);
 
         if ($stmt->rowCount() > 0) {
-            return $this->success(['id' => $this->db->lastInsertId()], 'Vehicle added');
+            $vehicleId = $this->db->lastInsertId();
+            return ApiResponse::wrap(['id' => $vehicleId], 'Vehicle added successfully. Assign driver via DriverController');
         }
 
         return $this->error('Failed to add vehicle', 500);
     }
 
     public function assignStudent($data) {
-        $this->rbac->requirePermission('transport.assign');
+        RBACMiddleware::requirePermission('transport.assign');
+        
+        // SECURITY: Verify route and student belong to same school
+        if (!isset($data['school_id']) || empty($data['school_id'])) {
+            return $this->error('school_id is required', 400);
+        }
+        
+        $schoolId = (int)$data['school_id'];
+        
+        // Verify route belongs to this school
+        $stmt = $this->db->prepare("SELECT id FROM transport_routes WHERE id = ? AND school_id = ?");
+        $stmt->execute([$data['route_id'], $schoolId]);
+        if (!$stmt->fetch()) {
+            return $this->error('Route not found or does not belong to your school', 403);
+        }
+        
+        // Verify student belongs to this school
+        $stmt = $this->db->prepare("SELECT id FROM students WHERE id = ? AND school_id = ?");
+        $stmt->execute([$data['student_id'], $schoolId]);
+        if (!$stmt->fetch()) {
+            return $this->error('Student not found or does not belong to your school', 403);
+        }
         
         $sql = "INSERT INTO transport_assignments (student_id, route_id, vehicle_id, pickup_point, pickup_time, drop_time, start_date)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -167,7 +201,51 @@ class TransportController {
         $stmt->execute([$routeId]);
         $students = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
-        return $this->success($students);
+        return ApiResponse::wrap($students, 'transports');
+    }
+
+    public function getStats($schoolId) {
+        $payload = RBACMiddleware::requirePermission('transport.view');
+        
+        // Verify school access
+        if ($payload['school_id'] != $schoolId) {
+            return $this->error('Unauthorized', 403);
+        }
+
+        $stats = [
+            'total_routes' => 0,
+            'total_vehicles' => 0,
+            'total_students' => 0,
+            'active_routes' => 0
+        ];
+
+        $sql = "SELECT COUNT(*) as count FROM transport_routes WHERE school_id = ? AND status = 'active'";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([$schoolId]);
+        $stats['active_routes'] = $stmt->fetch(PDO::FETCH_ASSOC)['count'] ?? 0;
+
+        $sql = "SELECT COUNT(*) as count FROM transport_routes WHERE school_id = ?";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([$schoolId]);
+        $stats['total_routes'] = $stmt->fetch(PDO::FETCH_ASSOC)['count'] ?? 0;
+
+        $sql = "SELECT COUNT(*) as count FROM transport_vehicles WHERE school_id = ?";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([$schoolId]);
+        $stats['total_vehicles'] = $stmt->fetch(PDO::FETCH_ASSOC)['count'] ?? 0;
+
+        $sql = "SELECT COUNT(*) as count FROM transport_assignments WHERE status = 'active' AND route_id IN (SELECT id FROM transport_routes WHERE school_id = ?)";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([$schoolId]);
+        $stats['total_students'] = $stmt->fetch(PDO::FETCH_ASSOC)['count'] ?? 0;
+
+        return ApiResponse::wrap($stats, 'transports');
+    }
+
+    private function generateCode() {
+        $timestamp = microtime(true) * 10000;
+        $random = mt_rand(1000, 9999);
+        return 'TR' . substr((int)$timestamp, -8) . $random;
     }
 
     private function success($data, $message = 'Success') {

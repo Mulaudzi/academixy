@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Award,
   Search,
@@ -6,6 +6,7 @@ import {
   TrendingUp,
   TrendingDown,
   BarChart3,
+  Loader2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
@@ -31,116 +32,31 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
+import api from "@/lib/api";
 
-interface StudentGrade {
-  id: string;
-  studentId: string;
-  studentName: string;
-  class: string;
-  subject: string;
-  term: string;
-  assessments: {
-    name: string;
-    score: number;
-    maxScore: number;
-    weight: number;
-  }[];
-  finalGrade: number;
-  letterGrade: string;
-  status: "pass" | "fail" | "pending";
+interface Grade {
+  id: number;
+  student_id: number;
+  subject_id: number;
+  class_id: number;
+  exam_id?: number;
+  student_name: string;
+  student_code: string;
+  subject_name: string;
+  class_name: string;
+  exam_name?: string;
+  marks_obtained: number;
+  grade_letter: string;
+  percentage: number;
+  remarks?: string;
+  term: number;
+  academic_year: number;
+  exam_type?: string;
 }
 
-const mockGrades: StudentGrade[] = [
-  {
-    id: "G001",
-    studentId: "S001",
-    studentName: "Sarah Johnson",
-    class: "Grade 10A",
-    subject: "Mathematics",
-    term: "Term 1",
-    assessments: [
-      { name: "Test 1", score: 78, maxScore: 100, weight: 20 },
-      { name: "Assignment", score: 85, maxScore: 100, weight: 15 },
-      { name: "Mid-term", score: 72, maxScore: 100, weight: 30 },
-      { name: "Final", score: 80, maxScore: 100, weight: 35 },
-    ],
-    finalGrade: 78,
-    letterGrade: "B+",
-    status: "pass",
-  },
-  {
-    id: "G002",
-    studentId: "S001",
-    studentName: "Sarah Johnson",
-    class: "Grade 10A",
-    subject: "English",
-    term: "Term 1",
-    assessments: [
-      { name: "Essay", score: 88, maxScore: 100, weight: 25 },
-      { name: "Oral", score: 90, maxScore: 100, weight: 20 },
-      { name: "Mid-term", score: 85, maxScore: 100, weight: 25 },
-      { name: "Final", score: 87, maxScore: 100, weight: 30 },
-    ],
-    finalGrade: 87,
-    letterGrade: "A",
-    status: "pass",
-  },
-  {
-    id: "G003",
-    studentId: "S002",
-    studentName: "James Johnson",
-    class: "Grade 8B",
-    subject: "Mathematics",
-    term: "Term 1",
-    assessments: [
-      { name: "Test 1", score: 65, maxScore: 100, weight: 20 },
-      { name: "Assignment", score: 70, maxScore: 100, weight: 15 },
-      { name: "Mid-term", score: 58, maxScore: 100, weight: 30 },
-      { name: "Final", score: 62, maxScore: 100, weight: 35 },
-    ],
-    finalGrade: 62,
-    letterGrade: "C",
-    status: "pass",
-  },
-  {
-    id: "G004",
-    studentId: "S003",
-    studentName: "Peter Van Der Merwe",
-    class: "Grade 11A",
-    subject: "Physical Sciences",
-    term: "Term 1",
-    assessments: [
-      { name: "Practical", score: 92, maxScore: 100, weight: 25 },
-      { name: "Test", score: 88, maxScore: 100, weight: 20 },
-      { name: "Mid-term", score: 90, maxScore: 100, weight: 25 },
-      { name: "Final", score: 94, maxScore: 100, weight: 30 },
-    ],
-    finalGrade: 91,
-    letterGrade: "A+",
-    status: "pass",
-  },
-  {
-    id: "G005",
-    studentId: "S004",
-    studentName: "Thabo Nkosi",
-    class: "Grade 9A",
-    subject: "History",
-    term: "Term 1",
-    assessments: [
-      { name: "Essay", score: 45, maxScore: 100, weight: 25 },
-      { name: "Project", score: 50, maxScore: 100, weight: 20 },
-      { name: "Mid-term", score: 42, maxScore: 100, weight: 25 },
-      { name: "Final", score: 48, maxScore: 100, weight: 30 },
-    ],
-    finalGrade: 46,
-    letterGrade: "F",
-    status: "fail",
-  },
-];
-
-const getGradeColor = (grade: number) => {
-  if (grade >= 80) return "text-success";
-  if (grade >= 60) return "text-warning";
+const getGradeColor = (percentage: number) => {
+  if (percentage >= 80) return "text-success";
+  if (percentage >= 60) return "text-warning";
   return "text-destructive";
 };
 
@@ -151,35 +67,70 @@ const getLetterGradeBadge = (letter: string) => {
   return "destructive";
 };
 
+const getGradeStatus = (percentage: number) => {
+  return percentage >= 50 ? "pass" : "fail";
+};
+
 const Grades = () => {
-  const [grades, setGrades] = useState<StudentGrade[]>(mockGrades);
+  const [grades, setGrades] = useState<Grade[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [classFilter, setClassFilter] = useState("all");
   const [subjectFilter, setSubjectFilter] = useState("all");
-  const [termFilter, setTermFilter] = useState("Term 1");
+  const [termFilter, setTermFilter] = useState("");
+
+  useEffect(() => {
+    const fetchGrades = async () => {
+      try {
+        setLoading(true);
+        const response = await api.getGrades({
+          term: termFilter ? parseInt(termFilter) : undefined,
+          class_code: classFilter && classFilter !== "all" ? classFilter : undefined,
+          subject_code: subjectFilter && subjectFilter !== "all" ? subjectFilter : undefined,
+        });
+
+        if (response.success && Array.isArray(response.data)) {
+          setGrades(response.data);
+        } else {
+          setGrades([]);
+          toast.error("Failed to fetch grades");
+        }
+      } catch (error) {
+        console.error("Error fetching grades:", error);
+        setGrades([]);
+        toast.error("Error loading grades");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchGrades();
+  }, [termFilter, classFilter, subjectFilter]);
 
   const filteredGrades = grades.filter((grade) => {
-    const matchesSearch = grade.studentName.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesClass = classFilter === "all" || grade.class === classFilter;
-    const matchesSubject = subjectFilter === "all" || grade.subject === subjectFilter;
-    const matchesTerm = grade.term === termFilter;
-    return matchesSearch && matchesClass && matchesSubject && matchesTerm;
+    const matchesSearch = grade.student_name
+      .toLowerCase()
+      .includes(searchTerm.toLowerCase());
+    return matchesSearch;
   });
 
-  const classes = [...new Set(grades.map((g) => g.class))];
-  const subjects = [...new Set(grades.map((g) => g.subject))];
+  const classes = [...new Set(grades.map((g) => g.class_name).filter(Boolean))];
+  const subjects = [...new Set(grades.map((g) => g.subject_name).filter(Boolean))];
+  const terms = [...new Set(grades.map((g) => g.term))].sort();
 
   const averageGrade = filteredGrades.length
-    ? filteredGrades.reduce((acc, g) => acc + g.finalGrade, 0) / filteredGrades.length
+    ? filteredGrades.reduce((acc, g) => acc + (g.percentage || 0), 0) / filteredGrades.length
     : 0;
 
   const passRate = filteredGrades.length
-    ? (filteredGrades.filter((g) => g.status === "pass").length / filteredGrades.length) * 100
-    : 0;
-
-  const handleExport = () => {
-    toast.success("Grades exported to Excel");
-  };
+    ? (
+        (filteredGrades.filter(
+          (g) => getGradeStatus(g.percentage || 0) === "pass"
+        ).length /
+          filteredGrades.length) *
+        100
+      ).toFixed(0)
+    : "0";
 
   return (
     <DashboardLayout>
@@ -194,14 +145,14 @@ const Grades = () => {
           <ExportDropdown 
             module="grades" 
             data={filteredGrades.map(g => ({
-              studentId: g.studentId,
-              studentName: g.studentName,
-              class: g.class,
-              subject: g.subject,
+              studentId: g.student_code,
+              studentName: g.student_name,
+              class: g.class_name,
+              subject: g.subject_name,
               term: g.term,
-              finalGrade: g.finalGrade,
-              letterGrade: g.letterGrade,
-              status: g.status,
+              finalGrade: g.percentage,
+              letterGrade: g.grade_letter,
+              status: getGradeStatus(g.percentage || 0),
             }))} 
             filename="grades_export" 
           />
@@ -242,7 +193,7 @@ const Grades = () => {
                   <TrendingUp className="w-5 h-5 text-warning" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">{passRate.toFixed(0)}%</p>
+                  <p className="text-2xl font-bold">{passRate}%</p>
                   <p className="text-sm text-muted-foreground">Pass Rate</p>
                 </div>
               </div>
@@ -256,7 +207,7 @@ const Grades = () => {
                 </div>
                 <div>
                   <p className="text-2xl font-bold">
-                    {filteredGrades.filter((g) => g.status === "fail").length}
+                    {filteredGrades.filter((g) => getGradeStatus(g.percentage || 0) === "fail").length}
                   </p>
                   <p className="text-sm text-muted-foreground">At Risk</p>
                 </div>
@@ -278,39 +229,45 @@ const Grades = () => {
                   className="pl-10"
                 />
               </div>
-              <Select value={termFilter} onValueChange={setTermFilter}>
-                <SelectTrigger className="w-[140px]">
-                  <SelectValue placeholder="Term" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Term 1">Term 1</SelectItem>
-                  <SelectItem value="Term 2">Term 2</SelectItem>
-                  <SelectItem value="Term 3">Term 3</SelectItem>
-                  <SelectItem value="Term 4">Term 4</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select value={classFilter} onValueChange={setClassFilter}>
-                <SelectTrigger className="w-[150px]">
-                  <SelectValue placeholder="Class" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Classes</SelectItem>
-                  {classes.map((c) => (
-                    <SelectItem key={c} value={c}>{c}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={subjectFilter} onValueChange={setSubjectFilter}>
-                <SelectTrigger className="w-[180px]">
-                  <SelectValue placeholder="Subject" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Subjects</SelectItem>
-                  {subjects.map((s) => (
-                    <SelectItem key={s} value={s}>{s}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {terms.length > 0 && (
+                <Select value={termFilter} onValueChange={setTermFilter}>
+                  <SelectTrigger className="w-[140px]">
+                    <SelectValue placeholder="Term" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="">All Terms</SelectItem>
+                    {terms.map((t) => (
+                      <SelectItem key={t} value={String(t)}>Term {t}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              {classes.length > 0 && (
+                <Select value={classFilter} onValueChange={setClassFilter}>
+                  <SelectTrigger className="w-[150px]">
+                    <SelectValue placeholder="Class" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Classes</SelectItem>
+                    {classes.map((c) => (
+                      <SelectItem key={c} value={c}>{c}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              {subjects.length > 0 && (
+                <Select value={subjectFilter} onValueChange={setSubjectFilter}>
+                  <SelectTrigger className="w-[180px]">
+                    <SelectValue placeholder="Subject" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Subjects</SelectItem>
+                    {subjects.map((s) => (
+                      <SelectItem key={s} value={s}>{s}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -318,73 +275,71 @@ const Grades = () => {
         {/* Grades Table */}
         <Card>
           <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Student</TableHead>
-                  <TableHead>Class</TableHead>
-                  <TableHead>Subject</TableHead>
-                  <TableHead>Assessments</TableHead>
-                  <TableHead>Final Grade</TableHead>
-                  <TableHead>Letter</TableHead>
-                  <TableHead>Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredGrades.map((grade) => (
-                  <TableRow key={grade.id}>
-                    <TableCell>
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-gradient-hero flex items-center justify-center">
-                          <span className="text-sm font-medium text-primary-foreground">
-                            {grade.studentName.split(" ").map((n) => n[0]).join("")}
-                          </span>
-                        </div>
-                        <div>
-                          <p className="font-medium">{grade.studentName}</p>
-                          <p className="text-sm text-muted-foreground">{grade.studentId}</p>
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell>{grade.class}</TableCell>
-                    <TableCell>{grade.subject}</TableCell>
-                    <TableCell>
-                      <div className="space-y-1">
-                        {grade.assessments.slice(0, 2).map((a) => (
-                          <div key={a.name} className="flex items-center gap-2 text-xs">
-                            <span className="w-16 truncate">{a.name}:</span>
-                            <span className={getGradeColor(a.score)}>{a.score}%</span>
-                          </div>
-                        ))}
-                        {grade.assessments.length > 2 && (
-                          <span className="text-xs text-muted-foreground">
-                            +{grade.assessments.length - 2} more
-                          </span>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        <span className={`text-lg font-bold ${getGradeColor(grade.finalGrade)}`}>
-                          {grade.finalGrade}%
-                        </span>
-                        <Progress value={grade.finalGrade} className="w-20 h-2" />
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={getLetterGradeBadge(grade.letterGrade)}>
-                        {grade.letterGrade}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={grade.status === "pass" ? "default" : "destructive"}>
-                        {grade.status}
-                      </Badge>
-                    </TableCell>
+            {loading ? (
+              <div className="flex items-center justify-center p-8">
+                <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+              </div>
+            ) : filteredGrades.length === 0 ? (
+              <div className="flex items-center justify-center p-8 text-muted-foreground">
+                No grades found
+              </div>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Student</TableHead>
+                    <TableHead>Class</TableHead>
+                    <TableHead>Subject</TableHead>
+                    <TableHead>Marks</TableHead>
+                    <TableHead>Grade</TableHead>
+                    <TableHead>Letter</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Term</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {filteredGrades.map((grade) => (
+                    <TableRow key={grade.id}>
+                      <TableCell>
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-full bg-gradient-hero flex items-center justify-center">
+                            <span className="text-sm font-medium text-primary-foreground">
+                              {grade.student_name.split(" ").map((n) => n[0]).join("").substring(0, 2)}
+                            </span>
+                          </div>
+                          <div>
+                            <p className="font-medium">{grade.student_name}</p>
+                            <p className="text-sm text-muted-foreground">{grade.student_code}</p>
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell>{grade.class_name}</TableCell>
+                      <TableCell>{grade.subject_name}</TableCell>
+                      <TableCell>{grade.marks_obtained}</TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          <span className={`text-lg font-bold ${getGradeColor(grade.percentage || 0)}`}>
+                            {grade.percentage}%
+                          </span>
+                          <Progress value={grade.percentage || 0} className="w-20 h-2" />
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={getLetterGradeBadge(grade.grade_letter || "")}>
+                          {grade.grade_letter}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={getGradeStatus(grade.percentage || 0) === "pass" ? "default" : "destructive"}>
+                          {getGradeStatus(grade.percentage || 0)}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>Term {grade.term}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
           </CardContent>
         </Card>
       </div>

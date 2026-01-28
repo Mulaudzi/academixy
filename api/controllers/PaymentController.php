@@ -7,6 +7,8 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class PaymentController {
     private $db;
@@ -16,27 +18,25 @@ class PaymentController {
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
         $this->auth = new AuthMiddleware();
-        $this->rbac = new RBACMiddleware();
     }
 
     public function index($params = []) {
-        $this->rbac->requirePermission('payments.view');
+        $payload = RBACMiddleware::requirePermission('payments.view');
         
         $page = isset($params['page']) ? (int)$params['page'] : 1;
         $limit = isset($params['limit']) ? min((int)$params['limit'], 100) : 20;
         $offset = ($page - 1) * $limit;
-        $schoolId = isset($params['school_id']) ? (int)$params['school_id'] : null;
         $status = isset($params['status']) ? trim($params['status']) : '';
         $startDate = isset($params['start_date']) ? $params['start_date'] : null;
         $endDate = isset($params['end_date']) ? $params['end_date'] : null;
+        
+        // CRITICAL: Always enforce school_id for user's school
+        $userSchoolId = $payload['school_id'];
+        $userRole = $payload['role'];
+        $userId = $payload['user_id'];
 
-        $where = "WHERE 1=1";
-        $bindParams = [];
-
-        if ($schoolId) {
-            $where .= " AND p.school_id = ?";
-            $bindParams[] = $schoolId;
-        }
+        $where = "WHERE p.school_id = ?";
+        $bindParams = [$userSchoolId];
 
         if ($status) {
             $where .= " AND p.status = ?";
@@ -51,6 +51,12 @@ class PaymentController {
         if ($endDate) {
             $where .= " AND p.payment_date <= ?";
             $bindParams[] = $endDate;
+        }
+        
+        // Role-based filtering
+        if ($userRole === ROLE_PARENT) {
+            $where .= " AND p.student_id IN (SELECT student_id FROM student_parents WHERE parent_id IN (SELECT id FROM parents WHERE user_id = ?))";
+            $bindParams[] = $userId;
         }
 
         // Count
@@ -88,8 +94,7 @@ class PaymentController {
         $statsStmt->execute($bindParams);
         $stats = $statsStmt->fetch(PDO::FETCH_ASSOC);
 
-        return $this->success([
-            'payments' => $payments,
+        return ApiResponse::wrap(['payments' => $payments,
             'stats' => $stats,
             'pagination' => [
                 'total' => $total,
@@ -101,7 +106,7 @@ class PaymentController {
     }
 
     public function show($id) {
-        $this->rbac->requirePermission('payments.view');
+        $payload = RBACMiddleware::requirePermission('payments.view');
         
         $sql = "SELECT p.*, 
                 CONCAT(st.first_name, ' ', st.last_name) as student_name,
@@ -114,21 +119,21 @@ class PaymentController {
                 LEFT JOIN invoices i ON p.invoice_id = i.id
                 LEFT JOIN parents pr ON p.parent_id = pr.id
                 LEFT JOIN users u ON p.processed_by = u.id
-                WHERE p.id = ?";
+                WHERE p.id = ? AND p.school_id = ?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$id]);
+        $stmt->execute([$id, $payload['school_id']]);
         $payment = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$payment) {
             return $this->error('Payment not found', 404);
         }
 
-        return $this->success($payment, 'Payment retrieved successfully');
+        return ApiResponse::wrap($payment, 'payments');
     }
 
     public function store($data) {
-        $this->rbac->requirePermission('payments.create');
+        RBACMiddleware::requirePermission('payments.create');
         
         $required = ['student_id', 'amount', 'payment_date', 'school_id'];
         foreach ($required as $field) {
@@ -141,16 +146,17 @@ class PaymentController {
             return $this->error('Amount must be greater than zero', 400);
         }
 
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
         $paymentNumber = 'PAY' . date('Ymd') . str_pad(rand(1, 9999), 4, '0', STR_PAD_LEFT);
+        $paymentCode = $this->generateCode();
 
         $this->db->beginTransaction();
 
         try {
             $sql = "INSERT INTO payments (payment_number, school_id, invoice_id, student_id, parent_id,
                     amount, payment_date, payment_method, reference, gateway_reference, bank_name,
-                    status, notes, processed_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    payment_code, status, notes, processed_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             
             $stmt = $this->db->prepare($sql);
             $stmt->execute([
@@ -165,6 +171,7 @@ class PaymentController {
                 $data['reference'] ?? null,
                 $data['gateway_reference'] ?? null,
                 $data['bank_name'] ?? null,
+                $paymentCode,
                 $data['status'] ?? 'completed',
                 $data['notes'] ?? null,
                 $user['user_id']
@@ -201,7 +208,7 @@ class PaymentController {
     }
 
     public function update($id, $data) {
-        $this->rbac->requirePermission('payments.update');
+        RBACMiddleware::requirePermission('payments.update');
         
         $stmt = $this->db->prepare("SELECT * FROM payments WHERE id = ?");
         $stmt->execute([$id]);
@@ -241,7 +248,7 @@ class PaymentController {
     }
 
     public function refund($id, $data) {
-        $this->rbac->requirePermission('payments.refund');
+        RBACMiddleware::requirePermission('payments.refund');
         
         $stmt = $this->db->prepare("SELECT * FROM payments WHERE id = ?");
         $stmt->execute([$id]);
@@ -255,7 +262,7 @@ class PaymentController {
             return $this->error('Only completed payments can be refunded', 400);
         }
 
-        $user = $this->auth->authenticate();
+        $user = AuthMiddleware::authenticate();
 
         $this->db->beginTransaction();
 
@@ -324,14 +331,26 @@ class PaymentController {
     }
 
     private function logAudit($action, $entityType, $entityId) {
-        $user = $this->auth->authenticate();
+        // Generate unique identifier (13 characters: alphanumeric)
+        $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
+        
+        $user = AuthMiddleware::authenticate();
         $userId = $user ? $user['user_id'] : null;
         
         $stmt = $this->db->prepare(
-            "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, ip_address) VALUES (?, ?, ?, ?, ?)"
+            "INSERT INTO audit_logs (log_code, user_id, action, entity_type, entity_id, ip_address) VALUES (?, ?, ?, ?, ?, ?)"
         );
         $ip = $_SERVER['REMOTE_ADDR'] ?? null;
-        $stmt->execute([$userId, $action, $entityType, $entityId, $ip]);
+        $stmt->execute([$logCode, $userId, $action, $entityType, $entityId, $ip]);
+    }
+
+    private function generateCode() {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        $code = '';
+        for ($i = 0; $i < 13; $i++) {
+            $code .= $chars[rand(0, strlen($chars) - 1)];
+        }
+        return $code;
     }
 
     private function success($data, $message = 'Success', $code = 200) {

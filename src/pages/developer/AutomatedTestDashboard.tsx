@@ -253,8 +253,8 @@ const AutomatedTestDashboard = () => {
     }
   };
 
-  const getCategoryIcon = (category: TestCategory) => {
-    const icons: Record<TestCategory, React.ReactNode> = {
+  const getCategoryIcon = (category: any) => {
+    const icons: Record<string, React.ReactNode> = {
       api: <Globe className="w-4 h-4" />,
       auth: <Shield className="w-4 h-4" />,
       database: <Database className="w-4 h-4" />,
@@ -262,6 +262,10 @@ const AutomatedTestDashboard = () => {
       integration: <Zap className="w-4 h-4" />,
       security: <Lock className="w-4 h-4" />,
       performance: <Activity className="w-4 h-4" />,
+      "role-access": <Users className="w-4 h-4" />,
+      "workflow": <BookOpen className="w-4 h-4" />,
+      "data-persistence": <Database className="w-4 h-4" />,
+      "page-rendering": <Layers className="w-4 h-4" />,
     };
     return icons[category] || <FileText className="w-4 h-4" />;
   };
@@ -482,25 +486,34 @@ const AutomatedTestDashboard = () => {
                                         : "bg-muted/30"
                                     }`}
                                   >
-                                    <div className="flex items-start gap-3">
-                                      {getStatusIcon(result.status)}
-                                      <div>
-                                        <p className="font-medium text-sm">{result.name}</p>
-                                        {result.error && (
-                                          <p className="text-xs text-destructive mt-1">
-                                            {result.error}
-                                          </p>
-                                        )}
-                                        {result.details && (
-                                          <p className="text-xs text-muted-foreground mt-1">
-                                            {result.details}
-                                          </p>
-                                        )}
+                                    <div className="flex-1">
+                                      <div className="flex items-start gap-3">
+                                        {getStatusIcon(result.status)}
+                                        <div className="flex-1">
+                                          <p className="font-medium text-sm">{result.name}</p>
+                                          {result.error && (
+                                            <div className="mt-2 p-2 bg-background/50 rounded text-xs text-destructive font-mono">
+                                              <p className="font-semibold mb-1">Error:</p>
+                                              <p>{result.error}</p>
+                                            </div>
+                                          )}
+                                          {(result as any).fix && (
+                                            <div className="mt-2 p-2 bg-success/5 rounded text-xs text-success border border-success/20">
+                                              <p className="font-semibold mb-1">💡 Suggested Fix:</p>
+                                              <p>{(result as any).fix}</p>
+                                            </div>
+                                          )}
+                                          {result.details && (
+                                            <p className="text-xs text-muted-foreground mt-2">
+                                              ℹ️ {result.details}
+                                            </p>
+                                          )}
+                                        </div>
                                       </div>
                                     </div>
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex items-center gap-2 ml-4">
                                       {result.duration && (
-                                        <span className="text-xs text-muted-foreground">
+                                        <span className="text-xs text-muted-foreground whitespace-nowrap">
                                           {result.duration}ms
                                         </span>
                                       )}
@@ -509,7 +522,7 @@ const AutomatedTestDashboard = () => {
                                           variant="ghost"
                                           size="iconSm"
                                           onClick={() => copyToClipboard(
-                                            `${result.name}\n${result.error}\n${result.details || ""}`
+                                            `Test: ${result.name}\nSuite: ${result.suite}\nError: ${result.error}\nDetails: ${result.details || "N/A"}\nFix: ${(result as any).fix || "N/A"}`
                                           )}
                                         >
                                           <Copy className="w-3 h-3" />

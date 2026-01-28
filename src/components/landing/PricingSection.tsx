@@ -8,16 +8,20 @@ const tiers = [
   {
     name: "Essential",
     icon: Sparkles,
-    price: "R5,000",
+    price: "R499",
     period: "/month",
+    annualPrice: "R4,491",
+    annualPeriod: "/year (10% off)",
     description: "Perfect for smaller schools starting their digital transformation journey.",
+    trial: "1 month free trial",
     features: [
       "Up to 300 students",
       "Student & parent management",
       "Basic attendance tracking",
       "Simple gradebook",
       "Fee collection & invoicing",
-      "Email support",
+      "Email notifications",
+      "SMS notifications",
       "Basic reports",
       "Mobile app access",
     ],
@@ -28,44 +32,47 @@ const tiers = [
       "Custom reports",
       "AI predictions",
     ],
-    cta: "Get Started",
+    cta: "Start Trial",
     popular: false,
     highlight: false,
   },
   {
     name: "Prestige",
     icon: Star,
-    price: "R12,500",
+    price: "R999",
     period: "/month",
+    annualPrice: "R10,791",
+    annualPeriod: "/year (10% off)",
     description: "Comprehensive solution for growing private schools seeking excellence.",
+    trial: "1 month free trial",
     features: [
       "Up to 1,000 students",
       "Everything in Essential",
       "Advanced timetabling",
       "Library management",
       "Transport tracking",
-      "SMS notifications",
       "Custom report builder",
       "Analytics dashboard",
       "Multi-user roles",
       "Priority support",
-      "API access",
     ],
     notIncluded: [
       "AI-powered predictions",
       "Multi-campus support",
       "White-label branding",
     ],
-    cta: "Start Free Trial",
+    cta: "Start Trial",
     popular: true,
     highlight: true,
   },
   {
     name: "Legacy",
     icon: Crown,
-    price: "Custom",
-    period: "",
-    description: "Enterprise solution for elite boarding schools and multi-campus institutions.",
+    price: "R799",
+    period: "/month per school",
+    annualPrice: "R7,191",
+    annualPeriod: "/year per school (10% off)",
+    description: "Enterprise solution for elite boarding schools and multi-campus institutions. Price scales with number of schools.",
     features: [
       "Unlimited students",
       "Everything in Prestige",
@@ -82,7 +89,7 @@ const tiers = [
       "On-site training",
     ],
     notIncluded: [],
-    cta: "Contact Sales",
+    cta: "Start Trial",
     popular: false,
     highlight: false,
   },
@@ -162,10 +169,22 @@ export function PricingSection() {
                 </div>
 
                 {/* Price */}
-                <div className="mb-4">
-                  <span className="font-display text-4xl font-bold text-foreground">{tier.price}</span>
-                  <span className="text-muted-foreground font-body">{tier.period}</span>
+                <div className="mb-2">
+                  <div className="mb-3">
+                    <span className="font-display text-4xl font-bold text-foreground">{tier.price}</span>
+                    <span className="text-muted-foreground font-body">{tier.period}</span>
+                  </div>
+                  <div className="text-sm text-muted-foreground border-t pt-3">
+                    <span className="font-semibold text-foreground">{tier.annualPrice}</span>
+                    <span className="text-muted-foreground">{tier.annualPeriod}</span>
+                  </div>
                 </div>
+
+                {tier.trial && (
+                  <p className="text-xs text-success font-semibold font-body mb-4">
+                    ✓ {tier.trial}
+                  </p>
+                )}
 
                 <p className="text-sm text-muted-foreground font-body mb-6">
                   {tier.description}
