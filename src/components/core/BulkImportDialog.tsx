@@ -9,6 +9,7 @@ type ImportResult = { row: number; label: string; status: 'created'|'failed'; me
 type PreviewError = {row:number;message:string};
 type PreviewResponse = {valid:boolean;token?:string;rows:{row:number;values:Record<string,string>}[];errors:PreviewError[]};
 type CommitResponse = {token:string;outcome:'COMMITTED';created:{row:number;code:string;record_id:string}[];count:number};
+type StatusResponse = CommitResponse|{token:string;outcome:'PREVIEWED';retryable:true};
 
 function csvCell(value: string) { return `"${value.replace(/"/g, '""')}"`; }
 
@@ -18,6 +19,8 @@ export function BulkImportDialog({ title, endpoint, fields, onComplete }: { titl
   const [error,setError]=useState('');
   const [running,setRunning]=useState(false);
   const [previewing,setPreviewing]=useState(false);
+  const [recovering,setRecovering]=useState(false);
+  const [recoveryRequired,setRecoveryRequired]=useState(false);
   const [results,setResults]=useState<ImportResult[]>([]);
   const [previewErrors,setPreviewErrors]=useState<PreviewError[]>([]);
   const [importToken,setImportToken]=useState('');
@@ -26,7 +29,7 @@ export function BulkImportDialog({ title, endpoint, fields, onComplete }: { titl
   const headers=useMemo(()=>importFields.map(field=>field.reference?field.key.replace(/_id$/,'_code'):field.key),[importFields]);
 
   const resource=endpoint.replace(/^\//,'');
-  function reset(){previewEpoch.current+=1;setRows([]);setError('');setResults([]);setPreviewErrors([]);setImportToken('');setRunning(false);setPreviewing(false);}
+  function reset(){previewEpoch.current+=1;setRows([]);setError('');setResults([]);setPreviewErrors([]);setImportToken('');setRunning(false);setPreviewing(false);setRecovering(false);setRecoveryRequired(false);}
   function downloadTemplate(){
     const example=importFields.map(field=>!field.required?'':field.type==='date'?'2030-12-31':field.type==='email'?'person@example.test':field.type==='number'?'0':`Example ${field.label}`);
     const blob=new Blob(['\uFEFF'+headers.map(csvCell).join(',')+'\r\n'+example.map(csvCell).join(',')+'\r\n'],{type:'text/csv;charset=utf-8'});
@@ -45,27 +48,40 @@ export function BulkImportDialog({ title, endpoint, fields, onComplete }: { titl
     }catch(problem){if(epoch===previewEpoch.current)setError(problem instanceof Error?problem.message:'Unable to read this CSV.');}
     finally{if(epoch===previewEpoch.current)setPreviewing(false);}
   }
+  async function finishCommit(data:CommitResponse){
+    const next=data.created.map(created=>{const raw=rows[created.row-2]??{};return {row:created.row,label:[raw.first_name,raw.last_name].filter(Boolean).join(' ')||`Row ${created.row}`,status:'created' as const};});
+    setResults(next);setRecoveryRequired(false);
+    try{if(await onComplete()===false)setError('The import was committed, but the list could not refresh. Refresh the page to see the imported records; do not import the CSV again.');else setError('');}catch{setError('The import was committed, but the list could not refresh. Refresh the page to see the imported records; do not import the CSV again.');}
+  }
+  async function reconcileImport(previewedMessage?:string){
+    if(!importToken||recovering)return;setRecovering(true);
+    try{
+      const response=await api.get<StatusResponse>(`/imports/${resource}/operations/${importToken}`);
+      if(response.data.outcome==='COMMITTED'){await finishCommit(response.data);return;}
+      setRecoveryRequired(false);setError(previewedMessage?`The import was not committed. ${previewedMessage}`:'No committed receipt was found. Retry the same reviewed import; do not create a replacement preview.');
+    }catch{setRecoveryRequired(true);setError('The import outcome still cannot be confirmed. Check this same import token again or retry it; do not start a replacement import.');}
+    finally{setRecovering(false);}
+  }
   async function runImport(){
     if(!rows.length||!importToken||running)return;setRunning(true);setError('');setResults([]);
     try{
       const response=await api.post<CommitResponse>(`/imports/${resource}/commit`,{token:importToken},{headers:{'Idempotency-Key':importToken}});
-      const next=response.data.created.map(created=>{const raw=rows[created.row-2]??{};return {row:created.row,label:[raw.first_name,raw.last_name].filter(Boolean).join(' ')||`Row ${created.row}`,status:'created' as const};});
-      setResults(next);
-      try{if(await onComplete()===false)setError('The import was committed, but the list could not refresh. Refresh the page to see the imported records; do not import the CSV again.');}catch{setError('The import was committed, but the list could not refresh. Refresh the page to see the imported records; do not import the CSV again.');}
-    }catch(problem){setError(problem instanceof Error?problem.message:'The import could not be committed. No rows were created.');}
+      await finishCommit(response.data);
+    }catch(problem){const message=problem instanceof Error?problem.message:'The import request failed';setRecoveryRequired(true);setError('The commit response was not received. Checking the same import token before any replacement import…');await reconcileImport(message);}
     finally{setRunning(false);}
   }
   function downloadFailures(){const lines=['row,message',...previewErrors.map(item=>`${item.row},${csvCell(item.message)}`)];const blob=new Blob(['\uFEFF'+lines.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=`${resource}-import-errors.csv`;link.click();URL.revokeObjectURL(url);}
   const successes=results.filter(result=>result.status==='created').length;
   const failures=results.filter(result=>result.status==='failed').length;
-  return <><Button variant="outline" onClick={()=>setOpen(true)}>Import CSV</Button><Dialog open={open} onOpenChange={next=>{if(!running&&!previewing){setOpen(next);if(!next)reset();}}}><DialogContent className="max-h-[85vh] max-w-3xl overflow-auto"><DialogHeader><DialogTitle>Import {title}</DialogTitle></DialogHeader>
+  return <><Button variant="outline" onClick={()=>setOpen(true)}>Import CSV</Button><Dialog open={open} onOpenChange={next=>{if(!running&&!previewing&&!recovering&&!recoveryRequired){setOpen(next);if(!next)reset();}}}><DialogContent className="max-h-[85vh] max-w-3xl overflow-auto"><DialogHeader><DialogTitle>Import {title}</DialogTitle></DialogHeader>
     <div className="space-y-4"><p className="text-sm text-muted-foreground">Download the template, add up to 200 records, then review before importing. The server validates the whole file and commits it atomically. Imported accounts receive a protected generated password and can use password recovery; passwords are never accepted in CSV files.</p>
       <Button type="button" variant="outline" onClick={downloadTemplate}>Download CSV template</Button>
-      <Input aria-label={`Choose ${title} CSV`} type="file" accept=".csv,text/csv" disabled={running||previewing} onChange={event=>void chooseFile(event.target.files?.[0])}/>
+      <Input aria-label={`Choose ${title} CSV`} type="file" accept=".csv,text/csv" disabled={running||previewing||recovering||recoveryRequired} onChange={event=>void chooseFile(event.target.files?.[0])}/>
       {error&&<p role="alert" className="text-destructive">{error}</p>}
+      {recoveryRequired&&<Button type="button" variant="outline" disabled={recovering||running} onClick={()=>void reconcileImport()}>{recovering?'Checking import status…':'Check this import status'}</Button>}
       {!!previewErrors.length&&<div className="space-y-2"><ul className="list-disc pl-5 text-sm text-destructive">{previewErrors.map((item,index)=><li key={`${item.row}-${index}`}>Row {item.row}: {item.message}</li>)}</ul><Button type="button" variant="outline" onClick={downloadFailures}>Download failure report</Button></div>}
       {!!rows.length&&<div className="space-y-2"><p><strong>{rows.length}</strong> record{rows.length===1?'':'s'} ready. Password values are never displayed in this preview.</p><div className="max-h-52 overflow-auto rounded-md border"><table className="w-full text-sm"><thead><tr><th className="p-2 text-left">Row</th><th className="p-2 text-left">Name</th><th className="p-2 text-left">Email</th></tr></thead><tbody>{rows.slice(0,25).map((row,index)=><tr className="border-t" key={index}><td className="p-2">{index+2}</td><td className="p-2">{[row.first_name,row.last_name].filter(Boolean).join(' ')||'—'}</td><td className="p-2">{row.email||'—'}</td></tr>)}</tbody></table></div>{rows.length>25&&<p className="text-sm text-muted-foreground">Showing the first 25 rows.</p>}</div>}
       {!!results.length&&<div aria-live="polite" className="space-y-2"><p>{successes} created; {failures} failed.</p>{failures>0&&<ul className="list-disc pl-5 text-sm text-destructive">{results.filter(result=>result.status==='failed').map(result=><li key={result.row}>Row {result.row} ({result.label}): {result.message}</li>)}</ul>}</div>}
-      <Button type="button" disabled={!rows.length||!importToken||running||previewing||results.length===rows.length} onClick={()=>void runImport()}>{previewing?'Validating CSV…':running?'Committing import…':'Import reviewed records'}</Button>
+      <Button type="button" disabled={!rows.length||!importToken||running||previewing||recovering||results.length===rows.length} onClick={()=>void runImport()}>{previewing?'Validating CSV…':running?'Committing import…':recoveryRequired?'Retry same import token':'Import reviewed records'}</Button>
     </div></DialogContent></Dialog></>;
 }

@@ -147,6 +147,7 @@ function handleRoute($method, $uri, $params) {
         // ==================== PEOPLE CSV IMPORTS ====================
         'POST:imports/{resource}/preview' => fn($p, $resource) => (new PeopleImportController())->preview($resource, $p),
         'POST:imports/{resource}/commit' => fn($p, $resource) => (new PeopleImportController())->commit($resource, $p),
+        'GET:imports/{resource}/operations/{token}' => fn($p, $resource, $token) => (new PeopleImportController())->status($resource, $token),
         
         // ==================== CLASSES ====================
         'GET:classes' => fn($p) => (new ClassController())->index($p),

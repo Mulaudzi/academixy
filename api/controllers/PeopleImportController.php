@@ -88,6 +88,21 @@ class PeopleImportController {
         }
     }
 
+    public function status(string $resource,string $token): array {
+        $spec=$this->spec($resource);if(!$spec)return $this->fail('Import resource not found',404);$actor=RBACMiddleware::requirePermission($spec['permission']);
+        if(!preg_match('/^[0-9a-f-]{36}$/D',$token))return $this->fail('A valid import token is required',422);
+        header('Cache-Control: private, no-store, max-age=0');header('Pragma: no-cache');
+        $query=$this->db->prepare('SELECT state,response_json FROM people_imports WHERE import_token=? AND actor_user_id=? AND school_id=? AND resource=?');
+        $query->execute([$token,$actor['user_id'],$actor['school_id'],$resource]);$receipt=$query->fetch(PDO::FETCH_ASSOC);
+        if(!$receipt)return $this->fail('Import preview not found',404);
+        if($receipt['state']==='PREVIEWED')return ApiResponse::success(['token'=>$token,'outcome'=>'PREVIEWED','retryable'=>true],'No committed receipt was found; retry the same import token');
+        if($receipt['state']!=='COMMITTED'||!is_string($receipt['response_json'])||$receipt['response_json']==='')return $this->fail('Import receipt is invalid',500);
+        try{$stored=json_decode($receipt['response_json'],true,512,JSON_THROW_ON_ERROR);}catch(JsonException $error){return $this->fail('Import receipt is invalid',500);}
+        $body=$stored['body']??null;
+        if(!is_array($body)||($body['success']??false)!==true||($body['data']['outcome']??null)!=='COMMITTED')return $this->fail('Import receipt is invalid',500);
+        return ApiResponse::success($body['data'],'Committed import receipt recovered');
+    }
+
     private function spec(string $resource): ?array {return self::SPECS[$resource]??null;}
     private function parseCsv(string $csv): array {
         $csv=preg_replace('/^\xEF\xBB\xBF/','',$csv);$stream=fopen('php://temp','r+');fwrite($stream,$csv);rewind($stream);$rows=[];
