@@ -136,7 +136,7 @@ export const menuItems: MenuItem[] = [
       { label: "Parents", href: "/dashboard/parents" },
       { label: "Staff", href: "/dashboard/staff" },
       { label: "Drivers", href: "/dashboard/drivers" },
-      { label: "Import workbook", href: "/dashboard/people-import" },
+      { label: "Import school data", href: "/dashboard/people-import" },
     ],
   },
   // Admin-specific additions

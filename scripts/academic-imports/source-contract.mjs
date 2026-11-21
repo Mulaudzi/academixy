@@ -15,6 +15,7 @@ for(const[file,expected]of[[entry.file,entry.sha256],...Object.entries(entry.dep
 const controller=await read('api/controllers/PeopleImportController.php');
 const rbac=await read('api/middleware/RBACMiddleware.php');
 const dialog=await read('src/components/core/BulkImportDialog.tsx');
+const workbook=await read('src/pages/PeopleWorkbookImport.tsx');
 const apiBoundary=await read('api/index.php');
 for(const resource of ['classes','subjects','admissions']){
   if(!controller.includes(`'${resource}'=>`))throw Error(`${resource} import spec is missing`);
@@ -24,5 +25,7 @@ for(const permission of ['classes.create','subjects.create','admissions.create']
 for(const resource of ['classes','subjects','admissions'])if(!apiBoundary.includes(resource))throw Error(`${resource} commit is missing from the idempotency boundary`);
 for(const page of ['Classes','Subjects','Admissions'])if(!(await read(`src/pages/${page}.tsx`)).includes('importable'))throw Error(`${page} import action is missing`);
 if(!(await read('src/pages/Classes.tsx')).includes('"importKey": "teacher_code"'))throw Error('Class teacher stable-code import mapping is missing');
+for(const resource of ['classes','subjects','admissions'])if(!workbook.includes(`'${resource}'`))throw Error(`${resource} multi-sheet workbook support is missing`);
+if(!workbook.includes('system never guesses links between new rows'))throw Error('Workbook reference boundary is not explained');
 for(const guard of ['date_of_birth cannot be in the future','changed after preview','OUTCOME_UNKNOWN','The import creates only the reviewed records'])if(!(`${controller}\n${dialog}`).includes(guard))throw Error(`Academic import guard is missing: ${guard}`);
 console.log('academic import source contract: PASS');
