@@ -10,6 +10,7 @@ const modules=await readFile('src/config/moduleAvailability.ts','utf8');
 const hub=await readFile('src/pages/Communications/Hub.tsx','utf8');
 const bulk=await readFile('src/pages/BulkMessaging.tsx','utf8');
 const campaigns=await readFile('src/pages/Communications/Campaigns.tsx','utf8');
+const contacts=await readFile('src/pages/Communications/Contacts.tsx','utf8');
 for(const permission of ['templates.view','templates.create','templates.update','templates.delete'])assert.match(controller,new RegExp(permission.replace('.','\\.')));
 assert.match(controller,/WHERE school_id = \?/);assert.match(controller,/\$user\['school_id'\]/);assert.doesNotMatch(controller,/\$data\['school_id'\]/);
 for(const route of ['GET:templates','GET:templates/placeholders','POST:templates','PUT:templates/{id}','DELETE:templates/{id}'])assert.ok(routes.includes(`'${route}'`));
@@ -26,4 +27,5 @@ for(const token of ['{class}','{amount}','{balance}'])assert.ok(!bulk.includes(t
 assert.match(campaigns,/disabled=\{!deliveryEnabled\}/);assert.match(campaigns,/Campaign drafting and recipient preparation are available/);
 for(const handler of ['handleViewAnalytics','handleDuplicate','handleDelete'])assert.ok(campaigns.includes(handler));
 assert.match(campaigns,/api\.delete\(`\/campaigns\/\$\{campaignId\}`\)/);assert.match(campaigns,/role="dialog" aria-label="Campaign analytics"/);
+assert.match(contacts,/useRequestLease/);assert.match(contacts,/Promise\.all/);assert.match(contacts,/selectedGroup===null\?'\/contacts'/);assert.doesNotMatch(contacts,/group_id=\$\{selectedGroup \|\| ''\}/);assert.match(contacts,/role="alert"/);
 console.log('messaging source contract: PASS (local communication management remains available; provider delivery remains fail-closed)');

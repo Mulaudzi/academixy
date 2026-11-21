@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/table';
 import { PageErrorBoundary } from '@/components/errors/PageErrorBoundary';
 import { PageLoadingFallback } from '@/components/errors/PageLoadingFallback';
+import {useRequestLease} from '@/hooks/useRequestLease';
 
 interface Contact {
   id: number;
@@ -41,6 +42,7 @@ export default function ContactsPage() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [groups, setGroups] = useState<ContactGroup[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError,setLoadError]=useState('');
   const [showModal, setShowModal] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -48,6 +50,7 @@ export default function ContactsPage() {
   const [contactFilter, setContactFilter] = useState<'all' | Contact['contact_type']>('all');
   const [selectedGroup, setSelectedGroup] = useState<number | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const beginLoad=useRequestLease(String(selectedGroup??'all'));
   const [formData, setFormData] = useState({
     first_name: '',
     last_name: '',
@@ -58,21 +61,21 @@ export default function ContactsPage() {
   });
 
   const fetchData = useCallback(async () => {
-    setLoading(true);
+    const lease=beginLoad('contacts');setLoading(true);setLoadError('');
     try {
-      // Get contacts
-      const contactsRes = await api.get<{contacts: Contact[]}>(`/contacts?group_id=${selectedGroup || ''}`);
-      setContacts(contactsRes.data?.contacts || []);
-
-      // Get groups
-      const groupsRes = await api.get<{groups: ContactGroup[]}>('/contact-groups');
-      setGroups(groupsRes.data?.groups || []);
+      const path=selectedGroup===null?'/contacts':`/contacts?group_id=${encodeURIComponent(String(selectedGroup))}`;
+      const[contactsRes,groupsRes]=await Promise.all([
+        api.get<{contacts:Contact[]}>(path,{signal:lease.signal}),
+        api.get<{groups:ContactGroup[]}>('/contact-groups',{signal:lease.signal}),
+      ]);
+      if(!lease.current())return;
+      setContacts(contactsRes.data?.contacts||[]);setGroups(groupsRes.data?.groups||[]);
     } catch (error) {
-      console.error('Error fetching data:', error);
+      if(lease.current()){console.error('Error fetching data:',error);setLoadError(error instanceof Error?error.message:'Unable to load contacts');}
     } finally {
-      setLoading(false);
+      if(lease.current())setLoading(false);lease.finish();
     }
-  }, [selectedGroup]);
+  }, [selectedGroup,beginLoad]);
 
   // Fetch contacts and groups
   useEffect(() => {
@@ -143,9 +146,10 @@ export default function ContactsPage() {
       });
       alert(`Import completed: ${response.data?.imported} imported, ${response.data?.skipped} skipped`);
       setShowImport(false);
-      fetchData();
+      await fetchData();
     } catch (error) {
       console.error('Error importing contacts:', error);
+      toast.error(error instanceof Error?error.message:'Unable to import contacts');
     }
   };
 
@@ -188,6 +192,7 @@ export default function ContactsPage() {
             </Button>
           </div>
         </div>
+        {loadError&&<div role="alert" className="flex items-center justify-between gap-4 rounded-lg border border-destructive/40 bg-destructive/5 p-4"><span>{loadError}</span><Button variant="outline" onClick={()=>void fetchData()}>Retry</Button></div>}
 
         {/* Stats */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
