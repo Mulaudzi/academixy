@@ -55,7 +55,8 @@ import { useAuth } from "@/contexts/AuthContext";
 import api from "@/lib/api";
 
 interface Invoice {
-  entity_code: string;
+  id: string;
+  entity_code?: string;
   invoiceNumber: string;
   studentId: string;
   studentName: string;
@@ -106,8 +107,8 @@ const Invoices = () => {
     try {
       const response = await api.getInvoices({});
       if (response.success && response.data) {
-        const invoicesData = Array.isArray(response.data) ? response.data : (response.data as any).invoices || [];
-        setInvoices(invoicesData.map((inv: any) => ({
+        const invoicesData = Array.isArray(response.data) ? response.data : (response.data as { invoices?: Invoice[] }).invoices || [];
+        setInvoices(invoicesData.map((inv) => ({
           id: String(inv.id),
           invoiceNumber: inv.invoice_number || inv.invoiceNumber || `INV-${inv.entity_code}`,
           studentId: String(inv.student_id || inv.studentId),
@@ -156,7 +157,7 @@ const Invoices = () => {
     }));
   };
   
-  const handleUpdateItem = (index: number, field: string, value: any) => {
+  const handleUpdateItem = (index: number, field: string, value: string | number) => {
     setFormData(prev => ({
       ...prev,
       items: prev.items.map((item, i) => i === index ? { ...item, [field]: value } : item)

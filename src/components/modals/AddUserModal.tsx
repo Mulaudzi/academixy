@@ -62,8 +62,8 @@ export function AddUserModal({ isOpen, onClose, onSuccess }: AddUserModalProps) 
     }
     if (!formData.password) {
       newErrors.password = "Password is required";
-    } else if (formData.password.length < 6) {
-      newErrors.password = "Password must be at least 6 characters";
+    } else if (formData.password.length < 10) {
+      newErrors.password = "Password must be at least 10 characters";
     }
     if (!formData.role) {
       newErrors.role = "Role is required";
@@ -80,7 +80,7 @@ export function AddUserModal({ isOpen, onClose, onSuccess }: AddUserModalProps) 
 
     setIsLoading(true);
     try {
-      const response = await api.register({
+      const response = await api.post('/users', {
         first_name: formData.first_name,
         last_name: formData.last_name,
         email: formData.email,
@@ -103,8 +103,8 @@ export function AddUserModal({ isOpen, onClose, onSuccess }: AddUserModalProps) 
       } else {
         toast.error(response.message || "Failed to create user");
       }
-    } catch (error: any) {
-      toast.error(error.message || "Failed to create user");
+    } catch (error: unknown) {
+      toast.error((error instanceof Error ? error.message : String(error)) || "Failed to create user");
     } finally {
       setIsLoading(false);
     }

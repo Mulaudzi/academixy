@@ -1,35 +1,11 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { useRequestLease } from '@/hooks/useRequestLease';
+import { useContext, useState, useEffect, useRef, useCallback, ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "@/lib/api";
 import { toast } from "sonner";
 
-export type UserRole = "developer" | "owner" | "master" | "admin" | "teacher" | "student" | "parent" | "staff";
-
-export interface User {
-  id: number;
-  email: string;
-  first_name: string;
-  last_name: string;
-  role: UserRole;
-  school_id?: number;
-  avatar?: string;
-}
-
-interface AuthContextType {
-  user: User | null;
-  currentViewRole: UserRole;
-  isAuthenticated: boolean;
-  isDeveloper: boolean;
-  isLoading: boolean;
-  login: (email: string, password: string) => Promise<boolean>;
-  logout: () => void;
-  switchRole: (role: UserRole) => void;
-  switchSchool: (schoolId: number) => void;
-  currentSchoolId: number;
-  availableSchools: { id: number; name: string }[];
-}
-
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+export type {User,UserRole} from "./auth-state";
+import {AuthContext,type User,type UserRole} from "./auth-state";
 
 // Role visibility definitions
 export const roleVisibility: Record<UserRole, {
@@ -80,6 +56,7 @@ export const roleVisibility: Record<UserRole, {
     canManage: [],
     canView: ["linked_children", "child_grades", "child_attendance", "child_health", "child_discipline", "fees", "payments"],
   },
+  driver: { sidebar:['dashboard','transport'],widgets:['transport'],canManage:[],canView:['own_transport'] },
   staff: {
     sidebar: ["dashboard", "people_view", "finance", "campus", "advanced", "tasks"],
     widgets: ["tasks", "activities", "payroll_summary", "notifications"],
@@ -102,7 +79,7 @@ export const getSidebarItemsForRole = (role: UserRole): string[] => {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(() => {
     const stored = localStorage.getItem("academixy_user");
-    return stored ? JSON.parse(stored) : null;
+    try { return stored ? JSON.parse(stored) : null; } catch { return null; }
   });
   
   const [currentViewRole, setCurrentViewRole] = useState<UserRole>(() => {
@@ -115,12 +92,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return stored ? parseInt(stored) : 1;
   });
 
-  const [availableSchools] = useState([
-    { id: 1, name: "Greenwood Academy" },
-    { id: 2, name: "Riverside High School" },
-  ]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [sessionEpoch, setSessionEpoch] = useState(0);
+  const sessionRequest = useRef<AbortController | null>(null);
+  const beginSessionRequest = useCallback(() => {
+    sessionRequest.current?.abort();
+    const controller = new AbortController();
+    sessionRequest.current = controller;
+    setSessionEpoch(value => value + 1);
+    return controller;
+  }, []);
+  const userId = user?.id;
+  const beginSchools = useRequestLease(`${userId ?? 'anonymous'}:${currentSchoolId}:${sessionEpoch}`);
+  const [availableSchools,setAvailableSchools] = useState<{id:number;name:string}[]>([]);
+  useEffect(() => {
+    setAvailableSchools([]);
+    if (!userId || isLoading) return;
+    const lease = beginSchools();
+    api.get<{id:number;name:string}[]>('/auth/schools', {signal: lease.signal})
+      .then(response => { if (lease.current()) setAvailableSchools(response.data); })
+      .catch(() => { if (lease.current()) setAvailableSchools([]); })
+      .finally(lease.finish);
+    return lease.cancel;
+  }, [userId, beginSchools, isLoading]);
 
-  const [isLoading, setIsLoading] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    sessionRequest.current = controller;
+    if (!api.getToken()) { setUser(null); setIsLoading(false); }
+    else api.me(controller.signal).then(response => {
+      if (!controller.signal.aborted && sessionRequest.current === controller) {
+        setUser(response.data); if (response.data.school_id) setCurrentSchoolId(response.data.school_id);
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted && sessionRequest.current === controller) { setUser(null); api.clearToken(); }
+    }).finally(() => { if (!controller.signal.aborted && sessionRequest.current === controller) setIsLoading(false); });
+    return () => { controller.abort(); sessionRequest.current?.abort(); };
+  }, []);
 
   const isAuthenticated = !!user;
   const isDeveloper = user?.role === "developer";
@@ -145,10 +153,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [currentSchoolId]);
 
   const login = async (email: string, password: string): Promise<boolean> => {
+    const controller = beginSessionRequest();
     setIsLoading(true);
     try {
       // Use real API authentication
-      const response = await api.login(email, password);
+      const response = await api.login(email, password, controller.signal);
+      if (controller.signal.aborted || sessionRequest.current !== controller) return false;
       if (response.success && response.data?.user) {
         const apiUser: User = {
           id: response.data.user.id,
@@ -177,14 +187,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       
       return false;
     } catch (error) {
-      console.error("Login failed:", error);
+      if (!controller.signal.aborted) console.error("Login failed:", error);
       return false;
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted && sessionRequest.current === controller) setIsLoading(false);
     }
   };
 
   const logout = () => {
+    beginSessionRequest();
+    setAvailableSchools([]);
+    setIsLoading(false);
+    void api.logout().catch((): void => undefined);
     setUser(null);
     setCurrentViewRole("admin");
     localStorage.removeItem("academixy_user");
@@ -201,11 +215,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const switchSchool = (schoolId: number) => {
-    if (isDeveloper || user?.role === "master") {
-      setCurrentSchoolId(schoolId);
-      const school = availableSchools.find(s => s.id === schoolId);
-      toast.success(`Switched to ${school?.name || "School " + schoolId}`);
+  const switchSchool = async (schoolId: number) => {
+    const controller = beginSessionRequest();
+    // Suspend protected views and school metadata before changing authority.
+    // The hard navigation rehydrates /auth/me; do not start new-scope reads
+    // immediately before unloading the document.
+    setIsLoading(true);
+    setAvailableSchools([]);
+    try {
+      const response = await api.post<{token:string;refresh_token:string;school_id:number}>('/auth/switch-school',{school_id:schoolId});
+      if (controller.signal.aborted || sessionRequest.current !== controller) return;
+      api.setToken(response.data.token);
+      localStorage.setItem('refresh_token', response.data.refresh_token);
+      localStorage.setItem('academixy_school_id', String(response.data.school_id));
+      toast.success('School switched');
+      window.location.assign('/dashboard');
+    } catch (error) {
+      if (!controller.signal.aborted && sessionRequest.current === controller) {
+        setIsLoading(false);
+        toast.error(error instanceof Error ? error.message : 'Unable to switch school');
+      }
     }
   };
 

@@ -5,11 +5,14 @@
 
 // Dynamically determine API base URL to avoid CORS issues
 const getApiBaseUrl = () => {
+  if (import.meta.env.VITE_API_BASE_URL) {
+    return import.meta.env.VITE_API_BASE_URL.replace(/\/$/, '');
+  }
   // In local development (localhost or 127.0.0.1), use local API
   if (typeof window !== 'undefined') {
     const hostname = window.location.hostname;
     if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname.includes('localhost')) {
-      return 'http://localhost/api';
+      return '/api';
     }
     // In production, use the same origin as the current page
     if (hostname.includes('academixy.com')) {
@@ -17,28 +20,30 @@ const getApiBaseUrl = () => {
     }
   }
   // Fallback for development or preview environments
-  return 'https://www.academixy.com/api';
+  return '/api';
 };
 
 const API_BASE_URL = getApiBaseUrl();
 
-interface ApiResponse<T = any> {
+interface ApiResponse<T = unknown> {
   success: boolean;
   message: string;
   data: T;
 }
 
 interface RequestOptions {
+  signal?: AbortSignal;
+  headers?: Record<string, string>;
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
-  body?: any;
+  body?: unknown;
   params?: Record<string, string | number | undefined>;
 }
 
 // Helper to convert IDs to codes in request body
-const convertIdsToCodesInBody = (body: any, codeMap: Record<string, string> = {}): any => {
-  if (!body) return body;
+const convertIdsToCodesInBody = (body: unknown, codeMap: Record<string, string> = {}): unknown => {
+  if (!body || typeof body !== 'object') return body;
   
-  const converted = { ...body };
+  const converted: Record<string, unknown> = { ...body };
   
   // Define ID to code field mappings
   const idToCodMap: Record<string, string> = {
@@ -96,10 +101,12 @@ class ApiService {
   clearToken() {
     this.token = null;
     localStorage.removeItem('auth_token');
+    localStorage.removeItem('refresh_token');
   }
 
-  private async request<T>(endpoint: string, options: RequestOptions = {}): Promise<ApiResponse<T>> {
-    const { method = 'GET', body, params } = options;
+  async request<T = unknown>(endpoint: string, options: RequestOptions = {}): Promise<ApiResponse<T>> {
+    endpoint = endpoint.replace(/^\/api(?=\/)/, '');
+    const { method = 'GET', body, params, signal, headers: suppliedHeaders = {} } = options;
     
     let url = `${API_BASE_URL}${endpoint}`;
     
@@ -116,43 +123,74 @@ class ApiService {
       }
     }
 
-    const headers: HeadersInit = {
-      'Content-Type': 'application/json',
-    };
+    const headers = new Headers({ 'Content-Type': 'application/json' });
+    for (const [name, value] of Object.entries(suppliedHeaders)) {
+      // Normalize/validate each field before merging case-insensitively.
+      new Headers([[name, value]]).forEach((headerValue, headerName) => {
+        // Authentication and active-school selection remain session/server authority.
+        if (headerName === 'authorization' || headerName === 'proxy-authorization' ||
+            headerName.startsWith('x-school-') || headerName.startsWith('x-tenant-') ||
+            headerName === 'x-actor-id' || headerName === 'x-user-id' ||
+            headerName === 'x-role' || headerName === 'x-role-id') return;
+        const previous = headers.get(headerName);
+        if (headerName === 'idempotency-key' && previous !== null && previous !== headerValue) {
+          throw new Error('Conflicting Idempotency-Key headers');
+        }
+        headers.set(headerName, headerValue);
+      });
+    }
+    if (body instanceof FormData) headers.delete('content-type');
 
     const token = this.getToken();
     if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
+      headers.set('Authorization', `Bearer ${token}`);
     }
 
     try {
       const response = await fetch(url, {
         method,
+        signal,
         headers,
-        body: body ? JSON.stringify(body) : undefined,
+        body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
       });
 
       const data = await response.json();
 
-      if (!response.ok) {
+      if (!response.ok || data.success === false) {
         throw new Error(data.message || 'Request failed');
       }
 
       return data;
     } catch (error) {
-      console.error('API Error:', error);
+      if (!signal?.aborted) console.error('API Error:', error);
       throw error;
     }
   }
 
   // Auth
-  async login(email: string, password: string) {
-    const response = await this.request<{ token: string; refresh_token: string; user: any }>('/auth/login', {
-      method: 'POST',
+  get<T = unknown>(endpoint: string, options: Pick<RequestOptions, 'signal'> = {}) { return this.request<T>(endpoint, options); }
+  post<T = unknown>(endpoint: string, body?: unknown, options?: Pick<RequestOptions, 'headers'>) { return this.request<T>(endpoint, { method: 'POST', body, headers: options?.headers }); }
+  put<T = unknown>(endpoint: string, body: unknown) { return this.request<T>(endpoint, { method: 'PUT', body }); }
+  delete<T = unknown>(endpoint: string) { return this.request<T>(endpoint, { method: 'DELETE' }); }
+  getUploadedFiles<T = unknown>() { return this.request<T>('/uploads/user'); }
+  uploadPrivateFile(body: FormData) { return this.request('/uploads/file', {method: 'POST', body}); }
+  deleteUploadedFile(id: number) { return this.delete(`/uploads/${id}`); }
+  async downloadUploadedFile(id: number): Promise<Blob> {
+    const token=this.getToken();
+    const response=await fetch(`${API_BASE_URL}/uploads/download/${id}`,{headers:token?{Authorization:`Bearer ${token}`}:{}});
+    if(!response.ok) throw new Error('File download refused');
+    return response.blob();
+  }
+
+  async login(email: string, password: string, signal?: AbortSignal) {
+    const response = await this.request<{ token: string; refresh_token: string; user: import('@/contexts/AuthContext').User }>('/auth/login', {
+      method: 'POST', signal,
       body: { email, password }
     });
+    if (signal?.aborted) throw new DOMException('Login cancelled', 'AbortError');
     if (response.success && response.data.token) {
       this.setToken(response.data.token);
+      if(response.data.refresh_token)localStorage.setItem('refresh_token',response.data.refresh_token);
     }
     return response;
   }
@@ -162,13 +200,12 @@ class ApiService {
   }
 
   async logout() {
-    const response = await this.request('/auth/logout', { method: 'POST' });
-    this.clearToken();
+    const response = await this.request('/auth/logout', { method: 'POST', body: {refresh_token:localStorage.getItem('refresh_token')} });
     return response;
   }
 
-  async me() {
-    return this.request('/auth/me');
+  async me(signal?: AbortSignal) {
+    return this.request<import('@/contexts/AuthContext').User>('/auth/me', {signal});
   }
 
   // Students - Updated to use student_code instead of numeric ID
@@ -176,23 +213,23 @@ class ApiService {
     return this.request('/students', { params });
   }
 
-  async getStudent(code: string) {
+  async getStudent(code: string | number) {
     return this.request(`/students/${code}`);
   }
 
-  async getStudentParents(code: string) {
+  async getStudentParents(code: string | number) {
     return this.request(`/students/${code}/parents`);
   }
 
-  async createStudent(data: any) {
+  async createStudent(data: unknown) {
     return this.request('/students', { method: 'POST', body: convertIdsToCodesInBody(data) });
   }
 
-  async updateStudent(code: string, data: any) {
+  async updateStudent(code: string | number, data: unknown) {
     return this.request(`/students/${code}`, { method: 'PUT', body: convertIdsToCodesInBody(data) });
   }
 
-  async deleteStudent(code: string) {
+  async deleteStudent(code: string | number) {
     return this.request(`/students/${code}`, { method: 'DELETE' });
   }
 
@@ -201,19 +238,19 @@ class ApiService {
     return this.request('/parents', { params });
   }
 
-  async getParent(code: string) {
+  async getParent(code: string | number) {
     return this.request(`/parents/${code}`);
   }
 
-  async createParent(data: any) {
+  async createParent(data: unknown) {
     return this.request('/parents', { method: 'POST', body: convertIdsToCodesInBody(data) });
   }
 
-  async updateParent(code: string, data: any) {
+  async updateParent(code: string | number, data: unknown) {
     return this.request(`/parents/${code}`, { method: 'PUT', body: convertIdsToCodesInBody(data) });
   }
 
-  async deleteParent(code: string) {
+  async deleteParent(code: string | number) {
     return this.request(`/parents/${code}`, { method: 'DELETE' });
   }
 
@@ -226,19 +263,19 @@ class ApiService {
     return this.request('/teachers', { params });
   }
 
-  async getTeacher(code: string) {
+  async getTeacher(code: string | number) {
     return this.request(`/teachers/${code}`);
   }
 
-  async createTeacher(data: any) {
+  async createTeacher(data: unknown) {
     return this.request('/teachers', { method: 'POST', body: convertIdsToCodesInBody(data) });
   }
 
-  async updateTeacher(code: string, data: any) {
+  async updateTeacher(code: string | number, data: unknown) {
     return this.request(`/teachers/${code}`, { method: 'PUT', body: convertIdsToCodesInBody(data) });
   }
 
-  async deleteTeacher(code: string) {
+  async deleteTeacher(code: string | number) {
     return this.request(`/teachers/${code}`, { method: 'DELETE' });
   }
 
@@ -247,19 +284,19 @@ class ApiService {
     return this.request('/staff', { params });
   }
 
-  async getStaffMember(code: string) {
+  async getStaffMember(code: string | number) {
     return this.request(`/staff/${code}`);
   }
 
-  async createStaff(data: any) {
+  async createStaff(data: unknown) {
     return this.request('/staff', { method: 'POST', body: convertIdsToCodesInBody(data) });
   }
 
-  async updateStaff(code: string, data: any) {
+  async updateStaff(code: string | number, data: unknown) {
     return this.request(`/staff/${code}`, { method: 'PUT', body: convertIdsToCodesInBody(data) });
   }
 
-  async deleteStaff(code: string) {
+  async deleteStaff(code: string | number) {
     return this.request(`/staff/${code}`, { method: 'DELETE' });
   }
 
@@ -272,11 +309,11 @@ class ApiService {
     return this.request(`/drivers/${code}`);
   }
 
-  async createDriver(data: any) {
+  async createDriver(data: unknown) {
     return this.request('/drivers', { method: 'POST', body: convertIdsToCodesInBody(data) });
   }
 
-  async updateDriver(code: string, data: any) {
+  async updateDriver(code: string, data: unknown) {
     return this.request(`/drivers/${code}`, { method: 'PUT', body: convertIdsToCodesInBody(data) });
   }
 
@@ -293,11 +330,11 @@ class ApiService {
     return this.request(`/schools/${code}`);
   }
 
-  async createSchool(data: any) {
+  async createSchool(data: unknown) {
     return this.request('/schools', { method: 'POST', body: convertIdsToCodesInBody(data) });
   }
 
-  async updateSchool(code: string, data: any) {
+  async updateSchool(code: string, data: unknown) {
     return this.request(`/schools/${code}`, { method: 'PUT', body: convertIdsToCodesInBody(data) });
   }
 
@@ -306,7 +343,7 @@ class ApiService {
   }
 
   // Classes - Updated to use class_code
-  async getClasses(params?: { page?: number; school_code?: string }) {
+  async getClasses(params?: { page?: number; school_id?: number; school_code?: string }) {
     return this.request('/classes', { params });
   }
 
@@ -314,11 +351,11 @@ class ApiService {
     return this.request(`/classes/${code}`);
   }
 
-  async createClass(data: any) {
+  async createClass(data: unknown) {
     return this.request('/classes', { method: 'POST', body: convertIdsToCodesInBody(data) });
   }
 
-  async updateClass(code: string, data: any) {
+  async updateClass(code: string, data: unknown) {
     return this.request(`/classes/${code}`, { method: 'PUT', body: convertIdsToCodesInBody(data) });
   }
 
@@ -335,11 +372,11 @@ class ApiService {
     return this.request(`/subjects/${code}`);
   }
 
-  async createSubject(data: any) {
+  async createSubject(data: unknown) {
     return this.request('/subjects', { method: 'POST', body: convertIdsToCodesInBody(data) });
   }
 
-  async updateSubject(code: string, data: any) {
+  async updateSubject(code: string, data: unknown) {
     return this.request(`/subjects/${code}`, { method: 'PUT', body: convertIdsToCodesInBody(data) });
   }
 
@@ -352,16 +389,16 @@ class ApiService {
     return this.request('/attendance', { params });
   }
 
-  async markAttendance(data: any) {
+  async markAttendance(data: unknown) {
     return this.request('/attendance', { method: 'POST', body: convertIdsToCodesInBody(data) });
   }
 
-  async bulkMarkAttendance(data: any) {
+  async bulkMarkAttendance(data: unknown) {
     return this.request('/attendance/bulk', { method: 'POST', body: convertIdsToCodesInBody(data) });
   }
 
   // Exams - Updated to use exam_code
-  async getExams(params?: { class_code?: string; subject_code?: string }) {
+  async getExams(params?: { page?: number; limit?: number; search?: string; class_code?: string; subject_code?: string }) {
     return this.request('/exams', { params });
   }
 
@@ -369,11 +406,11 @@ class ApiService {
     return this.request(`/exams/${code}`);
   }
 
-  async createExam(data: any) {
+  async createExam(data: unknown) {
     return this.request('/exams', { method: 'POST', body: convertIdsToCodesInBody(data) });
   }
 
-  async updateExam(code: string, data: any) {
+  async updateExam(code: string, data: unknown) {
     return this.request(`/exams/${code}`, { method: 'PUT', body: convertIdsToCodesInBody(data) });
   }
 
@@ -381,12 +418,12 @@ class ApiService {
     return this.request(`/exams/${code}`, { method: 'DELETE' });
   }
 
-  async enterMarks(examCode: string, marks: any[]) {
+  async enterMarks(examCode: string, marks: unknown[]) {
     return this.request(`/exams/${examCode}/marks`, { method: 'POST', body: { marks } });
   }
 
   // Grades
-  async getGrades(params?: { student_code?: string; class_code?: string; subject_code?: string; term?: number; year?: number }) {
+  async getGrades(params?: { page?: number; limit?: number; search?: string; student_code?: string; class_code?: string; subject_code?: string; term?: number; year?: number }) {
     return this.request('/grades', { params });
   }
 
@@ -394,11 +431,11 @@ class ApiService {
     return this.request(`/grades/${code}`);
   }
 
-  async createGrade(data: any) {
+  async createGrade(data: unknown) {
     return this.request('/grades', { method: 'POST', body: convertIdsToCodesInBody(data) });
   }
 
-  async updateGrade(code: string, data: any) {
+  async updateGrade(code: string, data: unknown) {
     return this.request(`/grades/${code}`, { method: 'PUT', body: convertIdsToCodesInBody(data) });
   }
 
@@ -406,7 +443,7 @@ class ApiService {
     return this.request(`/grades/${code}`, { method: 'DELETE' });
   }
 
-  async getStudentReport(studentCode: string, params?: { term?: number; year?: number }) {
+  async getStudentReport(studentCode: string | number, params?: { term?: number; year?: number }) {
     return this.request(`/grades/student/${studentCode}`, { params });
   }
 
@@ -423,11 +460,11 @@ class ApiService {
     return this.request(`/assignments/${code}`);
   }
 
-  async createAssignment(data: any) {
+  async createAssignment(data: unknown) {
     return this.request('/assignments', { method: 'POST', body: convertIdsToCodesInBody(data) });
   }
 
-  async submitAssignment(assignmentCode: string, data: any) {
+  async submitAssignment(assignmentCode: string, data: unknown) {
     return this.request(`/assignments/${assignmentCode}/submit`, { method: 'POST', body: convertIdsToCodesInBody(data) });
   }
 
@@ -440,11 +477,11 @@ class ApiService {
     return this.request(`/tasks/${id}`);
   }
 
-  async createTask(data: any) {
+  async createTask(data: unknown) {
     return this.request('/tasks', { method: 'POST', body: data });
   }
 
-  async updateTask(id: number, data: any) {
+  async updateTask(id: number, data: unknown) {
     return this.request(`/tasks/${id}`, { method: 'PUT', body: data });
   }
 
@@ -457,12 +494,12 @@ class ApiService {
     return this.request('/timetable', { params });
   }
 
-  async createTimetableEntry(data: any) {
+  async createTimetableEntry(data: unknown) {
     return this.request('/timetable', { method: 'POST', body: data });
   }
 
   // Finance
-  async getInvoices(params?: { student_id?: number; status?: string }) {
+  async getInvoices(params?: { page?: number; limit?: number; search?: string; student_id?: number; status?: string }) {
     return this.request('/invoices', { params });
   }
 
@@ -470,11 +507,11 @@ class ApiService {
     return this.request(`/invoices/${code}`);
   }
 
-  async createInvoice(data: any) {
+  async createInvoice(data: unknown) {
     return this.request('/invoices', { method: 'POST', body: convertIdsToCodesInBody(data) });
   }
 
-  async updateInvoice(code: string, data: any) {
+  async updateInvoice(code: string, data: unknown) {
     return this.request(`/invoices/${code}`, { method: 'PUT', body: convertIdsToCodesInBody(data) });
   }
 
@@ -482,23 +519,23 @@ class ApiService {
     return this.request(`/invoices/${code}`, { method: 'DELETE' });
   }
 
-  async issueInvoice(code: string) {
+  async issueInvoice(code: string | number) {
     return this.request(`/invoices/${code}/issue`, { method: 'POST' });
   }
 
-  async getPayments(params?: { student_id?: number; status?: string; start_date?: string; end_date?: string }) {
-    return this.request('/payments', { params });
+  async getPayments<T = unknown>(params?: { page?: number; limit?: number; search?: string; student_id?: number; status?: string; start_date?: string; end_date?: string }) {
+    return this.request<T>('/payments', { params });
   }
 
   async getPayment(code: string) {
     return this.request(`/payments/${code}`);
   }
 
-  async createPayment(data: any) {
+  async createPayment(data: unknown) {
     return this.request('/payments', { method: 'POST', body: convertIdsToCodesInBody(data) });
   }
 
-  async updatePayment(code: string, data: any) {
+  async updatePayment(code: string, data: unknown) {
     return this.request(`/payments/${code}`, { method: 'PUT', body: convertIdsToCodesInBody(data) });
   }
 
@@ -523,15 +560,15 @@ class ApiService {
     return this.request(`/library/stats/${schoolId}`);
   }
 
-  async addBook(data: any) {
+  async addBook(data: unknown) {
     return this.request('/library/books', { method: 'POST', body: data });
   }
 
-  async updateBook(id: string, data: any) {
+  async updateBook(id: string, data: unknown) {
     return this.request(`/library/books/${id}`, { method: 'PUT', body: data });
   }
 
-  async issueBook(data: any) {
+  async issueBook(data: unknown) {
     return this.request('/library/issue', { method: 'POST', body: data });
   }
 
@@ -552,23 +589,23 @@ class ApiService {
     return this.request(`/transport/stats/${schoolId}`);
   }
 
-  async addVehicle(data: any) {
+  async addVehicle(data: unknown) {
     return this.request('/transport/vehicles', { method: 'POST', body: data });
   }
 
-  async updateVehicle(id: string, data: any) {
+  async updateVehicle(id: string, data: unknown) {
     return this.request(`/transport/vehicles/${id}`, { method: 'PUT', body: data });
   }
 
-  async addRoute(data: any) {
+  async addRoute(data: unknown) {
     return this.request('/transport/routes', { method: 'POST', body: data });
   }
 
-  async updateRoute(id: string, data: any) {
+  async updateRoute(id: string, data: unknown) {
     return this.request(`/transport/routes/${id}`, { method: 'PUT', body: data });
   }
 
-  async assignStudentToTransport(data: any) {
+  async assignStudentToTransport(data: unknown) {
     return this.request('/transport/assign', { method: 'POST', body: data });
   }
 
@@ -595,11 +632,11 @@ class ApiService {
 
   // Health
   async getHealthRecords(params?: { student_id?: number; type?: string }) {
-    return this.request('/health', { params });
+    return this.request('/health-records', { params });
   }
 
-  async createHealthRecord(data: any) {
-    return this.request('/health', { method: 'POST', body: data });
+  async createHealthRecord(data: unknown) {
+    return this.request('/health-records', { method: 'POST', body: data });
   }
 
   // Discipline
@@ -611,11 +648,11 @@ class ApiService {
     return this.request(`/discipline/${id}`);
   }
 
-  async createDisciplineRecord(data: any) {
+  async createDisciplineRecord(data: unknown) {
     return this.request('/discipline', { method: 'POST', body: data });
   }
 
-  async updateDisciplineRecord(id: number, data: any) {
+  async updateDisciplineRecord(id: number, data: unknown) {
     return this.request(`/discipline/${id}`, { method: 'PUT', body: data });
   }
 
@@ -628,7 +665,7 @@ class ApiService {
     return this.request(`/timetable/${id}`);
   }
 
-  async updateTimetableEntry(id: number, data: any) {
+  async updateTimetableEntry(id: number, data: unknown) {
     return this.request(`/timetable/${id}`, { method: 'PUT', body: data });
   }
 
@@ -641,7 +678,7 @@ class ApiService {
     return this.request('/reports/templates', { params });
   }
 
-  async generateReport(templateId: number, params: any) {
+  async generateReport(templateId: number, params: unknown) {
     return this.request(`/reports/generate/${templateId}`, { method: 'POST', body: params });
   }
 
@@ -663,7 +700,7 @@ class ApiService {
     return this.request(`/settings/school/${schoolId}`);
   }
 
-  async updateSchoolSettings(schoolId: number, data: any) {
+  async updateSchoolSettings(schoolId: number, data: unknown) {
     return this.request(`/settings/school/${schoolId}`, { method: 'PUT', body: data });
   }
 
@@ -671,7 +708,7 @@ class ApiService {
     return this.request('/settings/notifications');
   }
 
-  async updateNotificationSettings(data: any) {
+  async updateNotificationSettings(data: unknown) {
     return this.request('/settings/notifications', { method: 'PUT', body: data });
   }
 
@@ -679,7 +716,7 @@ class ApiService {
     return this.request(`/settings/security/${schoolId}`);
   }
 
-  async updateSecuritySettings(schoolId: number, data: any) {
+  async updateSecuritySettings(schoolId: number, data: unknown) {
     return this.request(`/settings/security/${schoolId}`, { method: 'PUT', body: data });
   }
 
@@ -687,7 +724,7 @@ class ApiService {
     return this.request(`/settings/custom-fields/${schoolId}`);
   }
 
-  async createCustomField(data: any) {
+  async createCustomField(data: unknown) {
     return this.request('/settings/custom-fields', { method: 'POST', body: data });
   }
 
@@ -704,7 +741,7 @@ class ApiService {
     return this.request(`/events/${id}`);
   }
 
-  async createEvent(data: any) {
+  async createEvent(data: unknown) {
     return this.request('/events', { method: 'POST', body: data });
   }
 
@@ -713,7 +750,7 @@ class ApiService {
     return this.request('/alumni', { params });
   }
 
-  async createAlumni(data: any) {
+  async createAlumni(data: unknown) {
     return this.request('/alumni', { method: 'POST', body: data });
   }
 
@@ -735,15 +772,15 @@ class ApiService {
   }
 
   // Communication
-  async getTemplates(schoolId: number) {
-    return this.request(`/templates/${schoolId}`);
+  async getTemplates<T = unknown>(schoolId: number) {
+    return this.request<T>(`/templates/${schoolId}`);
   }
 
-  async createTemplate(data: any) {
+  async createTemplate(data: unknown) {
     return this.request('/templates', { method: 'POST', body: data });
   }
 
-  async updateTemplate(id: number, data: any) {
+  async updateTemplate(id: number, data: unknown) {
     return this.request(`/templates/${id}`, { method: 'PUT', body: data });
   }
 
@@ -751,7 +788,7 @@ class ApiService {
     return this.request(`/templates/${id}`, { method: 'DELETE' });
   }
 
-  async sendBulkMessage(data: any) {
+  async sendBulkMessage(data: unknown) {
     return this.request('/messaging/send', { method: 'POST', body: data });
   }
 
@@ -793,7 +830,7 @@ class ApiService {
     return this.request(`/admissions/${id}`);
   }
 
-  async submitAdmission(data: any) {
+  async submitAdmission(data: unknown) {
     return this.request('/admissions', { method: 'POST', body: data });
   }
 
@@ -846,7 +883,7 @@ class ApiService {
   }
 
   async deleteHealthRecord(studentId: number) {
-    return this.request(`/health/${studentId}`, { method: 'DELETE' });
+    return this.request(`/health-records/${studentId}`, { method: 'DELETE' });
   }
 
   async deleteDisciplineRecord(id: number) {
@@ -858,8 +895,8 @@ class ApiService {
   }
 
   // Notifications
-  async getNotifications(params?: { limit?: number }) {
-    return this.request('/notifications', { params });
+  async getNotifications<T = unknown>(params?: { limit?: number }) {
+    return this.request<T>('/notifications', { params });
   }
 
   async markNotificationRead(id: number) {
@@ -876,12 +913,16 @@ class ApiService {
   }
 
   // User Profile Management
-  async updateUserProfile(userId: number, data: any) {
+  async updateUserProfile(userId: number, data: unknown) {
     return this.request(`/users/${userId}/profile`, { method: 'PUT', body: data });
   }
 
-  async getUserProfile(userId: number) {
-    return this.request(`/users/${userId}/profile`);
+  async getUserProfile<T = unknown>(userId: number, signal?: AbortSignal) {
+    return this.request<T>(`/users/${userId}/profile`, {signal});
+  }
+
+  async uploadUserAvatar(userId: number, photo: FormData, signal?: AbortSignal) {
+    return this.request<{id:number;url:string;size:number;width:number;height:number}>(`/users/${userId}/avatar`,{method:'POST',body:photo,signal});
   }
 
   async uploadProfileImage(userId: number, file: File) {

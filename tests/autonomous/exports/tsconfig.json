@@ -1,0 +1,5 @@
+{
+  "extends": "../../../tsconfig.app.json",
+  "compilerOptions": {"types": ["vite/client", "node"], "noImplicitAny": true},
+  "include": ["harness.tsx", "vite.config.ts"]
+}

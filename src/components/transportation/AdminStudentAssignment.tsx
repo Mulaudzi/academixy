@@ -1,9 +1,10 @@
+interface AssignedStudent { id: number; name: string; email: string; class: string; }
 import React, { useState, useEffect } from 'react';
 import { Users, Check, AlertCircle } from 'lucide-react';
 
 export default function AdminStudentAssignment() {
-  const [students, setStudents] = useState<any[]>([]);
-  const [routes, setRoutes] = useState<any[]>([]);
+  const [students, setStudents] = useState<AssignedStudent[]>([]);
+  const [routes, setRoutes] = useState<{ id: number; route_name: string; start_time: string; end_time: string }[]>([]);
   const [selectedStudents, setSelectedStudents] = useState<number[]>([]);
   const [selectedRoute, setSelectedRoute] = useState<string>('');
   const [loading, setLoading] = useState(false);

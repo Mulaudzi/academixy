@@ -48,10 +48,10 @@ export default function CampaignBuilder() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const campaignsRes = await api.get(`/campaigns?school_id=${localStorage.getItem('school_id')}`);
+      const campaignsRes = await api.get<{campaigns: Campaign[]}>('/campaigns');
       setCampaigns(campaignsRes.data?.campaigns || []);
 
-      const groupsRes = await api.get(`/contact-groups?school_id=${localStorage.getItem('school_id')}`);
+      const groupsRes = await api.get<{groups: ContactGroup[]}>('/contact-groups');
       setGroups(groupsRes.data?.groups || []);
     } catch (error) {
       console.error('Error fetching data:', error);
@@ -68,14 +68,12 @@ export default function CampaignBuilder() {
     }
 
     try {
-      const response = await api.post('/campaigns', {
-        school_id: localStorage.getItem('school_id'),
+      const response = await api.post<{id: number}>('/campaigns', {
         campaign_type: selectedTab,
         name: formData.name,
         subject: selectedTab === 'email' ? formData.subject : undefined,
         message: formData.message,
         group_ids: selectedGroups,
-        created_by: localStorage.getItem('user_id'),
       });
 
       alert('Campaign created! Now preparing recipients...');

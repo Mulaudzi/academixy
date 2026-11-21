@@ -4,6 +4,7 @@
  */
 
 require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/../middleware/ModuleScope.php';
 
 class CampaignController {
     private $db;
@@ -13,6 +14,7 @@ class CampaignController {
     private $contact_group_members_table = 'contact_group_members';
 
     public function __construct() {
+        ModuleScope::current();
         $this->db = Database::getInstance()->getConnection();
     }
 
@@ -156,7 +158,7 @@ class CampaignController {
                 FROM contacts c
                 JOIN contact_group_members cgm ON c.id = cgm.contact_id
                 JOIN campaign_groups cg ON cgm.group_id = cg.group_id
-                WHERE cg.campaign_id = ? AND c.is_opted_out = FALSE
+                WHERE cg.campaign_id = ? AND c.is_opted_out = FALSE AND c.school_id = " . (int)ModuleScope::current()['school_id'] . "
             ");
             $groups_stmt->execute([$campaign_id]);
             $contacts = $groups_stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -333,11 +335,12 @@ class CampaignController {
     // Helper methods
     private function apiResponse($data, $status = 200) {
         http_response_code($status);
-        return json_encode($data);
+        return ['success'=>true,'message'=>'Success','data'=>$data];
     }
 
     private function apiError($message, $status = 400) {
+        if ($this->db->inTransaction()) $this->db->rollBack();
         http_response_code($status);
-        return json_encode(['error' => $message, 'status' => $status]);
+        return ['success'=>false,'message'=>$status>=500?'Unable to complete this request':$message,'data'=>null];
     }
 }

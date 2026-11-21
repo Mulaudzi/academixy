@@ -5,6 +5,7 @@
  */
 
 require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/../middleware/ModuleScope.php';
 
 class CreditController {
     private $db;
@@ -12,6 +13,7 @@ class CreditController {
     private $email_rate = 0.10;    // R0.10 per email
 
     public function __construct() {
+        ModuleScope::current();
         $this->db = Database::getInstance()->getConnection();
     }
 
@@ -328,11 +330,12 @@ class CreditController {
     // Helper methods
     private function apiResponse($data, $status = 200) {
         http_response_code($status);
-        return json_encode($data);
+        return ['success'=>true,'message'=>'Success','data'=>$data];
     }
 
     private function apiError($message, $status = 400) {
+        if ($this->db->inTransaction()) $this->db->rollBack();
         http_response_code($status);
-        return json_encode(['error' => $message, 'status' => $status]);
+        return ['success'=>false,'message'=>$status>=500?'Unable to complete this request':$message,'data'=>null];
     }
 }

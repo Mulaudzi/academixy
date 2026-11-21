@@ -15,7 +15,7 @@ interface Student {
 
 interface StudentRosterCardProps {
   students: Student[];
-  onCheckIn?: (studentId: number, event: any) => void;
+  onCheckIn?: (studentId: number, event: {photo?: string; notes?: string; timestamp?: string; gpsLocation?: {latitude: number; longitude: number; accuracy: number}}) => void;
 }
 
 export default function StudentRosterCard({ students, onCheckIn }: StudentRosterCardProps) {

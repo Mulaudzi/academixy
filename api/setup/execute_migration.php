@@ -1,4 +1,6 @@
 <?php
+require_once dirname(__DIR__).'/database/LegacyMigrationGuard.php';
+rejectLegacyMigrationEntryPoint();
 /**
  * Execute Migration Script
  * Runs the migration_complete_code_columns.sql migration on the database

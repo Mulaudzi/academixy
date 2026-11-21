@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {readFile,writeFile} from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';
+const base='http://127.0.0.1:8095/api',accounts=JSON.parse(await readFile('/runtime/checkpoint3-accounts.json','utf8'));
+const mode=process.argv[2];if(!['before','after'].includes(mode))throw Error('Probe mode');
+const sql=(query,params=[])=>{const r=spawnSync('php',['scripts/checkpoint3/db-read.php'],{input:JSON.stringify({query,params}),encoding:'utf8'});assert.equal(r.status,0);return JSON.parse(r.stdout).data;};
+async function call(token,method,path,body){const r=await fetch(base+path,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body)});return{status:r.status,body:await r.json()};}
+const auth=await call(null,'POST','/auth/login',accounts.admin);assert.equal(auth.status,200);const token=auth.body.data.token;
+const data={first_name:'CP3C',last_name:'RoleProbe',email:'cp3c-role-'+mode+'-'+Date.now()+'@checkpoint3.test',password:'SyntheticOnlyRole!42',role:'staff'};
+const created=await call(token,'POST','/users',data);assert.equal(created.status,200);const user=created.body.data;
+const login=await call(null,'POST','/auth/login',data);assert.equal(login.status,200);const old=login.body.data.token;
+const roles=Object.fromEntries(sql('SELECT role_name,id FROM roles').map(r=>[r.role_name,r.id]));
+assert.equal((await call(token,'POST','/users/'+user.user_code+'/roles',{role_id:roles.teacher})).status,200);
+const afterAdd=(await call(old,'GET','/auth/me')).status;
+assert.equal((await call(token,'DELETE','/users/'+user.user_code+'/roles/'+roles.staff)).status,200);
+const afterRemove=(await call(old,'GET','/auth/me')).status;
+assert.equal((await call(token,'POST','/users/'+user.user_code+'/roles',{role_id:roles.staff})).status,200);
+const afterRegrant=(await call(old,'GET','/auth/me')).status;
+const version=sql('SELECT session_version FROM users WHERE id=?',[user.id])[0].session_version;
+const observed={afterAdd,afterRemove,afterRegrant,version};
+const passed=mode==='before'?afterAdd===200&&afterRemove===401&&afterRegrant===200:afterAdd===401&&afterRemove===401&&afterRegrant===401;
+await writeFile((process.env.CHECKPOINT_ARTIFACT_DIR??'/artifacts')+'/role-probe-'+mode+'.json',JSON.stringify({mode,scope:'Actual HTTP, synthetic account and MariaDB readback; before mode reproduces the defect, not acceptance',results:[{name:mode==='before'?'Reproduce stale role token revival':'Role changes permanently invalidate pre-change tokens',status:passed?'PASS':'FAIL',observed}]},null,2),{flag:'wx'});
+assert.equal(passed,true,JSON.stringify(observed));console.log(mode+': '+JSON.stringify(observed));

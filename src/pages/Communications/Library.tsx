@@ -96,8 +96,8 @@ export default function Library() {
     return matchesSearch && matchesSection;
   });
 
-  const getFormatIcon = (format) => {
-    const icons = {
+  const getFormatIcon = (format: string) => {
+    const icons: Record<string, string> = {
       'PDF': '📄',
       'Video': '🎥',
       'Image': '🖼️',

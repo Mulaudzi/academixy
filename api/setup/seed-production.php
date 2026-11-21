@@ -1,4 +1,6 @@
 <?php
+require_once dirname(__DIR__).'/database/LegacyMigrationGuard.php';
+rejectLegacyMigrationEntryPoint();
 /**
  * Production Database Seeding Script
  * Developer-only: Populates all tables with realistic Faker data
@@ -115,6 +117,8 @@ class ProductionSeeder {
         // Create parent user
         $this->createUser("parent@academixy.com", 'Parent', 'Admin', 'parent', 1);
     
+    }
+
     private function createUser($email, $firstName, $lastName, $role, $schoolId) {
         $stmt = $this->db->prepare("INSERT INTO users (email, password_hash, first_name, last_name, role, school_id, status) VALUES (?, ?, ?, ?, ?, ?, 'active')");
         $stmt->execute([$email, password_hash('password', PASSWORD_DEFAULT), $firstName, $lastName, $role, $schoolId]);

@@ -126,7 +126,7 @@ export const OwnerWidgets = () => {
           <MetricChart
             title="Platform Revenue Trend"
             data={platformRevenueData}
-            icon={TrendingUp}
+            type="bar"
           />
         </div>
 
@@ -134,7 +134,7 @@ export const OwnerWidgets = () => {
         <MetricChart
           title="Subscription Plans"
           data={subscriptionData}
-          icon={Zap}
+          type="line"
         />
       </div>
 
@@ -179,7 +179,7 @@ export const OwnerWidgets = () => {
           <MetricChart
             title="All Students Status"
             data={allStudentsData}
-            icon={Users}
+            type="bar"
           />
         </div>
 
@@ -214,7 +214,7 @@ export const OwnerWidgets = () => {
 
       {/* Alerts */}
       {Array.isArray(metrics?.alerts) && metrics.alerts.length > 0 && (
-        <AlertWidget alerts={metrics.alerts} />
+        <AlertWidget title="Alerts" alerts={metrics.alerts} />
       )}
     </div>
     );

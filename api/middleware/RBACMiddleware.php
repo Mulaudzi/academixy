@@ -20,6 +20,24 @@ class RBACMiddleware {
     
     // Permission matrix
     private static $permissions = [
+        // Explicit checkpoint2 policies. Owner is normalized to master; scope is checked separately.
+        'diagnostics.view' => [ROLE_MASTER, ROLE_DEVELOPER],
+        'analytics.view' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'discipline.notify' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'payments.refund' => [ROLE_MASTER, ROLE_DEVELOPER],
+        'payroll.view' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'payroll.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'payroll.process' => [ROLE_MASTER, ROLE_DEVELOPER],
+        'reports.financial' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'contacts.view' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'contacts.manage' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'campaigns.view' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'campaigns.manage' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'campaigns.send' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'credits.view' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        // No browser role is a settled-payment service or an outbox accounting worker.
+        'credits.settle' => [],
+        'credits.deduct' => [],
         // Students
         'students.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'students.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
@@ -110,19 +128,19 @@ class RBACMiddleware {
         'discipline.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Library
-        'library.view' => [ROLE_STUDENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
-        'library.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
-        'library.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'library.view' => [ROLE_STAFF, ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'library.create' => [ROLE_STAFF, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'library.update' => [ROLE_STAFF, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'library.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Transport
-        'transport.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
-        'transport.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
-        'transport.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'transport.view' => [ROLE_STAFF, ROLE_DRIVER, ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'transport.create' => [ROLE_STAFF, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'transport.update' => [ROLE_STAFF, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'transport.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Drivers
-        'drivers.view' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'drivers.view' => [ROLE_DRIVER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'drivers.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'drivers.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'drivers.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
@@ -152,14 +170,14 @@ class RBACMiddleware {
         'chat.send' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Tasks
-        'tasks.view' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
-        'tasks.create' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
-        'tasks.update' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'tasks.view' => [ROLE_STAFF, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'tasks.create' => [ROLE_STAFF, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'tasks.update' => [ROLE_STAFF, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'tasks.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Events (only admins/teachers can create)
-        'events.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
-        'events.create' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'events.view' => [ROLE_STAFF, ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'events.create' => [ROLE_STAFF, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'events.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'events.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
@@ -170,7 +188,7 @@ class RBACMiddleware {
         'rooms.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Staff
-        'staff.view' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'staff.view' => [ROLE_STAFF, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'staff.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'staff.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'staff.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
@@ -184,12 +202,31 @@ class RBACMiddleware {
         'settings.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Schools (multi-school)
-        'schools.view' => [ROLE_MASTER, ROLE_DEVELOPER],
+        'schools.view' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'schools.create' => [ROLE_MASTER, ROLE_DEVELOPER],
         'schools.update' => [ROLE_MASTER, ROLE_DEVELOPER],
         'schools.delete' => [ROLE_DEVELOPER],
         
         // Developer Tools
+        'admissions.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'admissions.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'admissions.enroll' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'assignments.submit' => [ROLE_STUDENT],
+        'assignments.grade' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'discipline.resolve' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'library.edit' => [ROLE_STAFF, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'library.issue' => [ROLE_STAFF, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'library.return' => [ROLE_STAFF, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'tasks.edit' => [ROLE_STAFF, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'transport.assign' => [ROLE_STAFF, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'schools.edit' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'uploads.create' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_STAFF, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'uploads.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_STAFF, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'uploads.delete' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_STAFF, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'users.view' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'users.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'users.edit' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'users.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'developer.access' => [ROLE_DEVELOPER],
         'developer.impersonate' => [ROLE_DEVELOPER],
         'developer.logs' => [ROLE_DEVELOPER],
@@ -199,6 +236,7 @@ class RBACMiddleware {
     public static function requireRole($requiredRoles) {
         $payload = AuthMiddleware::authenticate();
         $userRole = $payload['role'] ?? '';
+        if($userRole==='owner')$userRole=ROLE_MASTER;
         
         if (!is_array($requiredRoles)) {
             $requiredRoles = [$requiredRoles];
@@ -219,11 +257,7 @@ class RBACMiddleware {
     public static function requirePermission($permission) {
         $payload = AuthMiddleware::authenticate();
         $userRole = $payload['role'] ?? '';
-        
-        // Developer can access everything
-        if ($userRole === ROLE_DEVELOPER) {
-            return $payload;
-        }
+        if($userRole==='owner')$userRole=ROLE_MASTER;
         
         if (!isset(self::$permissions[$permission])) {
             self::forbidden('Unknown permission');
@@ -237,10 +271,8 @@ class RBACMiddleware {
     }
     
     public static function hasPermission($userRole, $permission) {
-        if ($userRole === ROLE_DEVELOPER) {
-            return true;
-        }
-        
+        if ($userRole === 'owner') $userRole = ROLE_MASTER;
+
         if (!isset(self::$permissions[$permission])) {
             return false;
         }

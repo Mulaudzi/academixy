@@ -58,7 +58,7 @@ class TasksController {
         }
 
         // Role-based filtering: Students/Teachers can only see assigned tasks or tasks they created
-        if ($userRole == ROLE_STUDENT || $userRole == ROLE_TEACHER) {
+        if ($userRole == ROLE_STUDENT || $userRole == ROLE_TEACHER || $userRole == ROLE_STAFF) {
             $where .= " AND (t.created_by = ? OR t.assignee_id = (SELECT id FROM staff WHERE user_id = ? LIMIT 1))";
             $bindParams[] = $userId;
             $bindParams[] = $userId;
@@ -118,6 +118,7 @@ class TasksController {
      * GET /tasks/{id} - Get single task details
      * RBAC: tasks.view
      */
+    public function assignees() { $user=RBACMiddleware::requirePermission('tasks.view');$q=$this->db->prepare("SELECT id,first_name,last_name FROM staff WHERE school_id=? AND status='active' ORDER BY first_name");$q->execute([$user['school_id']]);return ApiResponse::success($q->fetchAll()); }
     public function show($id) {
         $payload = RBACMiddleware::requirePermission('tasks.view');
         $schoolId = $payload['school_id'];

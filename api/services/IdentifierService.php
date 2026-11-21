@@ -293,14 +293,14 @@ class IdentifierService {
                    'parents', 'assignments', 'invoices', 'payments', 'events', 'audit_logs',
                    'roles', 'admissions', 'fee_structures', 'rooms', 'transport_routes', 
                    'transport_vehicles', 'timetables', 'payroll', 'payroll_periods', 'tasks',
-                   'alumni', 'bulk_messages', 'refresh_tokens', 'user_roles', 'user_school_access'];
+                   'alumni', 'bulk_messages', 'refresh_tokens', 'user_roles', 'user_school_access', 'grades', 'exams'];
 
         if (!in_array($table, $allowed)) {
             return null;
         }
 
         // Convert table name to singular: admissions->admission, invoices->invoice, etc.
-        $codeColumn = rtrim($table, 's') . '_code';
+        $codeColumn = ['staff'=>'staff_code','classes'=>'class_code','transport_routes'=>'route_code','transport_vehicles'=>'vehicle_code','health_records'=>'health_code','discipline_records'=>'discipline_code','library_books'=>'book_code'][$table] ?? rtrim($table, 's') . '_code';
         
         $stmt = $this->db->prepare("SELECT id FROM `{$table}` WHERE `{$codeColumn}` = ? LIMIT 1");
         $stmt->execute([$code]);
@@ -346,7 +346,7 @@ class IdentifierService {
             'attendance' => 'attendance_code',
             'disciplines' => 'discipline_code',
             'timetables' => 'timetable_code',
-            'transports' => 'transport_code',
+            'transports' => 'transport_code', 'transport_routes'=>'route_code', 'transport_vehicles'=>'vehicle_code',
             'admissions' => 'admission_code',
             'communications' => 'communication_code',
             'chat_messages' => 'message_code',
@@ -357,7 +357,7 @@ class IdentifierService {
             $codeColumn = $codeColumnMapping[$table];
         } else {
             // Convert table name to singular: admissions->admission, invoices->invoice, etc.
-            $codeColumn = rtrim($table, 's') . '_code';
+            $codeColumn = ['staff'=>'staff_code','classes'=>'class_code','transport_routes'=>'route_code','transport_vehicles'=>'vehicle_code','health_records'=>'health_code','discipline_records'=>'discipline_code','library_books'=>'book_code'][$table] ?? rtrim($table, 's') . '_code';
         }
 
         $stmt = $this->db->prepare("SELECT `{$codeColumn}` FROM `{$table}` WHERE id = ? LIMIT 1");
@@ -376,7 +376,7 @@ class IdentifierService {
         }
 
         // Convert table name to singular: admissions->admission, invoices->invoice, etc.
-        $codeColumn = rtrim($table, 's') . '_code';
+        $codeColumn = ['staff'=>'staff_code','classes'=>'class_code','transport_routes'=>'route_code','transport_vehicles'=>'vehicle_code','health_records'=>'health_code','discipline_records'=>'discipline_code','library_books'=>'book_code'][$table] ?? rtrim($table, 's') . '_code';
 
         foreach ($records as &$record) {
             if (is_array($record) && isset($record['id'])) {

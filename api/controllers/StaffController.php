@@ -8,6 +8,7 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/IdentifierService.php';require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 
+require_once __DIR__.'/../services/CoreAccount.php';
 class StaffController {
     private $db;
     private $auth;
@@ -29,6 +30,7 @@ class StaffController {
         $department = isset($params['department']) ? trim($params['department']) : '';
 
         $where = "WHERE 1=1";
+        $actor=AuthMiddleware::authenticate();if($actor['role']==='staff')$where.=" AND st.user_id=".(int)$actor['user_id'];
         $bindParams = [];
 
         if ($schoolId) {
@@ -108,9 +110,9 @@ class StaffController {
     }
 
     public function store($data) {
-        RBACMiddleware::requirePermission('staff.create');
+        $actor = RBACMiddleware::requirePermission('staff.create');
         
-        $required = ['first_name', 'last_name', 'school_id'];
+        $required = ['first_name', 'last_name'];
         foreach ($required as $field) {
             if (empty($data[$field])) {
                 return $this->error("Field '{$field}' is required", 400);
@@ -122,8 +124,10 @@ class StaffController {
             return $this->error('Department cannot be empty', 400);
         }
 
-        $employeeId = 'STF' . date('Y') . str_pad(rand(1, 99999), 5, '0', STR_PAD_LEFT);
+        $employeeId = 'STF' . date('Y') . strtoupper(bin2hex(random_bytes(5)));
 
+        $this->db->beginTransaction();
+        try {
         $sql = "INSERT INTO staff (employee_id, school_id, first_name, last_name, email, phone, 
                 id_number, date_of_birth, gender, department, position, salary, hire_date, 
                 contract_type, bank_name, bank_account, tax_number, address, staff_code, status)
@@ -132,7 +136,7 @@ class StaffController {
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
             $employeeId,
-            $data['school_id'],
+            $actor['school_id'],
             $data['first_name'],
             $data['last_name'],
             $data['email'] ?? null,
@@ -154,23 +158,21 @@ class StaffController {
         ]);
 
         $id = $this->db->lastInsertId();
+        $userId=CoreAccount::link($this->db,$data,$actor,'staff');
+        $this->db->prepare('UPDATE staff SET user_id=? WHERE id=?')->execute([$userId,$id]);
+        $this->db->commit();
         if ($id) {
             $this->logAudit('staff.created', 'staff', $id);
             return $this->show($id);
         }
 
         return $this->error('Failed to create staff member', 500);
+        } finally { if($this->db->inTransaction())$this->db->rollBack(); }
     }
 
     public function update($id, $data) {
-        RBACMiddleware::requirePermission('staff.update');
-        
-        // SECURITY: school_id verification
-        if (!isset($data['school_id']) || empty($data['school_id'])) {
-            return $this->error('school_id is required', 400);
-        }
-        
-        $schoolId = (int)$data['school_id'];
+        $actor = RBACMiddleware::requirePermission('staff.update');
+        $schoolId = (int)$actor['school_id'];
         
         $stmt = $this->db->prepare("SELECT id FROM staff WHERE id = ? AND school_id = ?");
         $stmt->execute([$id, $schoolId]);
@@ -178,13 +180,14 @@ class StaffController {
             return $this->error('Staff member not found or does not belong to your school', 403);
         }
 
+        $account=$this->db->prepare('SELECT user_id FROM staff WHERE id=?');$account->execute([$id]);CoreAccount::sync($this->db,(int)$account->fetchColumn(),$data);
         $fields = [];
         $values = [];
 
         $allowedFields = [
             'first_name', 'last_name', 'email', 'phone', 'id_number', 'date_of_birth',
             'gender', 'department', 'position', 'salary', 'contract_type', 'bank_name',
-            'bank_account', 'tax_number', 'address', 'status', 'photo'
+            'bank_account', 'tax_number', 'address', 'hire_date', 'status', 'photo'
         ];
 
         foreach ($allowedFields as $field) {

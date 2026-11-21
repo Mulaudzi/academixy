@@ -1,3 +1,4 @@
+interface TransportStats { total_routes: number; active_drivers: number; assigned_students: number; open_incidents: number; }
 import React, { useState, useEffect } from 'react';
 import { BarChart, Users, Map, Settings, LogOut, AlertTriangle } from 'lucide-react';
 import AdminRouteBuilder from './AdminRouteBuilder';
@@ -11,8 +12,8 @@ type Tab = 'overview' | 'routes' | 'students' | 'payroll' | 'incidents' | 'drive
 export default function AdminDashboard() {
   const [activeTab, setActiveTab] = useState<Tab>('overview');
   const [loading, setLoading] = useState(true);
-  const [stats, setStats] = useState<any>(null);
-  const [error, setError] = useState<any>(null);
+  const [stats, setStats] = useState<TransportStats>(null);
+  const [error, setError] = useState<React.ComponentProps<typeof AdminErrorBoundary>['error']>(null);
 
   useEffect(() => {
     fetchDashboardStats();
@@ -34,10 +35,10 @@ export default function AdminDashboard() {
       const data = await response.json();
       setStats(data.data);
       setLoading(false);
-    } catch (err: any) {
+    } catch (err: unknown) {
       setError({
         title: 'Failed to Load Dashboard Statistics',
-        message: err.message,
+        message: (err instanceof Error ? err.message : String(err)),
         code: 'STATS_FETCH_ERROR',
         timestamp: new Date().toISOString(),
         endpoint: '/api/transportation/admin/dashboard-stats',

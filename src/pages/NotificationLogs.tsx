@@ -41,7 +41,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 
 interface NotificationLog {
-  entity_code: string;
+  id: string;
+  entity_code?: string;
   type: "sms" | "email";
   recipient: string;
   recipientName: string;

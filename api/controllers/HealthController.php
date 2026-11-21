@@ -51,7 +51,7 @@ class HealthController {
         $stmt->execute($bindParams);
         $records = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return ApiResponse::wrap($records, 'health');
+        return ApiResponse::wrap($records, 'health_records');
     }
 
     public function show($id) {
@@ -71,7 +71,7 @@ class HealthController {
             return $this->error('Record not found', 404);
         }
 
-        return ApiResponse::wrap($record, 'health');
+        return ApiResponse::wrap($record, 'health_records');
     }
 
     public function store($data) {
@@ -94,7 +94,7 @@ class HealthController {
             $data['medication'] ?? null,
             $data['next_followup'] ?? null,
             $data['notes'] ?? null,
-            $data['is_confidential'] ?? false,
+            (int)($data['is_confidential'] ?? false),
             $user['user_id']
         ]);
 

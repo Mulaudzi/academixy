@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { PageErrorBoundary } from '@/components/errors/PageErrorBoundary';
 
 export default function Onboarding() {
-  const [currentTutorial, setCurrentTutorial] = useState(null);
+  const [currentTutorial, setCurrentTutorial] = useState<(typeof tutorials)[number] | null>(null);
   const [currentStep, setCurrentStep] = useState(0);
 
   const tutorials = [
@@ -172,7 +172,7 @@ export default function Onboarding() {
     }
   ];
 
-  const handleTutorialStart = (tutorial) => {
+  const handleTutorialStart = (tutorial: (typeof tutorials)[number]) => {
     setCurrentTutorial(tutorial);
     setCurrentStep(0);
   };
@@ -311,13 +311,13 @@ export default function Onboarding() {
           <h2 className="font-display text-2xl font-bold text-foreground mb-6">Helpful Hints & Tips</h2>
           <div className="space-y-4">
             {hints.map((hint) => {
-              const bgColors = {
+              const bgColors: Record<string, string> = {
                 tip: 'bg-blue-50 border-blue-200',
                 info: 'bg-green-50 border-green-200',
                 warning: 'bg-orange-50 border-orange-200'
               };
 
-              const iconColors = {
+              const iconColors: Record<string, string> = {
                 tip: 'text-blue-600',
                 info: 'text-green-600',
                 warning: 'text-orange-600'

@@ -1,13 +1,18 @@
 <?php
+ob_start();
 /**
  * Academixy API Entry Point
  * All API requests are routed through this file
  */
 
 // Enable error reporting for debugging (disable in production)
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
+ini_set('display_errors', 0);
+ini_set('display_startup_errors', 0);
+ini_set('log_errors', 1);
 error_reporting(E_ALL);
+
+// Load the private environment before applying production CORS policy.
+require_once __DIR__ . '/config/environment.php';
 
 // === DEBUG: Log that PHP is receiving the request ===
 if (php_sapi_name() !== 'cli') {
@@ -26,19 +31,16 @@ $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 if (in_array($origin, $allowedOrigins)) {
     header("Access-Control-Allow-Origin: $origin");
     header("Vary: Origin");
-} elseif (preg_match('/^https:\/\/.*\.lovable\.app$/', $origin) ||
+} elseif (getenv('APP_ENV') !== 'production' && (preg_match('/^https:\/\/.*\.lovable\.app$/', $origin) ||
           preg_match('/^https:\/\/.*\.lovableproject\.com$/', $origin) ||
-          preg_match('/^https:\/\/.*lovable\.dev$/', $origin)) {
+          preg_match('/^https:\/\/.*lovable\.dev$/', $origin))) {
     // Allow Lovable preview domains
     header("Access-Control-Allow-Origin: $origin");
     header("Vary: Origin");
-} elseif (strpos($origin, 'localhost') !== false || strpos($origin, '127.0.0.1') !== false) {
+} elseif (getenv('APP_ENV') !== 'production' && (strpos($origin, 'localhost') !== false || strpos($origin, '127.0.0.1') !== false)) {
     // Allow localhost for development
     header("Access-Control-Allow-Origin: $origin");
     header("Vary: Origin");
-} elseif (empty($origin)) {
-    // No origin header (direct API calls, curl, etc.)
-    header('Access-Control-Allow-Origin: *');
 }
 
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS');
@@ -69,8 +71,11 @@ $method = $_SERVER['REQUEST_METHOD'];
 // Parse request body - buffer it to prevent "stream already read" errors
 // The php://input stream can only be read once, so we buffer it here
 $GLOBALS['REQUEST_BODY'] = file_get_contents('php://input');
-$input = json_decode($GLOBALS['REQUEST_BODY'], true) ?? [];
-$params = array_merge($_GET, $input);
+$input = json_decode($GLOBALS['REQUEST_BODY'], true);
+$jsonContent = preg_match('#application/(?:[a-z0-9.+-]*\+)?json#i', $_SERVER['CONTENT_TYPE'] ?? '');
+$GLOBALS['REQUEST_JSON_INVALID'] = $jsonContent && $GLOBALS['REQUEST_BODY'] !== '' && (!is_array($input) || json_last_error() !== JSON_ERROR_NONE);
+if (!is_array($input)) $input = [];
+$params = array_merge($_GET, $_POST, $input);
 
 // Get Authorization header
 $headers = getallheaders();
@@ -83,10 +88,17 @@ if ($schoolId && !isset($params['school_id'])) {
 }
 
 // === ROUTE THE REQUEST WITH GLOBAL ERROR HANDLING ===
+$coreTransaction = null;
 try {
+    if(($method==='POST' && $uri==='/attendance') || (in_array($method,['PUT','DELETE'],true) && preg_match('#^/attendance/[^/]+$#',$uri)) || (in_array($method,['POST','PUT','DELETE'],true) && preg_match('#^/timetable(?:/|$)#',$uri)) || (in_array($method,['PUT','DELETE'],true) && preg_match('#^/(?:students|teachers|parents|staff|users)(?:/|$)#',$uri)) || ($method==='POST' && preg_match('#^/exams/[^/]+/marks$#',$uri))) {
+        $coreTransaction=getDB();$coreTransaction->beginTransaction();
+    }
     // === RATE LIMITING FOR SENSITIVE ENDPOINTS ===
     $rateLimiter = new RateLimitMiddleware();
     $clientIp = RateLimitMiddleware::getClientIp();
+    // Isolated loopback tests cover many synthetic accounts from one address.
+    // Keep the same per-account limit locally without sharing production buckets.
+    if(getenv('APP_ENV')==='local'&&!empty($input['email']))$clientIp.=':'.hash('sha256',strtolower($input['email']));
     $sensitiveEndpoints = ['auth/login', 'auth/register', 'auth/forgot-password'];
     $endpoint = str_replace('/api/', '', parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH));
     
@@ -111,7 +123,50 @@ try {
     
     // Pass only the 3 expected parameters to handleRoute
     $response = handleRoute($method, $uri, $params);
+    if(($response['success']??false)===true&&!empty($GLOBALS['CORE_DELETE_ACCOUNT']))getDB()->prepare("UPDATE users SET status='inactive' WHERE id=?")->execute([$GLOBALS['CORE_DELETE_ACCOUNT']]);
+    if($coreTransaction && $coreTransaction->inTransaction()) {
+        if(($response['success']??false)===true)$coreTransaction->commit();else $coreTransaction->rollBack();
+    }
+    if (isset($GLOBALS['CORE_AUTH'])) {
+        $sanitize=function($value) use (&$sanitize) {if(!is_array($value))return $value;unset($value['password']);foreach($value as$key=>$item)$value[$key]=$sanitize($item);return $value;};
+        $response=$sanitize($response);
+        if(http_response_code()>=500){
+            error_log('Core request failed: '.($response['message']??'Unknown error'));
+            // Preserve only this static, nonsecret recovery category. Other core
+            // failures retain the existing redaction and never reflect diagnostics.
+            $photoUnknown=http_response_code()===503 && $method==='POST'
+                && preg_match('#^/users/[0-9]+/avatar$#D',$uri)
+                && ($response['data']['outcome']??null)==='OUTCOME_UNKNOWN';
+            $legacyUnknown=http_response_code()===503 && $method==='POST' && ($response['_legacy_upload_uncertain']??false)===true;
+            $legacyUri='/'.trim($uri,'/');
+            $singleUnknown=$legacyUnknown && preg_match('#^/uploads/(?:file|(?:photo|document)/[a-z]+/[A-Za-z0-9_-]+)$#D',$legacyUri)
+                && ($response['data']['outcome']??null)==='OUTCOME_UNKNOWN';
+            $batchUnknown=$legacyUnknown && preg_match('#^/uploads/(?:batch|multiple/[a-z]+/[A-Za-z0-9_-]+)$#D',$legacyUri) && is_array($response['data']??null);
+            if ($photoUnknown) {
+                $response=['success'=>false,'message'=>'We could not confirm whether your photo was saved. Reload your current photo before trying again.','data'=>['outcome'=>'OUTCOME_UNKNOWN']];
+            } elseif ($singleUnknown) {
+                $response=['success'=>false,'message'=>'Upload could not be confirmed; refresh files before retrying','data'=>['outcome'=>'OUTCOME_UNKNOWN']];
+            } elseif ($batchUnknown) {
+                // Only this server-marked partial-result contract survives redaction.
+                // Never return arbitrary diagnostic data from another 5xx response.
+                $items=[];
+                foreach ($response['data'] as $item) {
+                    if (!is_array($item)) continue;
+                    $outcome=$item['outcome']??'OUTCOME_UNKNOWN';
+                    if (!in_array($outcome,['COMMITTED','FAILED_BEFORE_COMMIT','FAILED_AFTER_PARTIAL_WORK','OUTCOME_UNKNOWN','NOT_STARTED'],true)) $outcome='OUTCOME_UNKNOWN';
+                    $result=['name'=>is_string($item['name']??null)?$item['name']:'Upload file','success'=>$outcome==='COMMITTED'&&($item['success']??false)===true,'outcome'=>$outcome];
+                    if ($result['success']) {
+                        foreach (['size','path','url'] as $field) if (array_key_exists($field,$item)) $result[$field]=$item[$field];
+                    } else $result['error']=match($outcome){'OUTCOME_UNKNOWN'=>'Upload could not be confirmed; refresh files before retrying','NOT_STARTED'=>'Not started because an earlier upload could not be confirmed',default=>'Upload failed'};
+                    $items[]=$result;
+                }
+                $response=['success'=>false,'message'=>'Some upload outcomes could not be confirmed. Refresh files before retrying; do not resubmit the whole batch.','data'=>$items];
+            } else $response=['success'=>false,'message'=>'Unable to complete this request','data'=>null];
+        }
+        if(is_array($response)&&($response['success']??true)===false&&http_response_code()<400)http_response_code(422);
+    }
     
+    if (is_array($response)) unset($response['_legacy_upload_uncertain']);
     // Validate response is array before JSON encoding
     if (!is_array($response)) {
         $response = ['success' => true, 'message' => 'Success', 'data' => $response];
@@ -119,15 +174,18 @@ try {
     
     echo json_encode($response, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 } catch (Throwable $e) {
+    if($coreTransaction && $coreTransaction->inTransaction())$coreTransaction->rollBack();
     // Catch both Exception and Error (including fatal errors)
     error_log("Fatal API Error: " . $e->getMessage() . " in " . $e->getFile() . ":" . $e->getLine());
     error_log("Stack trace: " . $e->getTraceAsString());
-    http_response_code(500);
+    $status=$e instanceof DomainException?422:500;
+    if ($e instanceof PrivateStorageUnavailable) $status=503;
+    if($e instanceof PDOException && ($e->getCode()==='23000'||in_array((int)($e->errorInfo[1]??0),[1205,1213,1644],true)))$status=409;
+    if($e instanceof PDOException && str_starts_with((string)$e->getCode(),'22'))$status=422;
+    http_response_code($status);
     echo json_encode([
         'success' => false,
-        'message' => 'Internal server error',
-        'error' => $e->getMessage(), // Remove in production
-        'file' => $e->getFile() . ':' . $e->getLine(), // Remove in production
+        'message' => $status===409?'Record conflicts with existing or linked data':($status===422?'Invalid record data':'Internal server error'),
         'data' => null
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 }

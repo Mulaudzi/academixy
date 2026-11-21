@@ -3,10 +3,10 @@
  * Comprehensive testing framework for Academixy with role-based coverage
  */
 
-const API_BASE_URL = "https://www.academixy.com/api";
+import { API_BASE_URL } from "@/config/constants";
 
 export type TestStatus = "pass" | "fail" | "warn" | "skip" | "pending";
-export type TestCategory = "api" | "auth" | "database" | "frontend" | "integration" | "security" | "performance" | "role-based" | "data-persistence" | "workflow";
+export type TestCategory = "api" | "auth" | "database" | "frontend" | "integration" | "security" | "performance" | "role-access" | "page-rendering" | "role-based" | "data-persistence" | "workflow";
 export type UserRole = "developer" | "master" | "admin" | "teacher" | "student" | "parent" | "staff";
 
 export interface TestResult {
@@ -17,8 +17,8 @@ export interface TestResult {
   duration?: number;
   suite?: string;
   category?: TestCategory;
-  expected?: any;
-  actual?: any;
+  expected?: unknown;
+  actual?: unknown;
   fix?: string;
   role?: UserRole;
   endpoint?: string;
@@ -26,6 +26,7 @@ export interface TestResult {
 }
 
 export interface TestDefinition {
+  category?: TestCategory;
   name: string;
   description?: string;
   priority?: "P0" | "P1" | "P2";
@@ -77,24 +78,18 @@ const makeAuthHeaders = (): HeadersInit => {
 };
 
 // NEW: Enhanced error formatter for better debugging
-const formatTestError = (error: any, context?: string): string => {
+const formatTestError = (error: unknown, context?: string): string => {
   if (!error) return "Unknown error";
-  
   if (typeof error === "string") return error;
-  
-  if (error.message) {
-    const parts = [error.message];
-    if (error.status) parts.push(`[Status ${error.status}]`);
-    if (error.endpoint) parts.push(`[Endpoint: ${error.endpoint}]`);
+  if (typeof error === "object" && "message" in error && error.message) {
+    const parts = [String(error.message)];
+    if ("status" in error && error.status) parts.push(`[Status ${error.status}]`);
+    if ("endpoint" in error && error.endpoint) parts.push(`[Endpoint: ${error.endpoint}]`);
     if (context) parts.push(`[Context: ${context}]`);
     return parts.join(" ");
   }
-  
-  try {
-    return JSON.stringify(error, null, 2);
-  } catch {
-    return String(error);
-  }
+  try { return JSON.stringify(error, null, 2); }
+  catch { return String(error); }
 };
 
 // NEW: Role-based permission tester
@@ -128,8 +123,8 @@ const apiHealthTests: TestDefinition[] = [
           return { name: "API Ping", status: "pass" };
         }
         return { name: "API Ping", status: "fail", error: "Invalid ping response" };
-      } catch (error: any) {
-        return { name: "API Ping", status: "fail", error: error.message };
+      } catch (error: unknown) {
+        return { name: "API Ping", status: "fail", error: (error instanceof Error ? error.message : String(error)) };
       }
     },
   },
@@ -145,7 +140,7 @@ const apiHealthTests: TestDefinition[] = [
         if (data.status === "healthy") {
           const checks = data.checks || {};
           const failedChecks = Object.entries(checks)
-            .filter(([_, v]: [string, any]) => v.status === "fail")
+            .filter(([_, v]: [string, { status?: string }]) => v.status === "fail")
             .map(([k]) => k);
           
           if (failedChecks.length > 0) {
@@ -168,8 +163,8 @@ const apiHealthTests: TestDefinition[] = [
           error: `API unhealthy: ${data.status}`,
           details: JSON.stringify(data, null, 2),
         };
-      } catch (error: any) {
-        return { name: "Health Check Endpoint", status: "fail", error: error.message };
+      } catch (error: unknown) {
+        return { name: "Health Check Endpoint", status: "fail", error: (error instanceof Error ? error.message : String(error)) };
       }
     },
   },
@@ -197,8 +192,8 @@ const apiHealthTests: TestDefinition[] = [
           status: "warn",
           error: "CORS headers may not be properly configured",
         };
-      } catch (error: any) {
-        return { name: "CORS Configuration", status: "fail", error: error.message };
+      } catch (error: unknown) {
+        return { name: "CORS Configuration", status: "fail", error: (error instanceof Error ? error.message : String(error)) };
       }
     },
   },
@@ -228,8 +223,8 @@ const authTests: TestDefinition[] = [
           };
         }
         return { name: "Login Endpoint Available", status: "pass" };
-      } catch (error: any) {
-        return { name: "Login Endpoint Available", status: "fail", error: error.message };
+      } catch (error: unknown) {
+        return { name: "Login Endpoint Available", status: "fail", error: (error instanceof Error ? error.message : String(error)) };
       }
     },
   },
@@ -265,8 +260,8 @@ const authTests: TestDefinition[] = [
           status: "warn",
           error: `Unexpected status: ${res.status}`,
         };
-      } catch (error: any) {
-        return { name: "Login Validation", status: "fail", error: error.message };
+      } catch (error: unknown) {
+        return { name: "Login Validation", status: "fail", error: (error instanceof Error ? error.message : String(error)) };
       }
     },
   },
@@ -322,8 +317,8 @@ const authTests: TestDefinition[] = [
           status: "fail",
           error: data.message || "Failed to get user data",
         };
-      } catch (error: any) {
-        return { name: "Me Endpoint (Authenticated)", status: "fail", error: error.message };
+      } catch (error: unknown) {
+        return { name: "Me Endpoint (Authenticated)", status: "fail", error: (error instanceof Error ? error.message : String(error)) };
       }
     },
   },
@@ -352,8 +347,8 @@ const authTests: TestDefinition[] = [
           status: "fail",
           error: `Expected 401, got ${res.status}`,
         };
-      } catch (error: any) {
-        return { name: "Unauthorized Access Rejected", status: "fail", error: error.message };
+      } catch (error: unknown) {
+        return { name: "Unauthorized Access Rejected", status: "fail", error: (error instanceof Error ? error.message : String(error)) };
       }
     },
   },
@@ -405,7 +400,7 @@ const createEndpointTest = (
         return { name, status: "fail", error: "Endpoint not found" };
       }
       
-      const data = await res.json().catch(() => null);
+      const data = await res.json().catch((): null => null);
       
       if (res.ok) {
         return {
@@ -420,8 +415,8 @@ const createEndpointTest = (
         status: "fail",
         error: data?.message || `Status: ${res.status}`,
       };
-    } catch (error: any) {
-      return { name, status: "fail", error: error.message };
+    } catch (error: unknown) {
+      return { name, status: "fail", error: (error instanceof Error ? error.message : String(error)) };
     }
   },
 });
@@ -520,8 +515,8 @@ const databaseTests: TestDefinition[] = [
           status: "fail",
           error: data.checks?.database?.message || "Database check failed",
         };
-      } catch (error: any) {
-        return { name: "Database Connection", status: "fail", error: error.message };
+      } catch (error: unknown) {
+        return { name: "Database Connection", status: "fail", error: (error instanceof Error ? error.message : String(error)) };
       }
     },
   },
@@ -550,8 +545,8 @@ const databaseTests: TestDefinition[] = [
           };
         }
         return { name: "Required Tables Exist", status: "warn", error: "Could not verify tables" };
-      } catch (error: any) {
-        return { name: "Required Tables Exist", status: "fail", error: error.message };
+      } catch (error: unknown) {
+        return { name: "Required Tables Exist", status: "fail", error: (error instanceof Error ? error.message : String(error)) };
       }
     },
   },
@@ -578,8 +573,8 @@ const databaseTests: TestDefinition[] = [
           error: "No users found in database",
           fix: "Run seed script to populate initial data",
         };
-      } catch (error: any) {
-        return { name: "Data Integrity - Users Table", status: "fail", error: error.message };
+      } catch (error: unknown) {
+        return { name: "Data Integrity - Users Table", status: "fail", error: (error instanceof Error ? error.message : String(error)) };
       }
     },
   },
@@ -612,8 +607,8 @@ const securityTests: TestDefinition[] = [
           status: "pass",
           details: "Server handled malicious input safely",
         };
-      } catch (error: any) {
-        return { name: "SQL Injection Protection", status: "warn", error: error.message };
+      } catch (error: unknown) {
+        return { name: "SQL Injection Protection", status: "warn", error: (error instanceof Error ? error.message : String(error)) };
       }
     },
   },
@@ -639,8 +634,8 @@ const securityTests: TestDefinition[] = [
           status: "warn",
           error: "Content-Type header may not be properly set",
         };
-      } catch (error: any) {
-        return { name: "XSS Protection Headers", status: "fail", error: error.message };
+      } catch (error: unknown) {
+        return { name: "XSS Protection Headers", status: "fail", error: (error instanceof Error ? error.message : String(error)) };
       }
     },
   },
@@ -669,8 +664,8 @@ const securityTests: TestDefinition[] = [
           error: "No rate limiting headers detected",
           fix: "Consider implementing rate limiting for production",
         };
-      } catch (error: any) {
-        return { name: "Rate Limiting", status: "fail", error: error.message };
+      } catch (error: unknown) {
+        return { name: "Rate Limiting", status: "fail", error: (error instanceof Error ? error.message : String(error)) };
       }
     },
   },
@@ -700,8 +695,8 @@ const securityTests: TestDefinition[] = [
           };
         }
         return { name: "Password Not Exposed", status: "pass" };
-      } catch (error: any) {
-        return { name: "Password Not Exposed", status: "fail", error: error.message };
+      } catch (error: unknown) {
+        return { name: "Password Not Exposed", status: "fail", error: (error instanceof Error ? error.message : String(error)) };
       }
     },
   },
@@ -798,8 +793,8 @@ const performanceTests: TestDefinition[] = [
           error: `Response time: ${duration}ms (Slow)`,
           fix: "Investigate server performance issues",
         };
-      } catch (error: any) {
-        return { name: "API Response Time < 1s", status: "fail", error: error.message };
+      } catch (error: unknown) {
+        return { name: "API Response Time < 1s", status: "fail", error: (error instanceof Error ? error.message : String(error)) };
       }
     },
   },
@@ -832,8 +827,8 @@ const performanceTests: TestDefinition[] = [
           status: "warn",
           error: `Slow response: ${duration}ms`,
         };
-      } catch (error: any) {
-        return { name: "List Endpoint Performance", status: "fail", error: error.message };
+      } catch (error: unknown) {
+        return { name: "List Endpoint Performance", status: "fail", error: (error instanceof Error ? error.message : String(error)) };
       }
     },
   },
@@ -1254,7 +1249,7 @@ export const generateTestReport = (results: TestResult[], suites: TestSuite[]) =
     .map(r => ({
       name: r.name,
       suite: r.suite,
-      category: (r as any).category || "general",
+      category: r.category || "general",
       error: r.error,
       fix: r.fix,
     }));
@@ -1264,7 +1259,7 @@ export const generateTestReport = (results: TestResult[], suites: TestSuite[]) =
     .map(r => ({
       name: r.name,
       suite: r.suite,
-      category: (r as any).category || "general",
+      category: r.category || "general",
       error: r.error,
     }));
 
@@ -1280,10 +1275,10 @@ export const generateTestReport = (results: TestResult[], suites: TestSuite[]) =
     allResults: results,
     suiteCount: suites.length,
     byCategory: {
-      roleAccess: results.filter(r => (r as any).category === "role-access").length,
-      workflows: results.filter(r => (r as any).category === "workflow").length,
-      dataPersistence: results.filter(r => (r as any).category === "data-persistence").length,
-      pageRendering: results.filter(r => (r as any).category === "page-rendering").length,
+      roleAccess: results.filter(r => r.category === "role-access").length,
+      workflows: results.filter(r => r.category === "workflow").length,
+      dataPersistence: results.filter(r => r.category === "data-persistence").length,
+      pageRendering: results.filter(r => r.category === "page-rendering").length,
     },
     environment: {
       apiBaseUrl: API_BASE_URL,

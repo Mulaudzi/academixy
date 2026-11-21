@@ -29,7 +29,7 @@ class UserManagementController {
      */
     public function index($params = []) {
         RBACMiddleware::requirePermission('users.view');
-        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_SUPER_ADMIN]);
+        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_MASTER]);
 
         $page = max(1, intval($params['page'] ?? 1));
         $limit = min(MAX_PAGE_SIZE, max(1, intval($params['limit'] ?? DEFAULT_PAGE_SIZE)));
@@ -38,8 +38,8 @@ class UserManagementController {
         $role = $params['role'] ?? '';
         $status = $params['status'] ?? '';
 
-        $where = [];
-        $bindings = [];
+        $where = ['u.school_id = ?'];
+        $bindings = [AuthMiddleware::authenticate()['school_id']];
 
         if (!empty($search)) {
             $where[] = "(u.first_name LIKE ? OR u.last_name LIKE ? OR u.email LIKE ? OR u.user_code LIKE ?)";
@@ -72,7 +72,7 @@ class UserManagementController {
         // Get users
         $stmt = $this->db->prepare("
             SELECT DISTINCT u.*, 
-                   GROUP_CONCAT(r.name) as roles,
+                   GROUP_CONCAT(r.role_name) as roles,
                    COUNT(DISTINCT usa.school_id) as accessible_schools
             FROM users u
             LEFT JOIN user_roles ur ON u.id = ur.user_id
@@ -80,13 +80,13 @@ class UserManagementController {
             LEFT JOIN user_school_access usa ON u.id = usa.user_id
             {$whereClause}
             GROUP BY u.id
-            ORDER BY u.first_name, u.last_name
+            ORDER BY u.first_name, u.last_name, u.id
             LIMIT {$limit} OFFSET {$offset}
         ");
         $stmt->execute($bindings);
         $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $users = $this->apiResponse->wrap($users, 'users');
+        $users = $this->apiResponse->wrapData(array_map([self::class,'publicUser'],$users), 'users');
 
         return $this->apiResponse->paginated($users, $total, $page, $limit);
     }
@@ -104,7 +104,7 @@ class UserManagementController {
 
         $stmt = $this->db->prepare("
             SELECT u.*,
-                   GROUP_CONCAT(DISTINCT r.name) as roles,
+                   GROUP_CONCAT(DISTINCT r.role_name) as roles,
                    GROUP_CONCAT(DISTINCT s.school_code) as school_codes,
                    GROUP_CONCAT(DISTINCT s.name) as school_names
             FROM users u
@@ -122,7 +122,7 @@ class UserManagementController {
             return $this->apiResponse->error('User not found', 'NOT_FOUND');
         }
 
-        $user = $this->apiResponse->wrap($user, 'users');
+        $user = $this->apiResponse->wrapData(self::publicUser($user), 'users');
         return $this->apiResponse->success($user);
     }
 
@@ -131,7 +131,7 @@ class UserManagementController {
      */
     public function store($params) {
         RBACMiddleware::requirePermission('users.create');
-        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_SUPER_ADMIN]);
+        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_MASTER]);
 
         // Validate required fields
         $required = ['first_name', 'last_name', 'email', 'password'];
@@ -141,6 +141,8 @@ class UserManagementController {
             }
         }
 
+        $role=$params['role']??'staff';
+        if(!in_array($role,['student','parent','teacher','staff','driver','admin'],true))return ApiResponse::error('Unsupported role for this operation',422);
         try {
             // Check if email exists
             $check = $this->db->prepare("SELECT id FROM users WHERE email = ?");
@@ -153,8 +155,8 @@ class UserManagementController {
             $stmt = $this->db->prepare("
                 INSERT INTO users (
                     first_name, last_name, email, password, 
-                    phone, status, created_at
-                ) VALUES (?, ?, ?, ?, ?, 'active', NOW())
+                    phone, school_id, user_code, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', NOW())
             ");
 
             $stmt->execute([
@@ -163,9 +165,12 @@ class UserManagementController {
                 $params['email'],
                 password_hash($params['password'], PASSWORD_BCRYPT),
                 $params['phone'] ?? null,
+                AuthMiddleware::authenticate()['school_id'],
+                'u'.substr(bin2hex(random_bytes(6)),0,12),
             ]);
 
             $userId = $this->db->lastInsertId();
+            $this->db->prepare('INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE role_name=?')->execute([$userId,$role]);
 
             // Add to school if specified
             if (!empty($params['school_id'])) {
@@ -195,7 +200,7 @@ class UserManagementController {
             }
 
             $user = $this->getUserById($userId);
-            $user = $this->apiResponse->wrap($user, 'users');
+            $user = $this->apiResponse->wrapData(self::publicUser($user), 'users');
 
             return $this->apiResponse->success($user, 'User created successfully');
         } catch (Exception $e) {
@@ -207,83 +212,49 @@ class UserManagementController {
      * Update user
      */
     public function update($userCode, $params) {
-        RBACMiddleware::requirePermission('users.edit');
-
-        $userId = $this->identifierService->getUserIdByCode($userCode);
-        if (!$userId) {
-            return $this->apiResponse->error('User not found', 'NOT_FOUND');
-        }
-
+        $actor=RBACMiddleware::requirePermission('users.edit');
+        $school=(int)$actor['school_id'];
+        $fields=['first_name','last_name','phone','status','avatar'];
+        foreach(['first_name','last_name']as$key)if(array_key_exists($key,$params)&&(!is_string($params[$key])||trim($params[$key])===''))return ApiResponse::error($key.' is required',422);
+        if(isset($params['status'])&&!in_array($params['status'],['active','inactive','suspended'],true))return ApiResponse::error('Invalid status',422);
+        if(isset($params['expected_revision'])&&(!is_string($params['expected_revision'])||!preg_match('/^[a-f0-9]{64}$/',$params['expected_revision'])))return ApiResponse::error('Invalid expected revision',422);
+        $ownsTransaction=!$this->db->inTransaction();
         try {
-            $updates = [];
-            $bindings = [];
+            if($ownsTransaction)$this->db->beginTransaction();
+            $q=$this->db->prepare('SELECT * FROM users WHERE user_code=? AND school_id=? FOR UPDATE');$q->execute([$userCode,$school]);$row=$q->fetch(PDO::FETCH_ASSOC);
+            if(!$row){if($ownsTransaction)$this->db->rollBack();return ApiResponse::error('User not found',404);}
+            if(isset($params['expected_revision'])&&!hash_equals(self::revision($row),$params['expected_revision'])){if($ownsTransaction)$this->db->rollBack();return ApiResponse::error('User changed; reload before saving',409);}
+            $updates=[];$bindings=[];
+            foreach($fields as$key)if(array_key_exists($key,$params)){$updates[]="`{$key}`=?";$bindings[]=$params[$key];}
+            if(!empty($params['password'])){$updates[]='password=?';$bindings[]=password_hash($params['password'],PASSWORD_BCRYPT);}
+            if(!$updates){if($ownsTransaction)$this->db->rollBack();return ApiResponse::error('No fields to update',422);}
+            if(!empty($params['password'])||(isset($params['status'])&&$params['status']!==$row['status']))$updates[]='session_version=session_version+1';
+            $bindings[]=$row['id'];$bindings[]=$school;
+            $q=$this->db->prepare('UPDATE users SET '.implode(',',$updates).',updated_at=NOW() WHERE id=? AND school_id=?');$q->execute($bindings);
+            $user=$this->getUserById($row['id']);
+            $response=ApiResponse::success($this->apiResponse->wrapData(self::publicUser($user),'users'),'User updated successfully');
+            if($ownsTransaction)$this->db->commit();return $response;
+        }catch(Throwable $e){error_log('User update failure ['.get_class($e).'] code '.$e->getCode().' at line '.$e->getLine());if($this->db->inTransaction())if($ownsTransaction)$this->db->rollBack();return ApiResponse::error('User update failed',500);}
+    }
 
-            $updateableFields = [
-                'first_name', 'last_name', 'phone', 'status', 'avatar'
-            ];
-
-            foreach ($updateableFields as $field) {
-                if (isset($params[$field])) {
-                    $updates[] = "`{$field}` = ?";
-                    $bindings[] = $params[$field];
-                }
-            }
-
-            // Handle password change
-            if (!empty($params['password'])) {
-                $updates[] = "`password` = ?";
-                $bindings[] = password_hash($params['password'], PASSWORD_BCRYPT);
-            }
-
-            if (empty($updates)) {
-                return $this->apiResponse->error('No fields to update');
-            }
-
-            $updates[] = "updated_at = NOW()";
-            $bindings[] = $userId;
-
-            $sql = "UPDATE users SET " . implode(', ', $updates) . " WHERE id = ?";
-            $stmt = $this->db->prepare($sql);
-            $stmt->execute($bindings);
-
-            $user = $this->getUserById($userId);
-            $user = $this->apiResponse->wrap($user, 'users');
-
-            return $this->apiResponse->success($user, 'User updated successfully');
-        } catch (Exception $e) {
-            return $this->apiResponse->error('Failed to update user: ' . $e->getMessage());
-        }
+    private static function revision(array $row):string {
+        $values=[];foreach(['id','school_id','first_name','last_name','email','phone','status','avatar','password','updated_at']as$key)$values[$key]=$row[$key]??null;
+        return hash('sha256',json_encode($values));
+    }
+    private static function publicUser(array $row):array {
+        $public=array_intersect_key($row,array_flip(['id','user_code','school_id','first_name','last_name','email','phone','status','avatar','created_at','updated_at','roles','school_codes','school_names','accessible_schools']));
+        $public['revision']=self::revision($row);return $public;
     }
 
     /**
      * Delete user
      */
     public function destroy($userCode) {
-        RBACMiddleware::requirePermission('users.delete');
-        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_SUPER_ADMIN]);
-
-        $userId = $this->identifierService->getUserIdByCode($userCode);
-        if (!$userId) {
-            return $this->apiResponse->error('User not found', 'NOT_FOUND');
-        }
-
-        try {
-            // Delete user roles
-            $stmt = $this->db->prepare("DELETE FROM user_roles WHERE user_id = ?");
-            $stmt->execute([$userId]);
-
-            // Delete school access
-            $stmt = $this->db->prepare("DELETE FROM user_school_access WHERE user_id = ?");
-            $stmt->execute([$userId]);
-
-            // Delete user
-            $stmt = $this->db->prepare("DELETE FROM users WHERE id = ?");
-            $stmt->execute([$userId]);
-
-            return $this->apiResponse->success(null, 'User deleted successfully');
-        } catch (Exception $e) {
-            return $this->apiResponse->error('Failed to delete user: ' . $e->getMessage());
-        }
+        $actor=RBACMiddleware::requirePermission('users.delete');
+        $q=$this->db->prepare('SELECT id FROM users WHERE user_code=? AND school_id=?');$q->execute([$userCode,$actor['school_id']]);$id=$q->fetchColumn();
+        if(!$id)return ApiResponse::error('User not found',404);
+        $q=$this->db->prepare("UPDATE users SET status='inactive',session_version=session_version+1,updated_at=NOW() WHERE id=? AND school_id=?");$q->execute([$id,$actor['school_id']]);
+        return ApiResponse::success(null,'User archived successfully');
     }
 
     /**
@@ -310,7 +281,7 @@ class UserManagementController {
      */
     public function addToSchool($userCode, $params) {
         RBACMiddleware::requirePermission('users.edit');
-        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_SUPER_ADMIN]);
+        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_MASTER]);
 
         $userId = $this->identifierService->getUserIdByCode($userCode);
         if (!$userId) {
@@ -347,7 +318,7 @@ class UserManagementController {
      */
     public function removeFromSchool($userCode, $schoolCode) {
         RBACMiddleware::requirePermission('users.edit');
-        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_SUPER_ADMIN]);
+        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_MASTER]);
 
         $userId = $this->identifierService->getUserIdByCode($userCode);
         $schoolId = $this->identifierService->getSchoolIdByCode($schoolCode);
@@ -370,7 +341,7 @@ class UserManagementController {
      */
     public function assignRole($userCode, $params) {
         RBACMiddleware::requirePermission('users.edit');
-        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_SUPER_ADMIN]);
+        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_MASTER]);
 
         $userId = $this->identifierService->getUserIdByCode($userCode);
         if (!$userId) {
@@ -381,7 +352,10 @@ class UserManagementController {
             return $this->apiResponse->error('role_id is required');
         }
 
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) $this->db->beginTransaction();
         try {
+            $lock=$this->db->prepare('SELECT id FROM users WHERE id=? FOR UPDATE');$lock->execute([$userId]);
             // Check if already has role
             $check = $this->db->prepare("
                 SELECT id FROM user_roles 
@@ -389,6 +363,7 @@ class UserManagementController {
             ");
             $check->execute([$userId, $params['role_id']]);
             if ($check->fetch()) {
+                if ($ownsTransaction) $this->db->rollBack();
                 return $this->apiResponse->error('User already has this role', 'DUPLICATE');
             }
 
@@ -397,12 +372,15 @@ class UserManagementController {
                 VALUES (?, ?)
             ");
             $stmt->execute([$userId, $params['role_id']]);
+            $this->db->prepare('UPDATE users SET session_version=session_version+1 WHERE id=?')->execute([$userId]);
 
             $user = $this->getUserById($userId);
-            $user = $this->apiResponse->wrap($user, 'users');
+            $user = $this->apiResponse->wrapData(self::publicUser($user), 'users');
 
+            if ($ownsTransaction) $this->db->commit();
             return $this->apiResponse->success($user, 'Role assigned successfully');
         } catch (Exception $e) {
+            if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
             return $this->apiResponse->error('Failed to assign role: ' . $e->getMessage());
         }
     }
@@ -412,25 +390,31 @@ class UserManagementController {
      */
     public function removeRole($userCode, $roleId) {
         RBACMiddleware::requirePermission('users.edit');
-        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_SUPER_ADMIN]);
+        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_MASTER]);
 
         $userId = $this->identifierService->getUserIdByCode($userCode);
         if (!$userId) {
             return $this->apiResponse->error('User not found', 'NOT_FOUND');
         }
 
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) $this->db->beginTransaction();
         try {
+            $lock=$this->db->prepare('SELECT id FROM users WHERE id=? FOR UPDATE');$lock->execute([$userId]);
             $stmt = $this->db->prepare("
                 DELETE FROM user_roles 
                 WHERE user_id = ? AND role_id = ?
             ");
             $stmt->execute([$userId, $roleId]);
+            if ($stmt->rowCount()) $this->db->prepare('UPDATE users SET session_version=session_version+1 WHERE id=?')->execute([$userId]);
 
             $user = $this->getUserById($userId);
-            $user = $this->apiResponse->wrap($user, 'users');
+            $user = $this->apiResponse->wrapData(self::publicUser($user), 'users');
 
+            if ($ownsTransaction) $this->db->commit();
             return $this->apiResponse->success($user, 'Role removed successfully');
         } catch (Exception $e) {
+            if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
             return $this->apiResponse->error('Failed to remove role: ' . $e->getMessage());
         }
     }
@@ -441,7 +425,7 @@ class UserManagementController {
     private function getUserById($userId) {
         $stmt = $this->db->prepare("
             SELECT u.*,
-                   GROUP_CONCAT(DISTINCT r.name) as roles
+                   GROUP_CONCAT(DISTINCT r.role_name) as roles
             FROM users u
             LEFT JOIN user_roles ur ON u.id = ur.user_id
             LEFT JOIN roles r ON ur.role_id = r.id
@@ -466,11 +450,11 @@ class UserManagementController {
                     avatar,
                     bio,
                     title,
-                    role,
+                    (SELECT r.role_name FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=users.id LIMIT 1) AS role,
                     created_at,
                     updated_at
                 FROM users 
-                WHERE id = ? AND deleted_at IS NULL
+                WHERE id = ? AND status <> 'inactive'
             ");
             $stmt->execute([$userId]);
             $user = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -497,25 +481,33 @@ class UserManagementController {
     public function updateUserProfile($userId, $data) {
         try {
             // Validate user exists
-            $stmt = $this->db->prepare("SELECT id FROM users WHERE id = ? AND deleted_at IS NULL");
+            $stmt = $this->db->prepare("SELECT id,avatar FROM users WHERE id = ? AND status <> 'inactive' FOR UPDATE");
             $stmt->execute([$userId]);
             $user = $stmt->fetch(PDO::FETCH_ASSOC);
             
             if (!$user) {
                 return $this->apiResponse->error('User not found', 404);
             }
+
+            // Profile information cannot overwrite a concurrently saved private photo.
+            if (isset($data['avatar'])) {
+                $stored=(string)($user['avatar']??'');
+                $accepted=[$stored];
+                if (str_starts_with($stored,'/api/')) $accepted[]=rtrim(APP_URL,'/').$stored;
+                if (!is_string($data['avatar']) || !in_array($data['avatar'],$accepted,true)) return $this->apiResponse->error('Profile photo changed; reload or use photo upload',409);
+            }
             
             // Build update fields from provided data
             $updateFields = [];
             $updateValues = [];
-            $allowedFields = ['first_name', 'last_name', 'email', 'phone', 'bio', 'title', 'avatar'];
+            $allowedFields = ['first_name', 'last_name', 'email', 'phone', 'bio', 'title'];
             
             foreach ($allowedFields as $field) {
                 if (isset($data[$field]) && !is_null($data[$field])) {
                     // Skip email if it's already taken by another user
                     if ($field === 'email') {
                         $checkStmt = $this->db->prepare(
-                            "SELECT id FROM users WHERE email = ? AND id != ? AND deleted_at IS NULL"
+                            "SELECT id FROM users WHERE email = ? AND id != ? AND status <> 'inactive'"
                         );
                         $checkStmt->execute([$data[$field], $userId]);
                         if ($checkStmt->fetch(PDO::FETCH_ASSOC)) {
@@ -537,7 +529,7 @@ class UserManagementController {
             $updateValues[] = $userId; // For WHERE clause
             
             // Execute update
-            $query = "UPDATE users SET " . implode(', ', $updateFields) . " WHERE id = ? AND deleted_at IS NULL";
+            $query = "UPDATE users SET " . implode(', ', $updateFields) . " WHERE id = ? AND status <> 'inactive'";
             $stmt = $this->db->prepare($query);
             $stmt->execute($updateValues);
             
@@ -552,10 +544,10 @@ class UserManagementController {
                     avatar,
                     bio,
                     title,
-                    role,
+                    (SELECT r.role_name FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=users.id LIMIT 1) AS role,
                     updated_at
                 FROM users 
-                WHERE id = ? AND deleted_at IS NULL
+                WHERE id = ? AND status <> 'inactive'
             ");
             $getStmt->execute([$userId]);
             $updatedUser = $getStmt->fetch(PDO::FETCH_ASSOC);
@@ -580,6 +572,7 @@ class UserManagementController {
             return null;
         }
         
+        if(str_starts_with($path,'/api/'))return rtrim(APP_URL,'/').$path;
         $baseUrl = sprintf(
             "%s://%s%s",
             isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 'https' : 'http',

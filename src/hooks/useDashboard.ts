@@ -1,3 +1,4 @@
+interface DashboardRow { id: number; name: string; title?: string; first_name?: string; last_name?: string; status?: string; paid_amount?: number; start_date?: string; date?: string; event_type?: string; grade?: string; student_count?: number; studentCount?: number; subject?: string }
 import { useState, useCallback, useEffect } from 'react';
 import { api } from '@/lib/api';
 import { UserRole } from '@/contexts/AuthContext';
@@ -35,7 +36,7 @@ interface RoleMetrics {
   events: Event[];
   alerts: { id: number; message: string; type: 'warning' | 'info' | 'success' | 'error'; action?: string }[];
   tasks: { id: number; title: string; due: string; status: string; priority?: string }[];
-  chartData: Record<string, { name: string; value: number }[]>;
+  chartData: Record<string, { name: string; value?: number; students?: number; staff?: number; grade?: string; attendance?: number }[]>;
 }
 
 export function useDashboard(role: UserRole, schoolId: number = 1) {
@@ -81,20 +82,20 @@ export function useDashboard(role: UserRole, schoolId: number = 1) {
       }
 
       // Only fetch classes if schoolId is provided and not for owner role
-      const shouldFetchClasses = role !== 'owner' && schoolId > 1;
-      const shouldFetchAttendance = role !== 'owner' && role !== 'admin';
+      const shouldFetchClasses = schoolId > 1;
+      const shouldFetchAttendance = role !== 'admin';
       
       // Fetch all relevant data in parallel with graceful fallbacks
       const promises = [
-        api.getStudents({ limit: 1000 }).catch(() => ({ success: true, data: [] })),
-        api.getTeachers({ limit: 1000 }).catch(() => ({ success: true, data: [] })),
-        api.getParents({ limit: 1000 }).catch(() => ({ success: true, data: [] })),
-        api.getStaff({ limit: 1000 }).catch(() => ({ success: true, data: [] })),
-        api.getDrivers({ limit: 1000 }).catch(() => ({ success: true, data: [] })),
-        shouldFetchClasses ? api.getClasses({ school_id: schoolId }).catch(() => ({ success: true, data: [] })) : Promise.resolve({ success: true, data: [] }),
-        api.getEvents({ school_id: schoolId }).catch(() => ({ success: true, data: [] })),
-        api.getInvoices({}).catch(() => ({ success: true, data: [] })),
-        shouldFetchAttendance ? api.getAttendance({ date: new Date().toISOString().split('T')[0] }).catch(() => ({ success: true, data: [] })) : Promise.resolve({ success: true, data: [] }),
+        api.getStudents({ limit: 1000 }).catch(() => ({ success: true, data: [] as DashboardRow[] })),
+        api.getTeachers({ limit: 1000 }).catch(() => ({ success: true, data: [] as DashboardRow[] })),
+        api.getParents({ limit: 1000 }).catch(() => ({ success: true, data: [] as DashboardRow[] })),
+        api.getStaff({ limit: 1000 }).catch(() => ({ success: true, data: [] as DashboardRow[] })),
+        api.getDrivers({ limit: 1000 }).catch(() => ({ success: true, data: [] as DashboardRow[] })),
+        shouldFetchClasses ? api.getClasses({ school_id: schoolId }).catch(() => ({ success: true, data: [] as DashboardRow[] })) : Promise.resolve({ success: true, data: [] as DashboardRow[] }),
+        api.getEvents({ school_id: schoolId }).catch(() => ({ success: true, data: [] as DashboardRow[] })),
+        api.getInvoices({}).catch(() => ({ success: true, data: [] as DashboardRow[] })),
+        shouldFetchAttendance ? api.getAttendance({ date: new Date().toISOString().split('T')[0] }).catch(() => ({ success: true, data: [] as DashboardRow[] })) : Promise.resolve({ success: true, data: [] as DashboardRow[] }),
       ];
       
       const [
@@ -110,33 +111,32 @@ export function useDashboard(role: UserRole, schoolId: number = 1) {
       ] = await Promise.allSettled(promises);
 
       // Extract data from settled promises - handle nested response structure
-      const extractData = (result: PromiseSettledResult<any>, key?: string) => {
+      const extractData = (result: PromiseSettledResult<{ success: boolean; data: unknown; meta?: { total?: number } }>, key?: string) => {
         if (result.status === 'fulfilled' && result.value.success) {
-          let data = result.value.data;
+          let data = result.value.data as Record<string, unknown>;
           
           // Handle double-nested data structure from API
           if (data && typeof data === 'object' && data.data && !Array.isArray(data)) {
-            data = data.data;
+            data = data.data as Record<string, unknown>;
           }
           
           // If still nested, try one more level
           if (data && typeof data === 'object' && data.data && !Array.isArray(data)) {
-            data = data.data;
+            data = data.data as Record<string, unknown>;
           }
           
           // Now check if we need to extract by key
           if (key && data && typeof data === 'object' && data[key]) {
-            return data[key];
+            return data[key] as DashboardRow[];
           }
           
-          if (Array.isArray(data)) return data;
-          return data;
+          return data as unknown as DashboardRow[];
         }
         return [];
       };
 
       // Helper to get total count from meta or array length
-      const getTotalCount = (result: PromiseSettledResult<any>): number => {
+      const getTotalCount = (result: PromiseSettledResult<{ success: boolean; data: unknown; meta?: { total?: number } }>): number => {
         if (result.status === 'fulfilled' && result.value.success) {
           // First try to get from meta
           const meta = result.value.meta;
@@ -171,17 +171,17 @@ export function useDashboard(role: UserRole, schoolId: number = 1) {
 
       // Calculate attendance rate from real data
       const presentCount = Array.isArray(attendance) 
-        ? attendance.filter((a: any) => a.status === 'present').length 
+        ? attendance.filter((a) => a.status === 'present').length
         : 0;
       const totalAttendance = Array.isArray(attendance) ? attendance.length : 0;
       const attendanceRate = totalAttendance > 0 ? Math.round((presentCount / totalAttendance) * 100) : 0;
 
       // Calculate fee metrics from real data
       const pendingInvoices = Array.isArray(invoices)
-        ? invoices.filter((inv: any) => inv.status === 'pending' || inv.status === 'overdue').length
+        ? invoices.filter((inv) => inv.status === 'pending' || inv.status === 'overdue').length
         : 0;
       const totalFees = Array.isArray(invoices)
-        ? invoices.reduce((sum: number, inv: any) => sum + (inv.paid_amount || 0), 0)
+        ? invoices.reduce((sum: number, inv) => sum + (inv.paid_amount || 0), 0)
         : 0;
 
       // Build recent activities from real data
@@ -198,7 +198,7 @@ export function useDashboard(role: UserRole, schoolId: number = 1) {
       }
       
       if (Array.isArray(invoices)) {
-        const paidInvoice = invoices.find((inv: any) => inv.status === 'paid');
+        const paidInvoice = invoices.find((inv) => inv.status === 'paid');
         if (paidInvoice) {
           recentActivities.push({
             id: 2,
@@ -220,7 +220,7 @@ export function useDashboard(role: UserRole, schoolId: number = 1) {
 
       // Build upcoming events from real data
       const upcomingEvents: Event[] = Array.isArray(events)
-        ? events.slice(0, 5).map((e: any, i: number) => ({
+        ? events.slice(0, 5).map((e, i: number) => ({
             id: e.id || i + 1,
             title: e.title || e.name || 'Event',
             date: e.start_date || e.date || 'Upcoming',
@@ -298,7 +298,7 @@ export function useDashboard(role: UserRole, schoolId: number = 1) {
 function transformToRoleMetrics(
   role: UserRole,
   stats: DashboardStats,
-  data: Record<string, any[]>
+  data: Record<string, DashboardRow[]>
 ): RoleMetrics {
   const formatNumber = (n: number) => {
     if (!isFinite(n)) return '0';
@@ -420,7 +420,7 @@ function transformToRoleMetrics(
         },
       };
 
-    case 'teacher':
+    case 'teacher': {
       const teacherClasses = data.classes?.length || 0;
       const teacherStudents = stats.totalStudents > 0 && stats.totalTeachers > 0
         ? Math.round(stats.totalStudents / stats.totalTeachers)
@@ -441,13 +441,14 @@ function transformToRoleMetrics(
         chartData: {
           submissions: generateClassData(data.classes),
           load: generateSubjectLoad(data.classes),
-          classes: (data.classes || []).map((c: any) => ({
+          classes: (data.classes || []).map((c) => ({
             name: c.name,
             students: c.studentCount || 0,
           })),
         },
       };
 
+    }
     case 'student':
       return {
         stats: [
@@ -561,7 +562,7 @@ function generateWeeklyData(baseValue: number): { name: string; value: number }[
   }));
 }
 
-function generateGradeData(classes: any[]): { name: string; value: number }[] {
+function generateGradeData(classes: DashboardRow[]): { name: string; value: number }[] {
   if (!classes || classes.length === 0) {
     return [
       { name: 'Grade 8', value: 0 },
@@ -574,7 +575,7 @@ function generateGradeData(classes: any[]): { name: string; value: number }[] {
   
   // Group classes by grade and count students
   const gradeGroups: Record<string, number> = {};
-  classes.forEach((cls: any) => {
+  classes.forEach((cls) => {
     const grade = cls.grade || 'Unknown';
     gradeGroups[grade] = (gradeGroups[grade] || 0) + (cls.student_count || 0);
   });
@@ -582,25 +583,25 @@ function generateGradeData(classes: any[]): { name: string; value: number }[] {
   return Object.entries(gradeGroups).map(([name, value]) => ({ name, value }));
 }
 
-function generateClassData(classes: any[]): { name: string; value: number }[] {
+function generateClassData(classes: DashboardRow[]): { name: string; value: number }[] {
   if (!classes || classes.length === 0) {
     return [];
   }
   
-  return classes.slice(0, 4).map((cls: any) => ({
+  return classes.slice(0, 4).map((cls) => ({
     name: cls.name || 'Class',
     value: cls.student_count || 0,
   }));
 }
 
-function generateSubjectLoad(classes: any[]): { name: string; value: number }[] {
+function generateSubjectLoad(classes: DashboardRow[]): { name: string; value: number }[] {
   if (!classes || classes.length === 0) {
     return [];
   }
   
   // Extract unique subjects and count
   const subjects: Record<string, number> = {};
-  classes.forEach((cls: any) => {
+  classes.forEach((cls) => {
     const subject = cls.subject || 'General';
     subjects[subject] = (subjects[subject] || 0) + 1;
   });

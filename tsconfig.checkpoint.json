@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "types": [
+      "node",
+      "vite/client"
+    ],
+    "noImplicitAny": true
+  },
+  "include": [
+    "playwright.config.ts",
+    "tests/matrix/**/*.ts",
+    "tests/utils/**/*.ts",
+    "tests/reports/**/*.ts",
+    "tests/profile_validation.test.ts",
+    "tests/lifecycle/**/*.ts",
+    "tests/lifecycle/**/*.tsx",
+    "scripts/checkpoint3c/*.ts"
+  ]
+}

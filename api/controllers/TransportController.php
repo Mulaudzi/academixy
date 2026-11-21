@@ -42,7 +42,7 @@ class TransportController {
             }
         }
 
-        return ApiResponse::wrap($routes, 'transports');
+        return ApiResponse::wrap($routes, 'transport_routes');
     }
 
     public function getRoutes($schoolId) {
@@ -61,7 +61,7 @@ class TransportController {
             }
         }
 
-        return ApiResponse::wrap($routes, 'transports');
+        return ApiResponse::wrap($routes, 'transport_routes');
     }
 
     public function createRoute($data) {
@@ -99,7 +99,7 @@ class TransportController {
         $stmt->execute([$schoolId]);
         $vehicles = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
-        return ApiResponse::wrap($vehicles, 'transports');
+        return ApiResponse::wrap($vehicles, 'transport_vehicles');
     }
 
     public function createVehicle($data) {
@@ -131,7 +131,7 @@ class TransportController {
             $data['insurance_expiry'] ?? null,
             $data['fitness_expiry'] ?? null,
             $this->generateCode(),
-            $data['gps_enabled'] ?? false,
+            (int)($data['gps_enabled'] ?? false),
             $data['status'] ?? 'active'
         ]);
 
@@ -242,10 +242,17 @@ class TransportController {
         return ApiResponse::wrap($stats, 'transports');
     }
 
+    public function showRoute($id) { return $this->findRecord('transport_routes',$id); }
+    public function showVehicle($id) { return $this->findRecord('transport_vehicles',$id); }
+    private function findRecord($table,$id) { $user=AuthMiddleware::authenticate();$q=$this->db->prepare("SELECT * FROM `{$table}` WHERE id=? AND school_id=?");$q->execute([$id,$user['school_id']]);$row=$q->fetch();return $row?ApiResponse::success($row):ApiResponse::error('Record not found',404); }
+    public function updateRoute($id,$data) { return $this->editRecord('transport_routes',$id,$data,['route_name','description','pickup_points','distance_km']); }
+    public function updateVehicle($id,$data) { return $this->editRecord('transport_vehicles',$id,$data,['vehicle_number','vehicle_type','capacity','route_id','insurance_expiry','fitness_expiry','status']); }
+    private function editRecord($table,$id,$data,$allowed) { RBACMiddleware::requirePermission('transport.update');$values=[];$fields=[];foreach($allowed as$key)if(array_key_exists($key,$data)){$fields[]="`{$key}`=?";$values[]=$key==='pickup_points'?json_encode($data[$key]):$data[$key];}if(!$fields)return ApiResponse::error('No editable fields',422);$values[]=$id;$this->db->prepare("UPDATE `{$table}` SET ".implode(',',$fields).' WHERE id=?')->execute($values);return $this->findRecord($table,$id); }
+    public function deleteRoute($id) { return $this->deleteRecord('transport_routes',$id); }
+    public function deleteVehicle($id) { return $this->deleteRecord('transport_vehicles',$id); }
+    private function deleteRecord($table,$id) { RBACMiddleware::requirePermission('transport.delete');try{$this->db->prepare("DELETE FROM `{$table}` WHERE id=?")->execute([$id]);return ApiResponse::success(null,'Record deleted');}catch(PDOException $e){if($e->getCode()==='23000')return ApiResponse::error('Record has linked assignments or vehicles',409);throw $e;} }
     private function generateCode() {
-        $timestamp = microtime(true) * 10000;
-        $random = mt_rand(1000, 9999);
-        return 'TR' . substr((int)$timestamp, -8) . $random;
+        return substr(bin2hex(random_bytes(7)), 0, 13);
     }
 
     private function success($data, $message = 'Success') {

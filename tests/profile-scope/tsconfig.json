@@ -1,0 +1,1 @@
+{"extends":"../../tsconfig.checkpoint.json","include":["./*.tsx","./*.ts"]}

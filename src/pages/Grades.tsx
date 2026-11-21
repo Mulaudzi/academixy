@@ -77,14 +77,14 @@ const Grades = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [classFilter, setClassFilter] = useState("all");
   const [subjectFilter, setSubjectFilter] = useState("all");
-  const [termFilter, setTermFilter] = useState("");
+  const [termFilter, setTermFilter] = useState("all");
 
   useEffect(() => {
     const fetchGrades = async () => {
       try {
         setLoading(true);
         const response = await api.getGrades({
-          term: termFilter ? parseInt(termFilter) : undefined,
+          term: termFilter !== "all" ? parseInt(termFilter) : undefined,
           class_code: classFilter && classFilter !== "all" ? classFilter : undefined,
           subject_code: subjectFilter && subjectFilter !== "all" ? subjectFilter : undefined,
         });
@@ -235,7 +235,7 @@ const Grades = () => {
                     <SelectValue placeholder="Term" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">All Terms</SelectItem>
+                    <SelectItem value="all">All Terms</SelectItem>
                     {terms.map((t) => (
                       <SelectItem key={t} value={String(t)}>Term {t}</SelectItem>
                     ))}

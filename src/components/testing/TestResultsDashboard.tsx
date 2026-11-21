@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Play, RefreshCw, Check, X, Clock } from 'lucide-react';
-import { runAllTests } from '../tests/appTests';
+import { runAllTests } from '@/tests/appTests';
 
 export default function TestResultsDashboard() {
-  const [results, setResults] = useState<any>(null);
+  const [results, setResults] = useState<Awaited<ReturnType<typeof runAllTests>>>(null);
   const [loading, setLoading] = useState(false);
   const [expandedSuite, setExpandedSuite] = useState<string | null>(null);
 
@@ -75,7 +75,7 @@ export default function TestResultsDashboard() {
 
           {/* Test Suites */}
           <div className="space-y-4">
-            {results.allSuites.map((suite: any, idx: number) => (
+            {results.allSuites.map((suite, idx: number) => (
               <div key={idx} className="bg-white border border-gray-200 rounded-lg overflow-hidden">
                 {/* Suite Header */}
                 <button
@@ -109,7 +109,7 @@ export default function TestResultsDashboard() {
                 {/* Suite Details */}
                 {expandedSuite === suite.name && (
                   <div className="border-t border-gray-200 divide-y divide-gray-200">
-                    {suite.tests.map((test: any, testIdx: number) => (
+                    {suite.tests.map((test, testIdx: number) => (
                       <div key={testIdx} className="px-6 py-4 hover:bg-gray-50 transition">
                         <div className="flex items-start space-x-3">
                           {test.passed ? (

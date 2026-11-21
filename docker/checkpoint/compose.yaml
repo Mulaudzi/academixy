@@ -1,0 +1,108 @@
+services:
+  web:
+    build:
+      context: ../..
+      dockerfile: docker/checkpoint/Dockerfile
+      target: web
+    environment: &environment
+      ACADEMIXY_CHECKPOINT: isolated-synthetic-v1
+      CHECKPOINT_RUN: ${CHECKPOINT_RUN:?run preparation required}
+      DB_NAME: academixy_local_checkpoint
+      DB_USERNAME: academixy_checkpoint_runtime
+    secrets: &app_secrets
+      - runtime_db_password
+      - jwt_secret
+    ports:
+      - "127.0.0.1:${CHECKPOINT_HTTP_PORT:-8095}:8095"
+    volumes: &app_volumes
+      - ${ARTIFACTS_DIR:?run preparation required}/runtime:/runtime
+      - ${ARTIFACTS_DIR}/runtime/private-uploads:/private/uploads
+    # Bounded test-only ENOSPC/permission probe; normal storage remains unchanged.
+    tmpfs: ["/checkpoint-upload-disk:rw,size=1048576,mode=0700,uid=33,gid=33"]
+    networks: [isolated]
+    healthcheck:
+      test: [CMD, php, -r, "exit(@file_get_contents('http://127.0.0.1:8095/api/health')===false?1:0);"]
+      interval: 5s
+      timeout: 4s
+      start_period: 45s
+      retries: 24
+  db:
+    image: mariadb:11.4@sha256:611a2fcc5fa7c6ceb8644c6f74b25ede004ff6c3a6b38c8f8c23d3bbf6c26430
+    network_mode: service:web
+    depends_on:
+      web:
+        condition: service_started
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/root_db_password
+      MARIADB_ROOT_HOST: "%"
+    secrets: [root_db_password]
+    volumes:
+      - checkpoint_database:/var/lib/mysql
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 5s
+      timeout: 4s
+      start_period: 30s
+      retries: 24
+  init:
+    build:
+      context: ../..
+      dockerfile: docker/checkpoint/Dockerfile
+      target: web
+    network_mode: service:web
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *environment
+      DB_USERNAME: academixy_checkpoint_migrator
+    secrets:
+      - root_db_password
+      - runtime_db_password
+      - migration_db_password
+      - jwt_secret
+    volumes: *app_volumes
+    command: [php, /opt/checkpoint/bootstrap.php]
+  capture:
+    image: node:22-alpine@sha256:c610fcdfb1d5b4740dd70c284ed3cb16bb857e0f7166196e36a5501df7a3aa32
+    command: [node, /capture/server.mjs]
+    volumes:
+      - ./capture.mjs:/capture/server.mjs:ro
+      - ${ARTIFACTS_DIR}/providers:/captures
+    networks: [isolated]
+  tests:
+    build:
+      context: ../..
+      dockerfile: docker/checkpoint/Dockerfile
+      target: runner
+    network_mode: service:web
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      web:
+        condition: service_healthy
+      capture:
+        condition: service_started
+    environment:
+      <<: *environment
+      DB_USERNAME: academixy_checkpoint_migrator
+    secrets: [runtime_db_password, migration_db_password, jwt_secret]
+    volumes:
+      - ${ARTIFACTS_DIR}/runtime:/runtime
+      - ${ARTIFACTS_DIR}/runtime/private-uploads:/private/uploads
+      - ${ARTIFACTS_DIR}/container:/artifacts
+    profiles: [verify]
+networks:
+  isolated:
+    internal: true
+volumes:
+  checkpoint_database:
+secrets:
+  root_db_password:
+    file: ${ARTIFACTS_DIR}/secrets/root-db-password
+  runtime_db_password:
+    file: ${ARTIFACTS_DIR}/secrets/runtime-db-password
+  migration_db_password:
+    file: ${ARTIFACTS_DIR}/secrets/migration-db-password
+  jwt_secret:
+    file: ${ARTIFACTS_DIR}/secrets/jwt-secret

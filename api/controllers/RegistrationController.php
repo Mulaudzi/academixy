@@ -24,7 +24,11 @@ class RegistrationController {
             // ========================================
             // 1. VALIDATION
             // ========================================
-            $required = ['email', 'password', 'first_name', 'last_name', 'subscription_tier', 'school_name'];
+            $required = [
+                'email', 'password', 'first_name', 'last_name', 'phone',
+                'subscription_tier', 'school_name', 'province',
+                'principal_name', 'student_count',
+            ];
             foreach ($required as $field) {
                 if (empty($data[$field])) {
                     return $this->error("$field is required", 400);
@@ -41,9 +45,9 @@ class RegistrationController {
                 return $this->error('Invalid email format', 400);
             }
 
-            // Password strength validation (minimum 8 chars)
-            if (strlen($data['password']) < 8) {
-                return $this->error('Password must be at least 8 characters', 400);
+            // Password strength validation (minimum 10 chars)
+            if (strlen($data['password']) < 10) {
+                return $this->error('Password must be at least 10 characters', 400);
             }
 
             // Check if email exists
@@ -62,7 +66,7 @@ class RegistrationController {
             $schoolGroupId = null;
 
             if ($tier === 'legacy') {
-                $groupCode = strtoupper(substr($data['organization_name'] ?? $data['school_name'], 0, 3)) . '_' . time();
+                $groupCode = substr(bin2hex(random_bytes(7)),0,13);
                 
                 $stmt = $this->db->prepare("
                     INSERT INTO school_groups (
@@ -87,7 +91,7 @@ class RegistrationController {
             // ========================================
             // 3. CREATE PRIMARY SCHOOL
             // ========================================
-            $schoolCode = strtoupper(substr($data['school_name'], 0, 3)) . '_' . time();
+            $schoolCode = substr(bin2hex(random_bytes(7)),0,13);
 
             $stmt = $this->db->prepare("
                 INSERT INTO schools (
@@ -101,7 +105,7 @@ class RegistrationController {
                 $schoolGroupId,
                 $data['school_name'],
                 $schoolCode,
-                $data['school_registration'] ?? null,
+                !empty($data['school_registration']) ? $data['school_registration'] : null,
                 $data['province'],
                 $data['city'] ?? '',
                 $data['address'] ?? '',
@@ -109,10 +113,10 @@ class RegistrationController {
                 $data['school_email'] ?? $data['email'],
                 $data['principal_name'],
                 $data['student_count'],
-                $data['year_founded'] ?? date('Y'),
-                $data['website'] ?? null,
+                !empty($data['year_founded']) ? (int)$data['year_founded'] : (int)date('Y'),
+                !empty($data['website']) ? $data['website'] : null,
                 $tier,
-                $schoolGroupId ? TRUE : FALSE,  // is_headquarters if it's in a group
+                (int)(bool)$schoolGroupId,  // is_headquarters if it's in a group
             ]);
             $schoolId = $this->db->lastInsertId();
 
@@ -250,13 +254,14 @@ class RegistrationController {
                 "User registered with $tier tier" . ($schoolGroupId ? " (Group ID: $schoolGroupId)" : "")
             ]);
 
-            // ========================================
-            // 12. SEND WELCOME EMAIL (async would be better)
-            // ========================================
-            $this->sendWelcomeEmail($data['email'], $data['first_name'], $data['school_name'], $tier, $trialEndsAt);
-
+            $this->db->prepare('UPDATE schools SET school_code=? WHERE id=?')->execute([substr(bin2hex(random_bytes(7)),0,13),$schoolId]);
+            $this->db->prepare('UPDATE users SET user_code=? WHERE id=?')->execute([substr(bin2hex(random_bytes(7)),0,13),$userId]);
             // Commit transaction
             $this->db->commit();
+
+            // Email is deliberately after commit: provider availability must not
+            // decide whether a valid registration transaction is persisted.
+            $this->sendWelcomeEmail($data['email'], $data['first_name'], $data['school_name'], $tier, $trialEndsAt);
 
             // ========================================
             // 13. RETURN SUCCESS RESPONSE
@@ -271,10 +276,15 @@ class RegistrationController {
                 'message' => "Welcome to Academixy! Your $tier plan is now active with a 30-day free trial."
             ], 'Registration successful. Trial period started.', 201);
 
-        } catch (Exception $e) {
-            $this->db->rollBack();
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
             error_log("Registration error: " . $e->getMessage());
-            return $this->error('Registration failed: ' . $e->getMessage(), 500);
+            $message = getenv('APP_ENV') === 'production'
+                ? 'Registration failed. Please try again or contact support.'
+                : 'Registration failed: ' . $e->getMessage();
+            return $this->error($message, 500);
         }
     }
 
@@ -308,7 +318,7 @@ class RegistrationController {
     private function generateLogCode() {
         $chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
         $code = substr(str_shuffle($chars), 0, 13);
-        return 'REG_' . $code;
+        return $code;
     }
 
     /**
@@ -330,30 +340,18 @@ class RegistrationController {
             <p>If you need help, contact us at support@academixy.com</p>
         ";
 
-        // Simple mail (in production, use a proper mailing service)
-        mail($email, $subject, $message, "Content-Type: text/html; charset=UTF-8");
+        require_once __DIR__ . '/../config/email.php';
+        EmailService::getInstance()->send($email, $subject, $message);
     }
 
     /**
      * Helper response methods
      */
     private function error($message, $code) {
-        return ApiResponse::wrap(null, $message, $code, false);
+        return ApiResponse::error($message, $code);
     }
 
     private function success($data, $message) {
         return ApiResponse::wrap($data, $message, 200, true);
     }
 }
-
-// Handle the request
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if ($_SERVER['REQUEST_URI'] === '/api/auth/register' || strpos($_SERVER['REQUEST_URI'], 'register') !== false) {
-        $controller = new RegistrationController();
-        $data = json_decode(file_get_contents('php://input'), true);
-        $response = $controller->register($data);
-        header('Content-Type: application/json');
-        echo json_encode($response);
-    }
-}
-?>

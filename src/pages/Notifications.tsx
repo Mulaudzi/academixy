@@ -35,8 +35,8 @@ export default function Notifications() {
     try {
       const response = await api.getNotifications({ limit: 100 });
       if (response && response.success && response.data) {
-        const notificationsData = Array.isArray(response.data) ? response.data : response.data.notifications || [];
-        const formattedNotifications = notificationsData.map((n: any) => ({
+        const notificationsData = Array.isArray(response.data) ? response.data : (response.data as {notifications?: {id: number; title: string; message: string; type: string; created_at: string; is_read: boolean}[]}).notifications || [];
+        const formattedNotifications = notificationsData.map((n) => ({
           id: n.id || n.notification_id || String(Math.random()),
           title: n.title || n.subject || "Notification",
           message: n.message || n.content || n.body || "",

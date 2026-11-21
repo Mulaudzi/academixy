@@ -5,6 +5,7 @@
 
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 class DashboardController {
     private $db;
@@ -21,7 +22,18 @@ class DashboardController {
      */
     public function getMetrics($role) {
         $user = AuthMiddleware::authenticate();
-        $schoolId = $_GET['school_id'] ?? $user['school_id'] ?? 1;
+        // A requested dashboard is not an authority claim. Match the live active role
+        // before any privileged query, including the legacy default branch.
+        $requestedRole = $role === 'owner' ? 'master' : $role;
+        $activeRole = $user['role'] === 'owner' ? 'master' : $user['role'];
+        if (!in_array($requestedRole, ['developer','master','admin','teacher','student','parent','staff'], true)) {
+            return ApiResponse::error('Dashboard not found', 404);
+        }
+        if ($requestedRole !== $activeRole) {
+            return ApiResponse::error('Dashboard access denied', 403);
+        }
+        $role = $requestedRole;
+        $schoolId = (int)$user['school_id'];
 
         try {
             switch ($role) {
@@ -40,7 +52,7 @@ class DashboardController {
                 case 'staff':
                     return $this->getStaffMetrics($user['id'], $schoolId);
                 default:
-                    return $this->getAdminMetrics($schoolId);
+                    return ApiResponse::error('Dashboard not found', 404);
             }
         } catch (Exception $e) {
             return [

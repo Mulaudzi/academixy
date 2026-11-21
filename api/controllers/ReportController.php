@@ -54,6 +54,14 @@ class ReportController {
     }
 
     public function getDashboardStats($schoolId) {
+        // These legacy payloads include school financial statistics. Reuse the
+        // existing financial-report permission; URL IDs cannot select a tenant.
+        $actor = RBACMiddleware::requirePermission('reports.financial');
+        if ((string)$schoolId !== (string)$actor['school_id']) {
+            return ApiResponse::error('School access denied', 403);
+        }
+        $schoolId = (int)$actor['school_id'];
+
         $stats = [];
 
         // Students
@@ -108,12 +116,16 @@ class ReportController {
     }
 
     public function getAttendanceReport($params) {
-        RBACMiddleware::requirePermission('reports.view');
+        $user = RBACMiddleware::requirePermission('reports.view');
         
         $schoolId = (int)$params['school_id'];
         $startDate = $params['start_date'] ?? date('Y-m-01');
         $endDate = $params['end_date'] ?? date('Y-m-d');
         $classId = isset($params['class_id']) ? (int)$params['class_id'] : null;
+
+        $teacherScope = $user['role'] === 'teacher'
+            ? ' AND s.class_id IN (SELECT tc.class_id FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE t.user_id=? AND t.school_id=?)'
+            : '';
 
         $sql = "SELECT 
                 s.id as student_id, CONCAT(s.first_name, ' ', s.last_name) as student_name,
@@ -128,12 +140,18 @@ class ReportController {
                 LEFT JOIN classes c ON s.class_id = c.id
                 WHERE s.school_id = ? AND s.status = 'active'
                 " . ($classId ? "AND s.class_id = ?" : "") . "
+                {$teacherScope}
                 GROUP BY s.id
                 ORDER BY attendance_rate DESC";
 
         $params = [$startDate, $endDate, $schoolId];
         if ($classId) {
             $params[] = $classId;
+        }
+
+        if ($user['role'] === 'teacher') {
+            $params[] = $user['user_id'];
+            $params[] = $schoolId;
         }
 
         $stmt = $this->db->prepare($sql);
@@ -199,7 +217,7 @@ class ReportController {
     }
 
     public function getAcademicReport($params) {
-        RBACMiddleware::requirePermission('reports.view');
+        $user = RBACMiddleware::requirePermission('reports.view');
         
         $schoolId = (int)$params['school_id'];
         $term = isset($params['term']) ? (int)$params['term'] : null;
@@ -217,6 +235,13 @@ class ReportController {
         if ($classId) {
             $where .= " AND g.class_id = ?";
             $bindParams[] = $classId;
+        }
+
+        // Match the already established assigned-class boundary of /reports/core.
+        if ($user['role'] === 'teacher') {
+            $where .= " AND g.class_id IN (SELECT tc.class_id FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE t.user_id=? AND t.school_id=?)";
+            $bindParams[] = $user['user_id'];
+            $bindParams[] = $schoolId;
         }
 
         // Subject averages
@@ -240,13 +265,13 @@ class ReportController {
         $sql = "SELECT 
                 g.grade_letter,
                 COUNT(*) as count,
-                ROUND(COUNT(*) / NULLIF((SELECT COUNT(*) FROM grades WHERE school_id = ? AND academic_year = ?), 0) * 100, 2) as percentage
+                ROUND(COUNT(*) / NULLIF((SELECT COUNT(*) FROM grades g {$where}), 0) * 100, 2) as percentage
                 FROM grades g
                 {$where}
                 GROUP BY g.grade_letter
                 ORDER BY g.grade_letter";
 
-        $distParams = array_merge([$schoolId, $year], $bindParams);
+        $distParams = array_merge($bindParams, $bindParams);
         $stmt = $this->db->prepare($sql);
         $stmt->execute($distParams);
         $gradeDistribution = $stmt->fetchAll(\PDO::FETCH_ASSOC);
@@ -309,6 +334,14 @@ class ReportController {
     }
 
     public function getReportStats($schoolId) {
+        // These legacy payloads include school financial statistics. Reuse the
+        // existing financial-report permission; URL IDs cannot select a tenant.
+        $actor = RBACMiddleware::requirePermission('reports.financial');
+        if ((string)$schoolId !== (string)$actor['school_id']) {
+            return ApiResponse::error('School access denied', 403);
+        }
+        $schoolId = (int)$actor['school_id'];
+
         $payload = AuthMiddleware::authenticate();
         
         $schoolId = (int)$schoolId;

@@ -290,6 +290,10 @@ class SetupController {
      * Adds missing code columns to all tables
      */
     public function runMigration($params = []) {
+        AuthMiddleware::authenticate();
+        http_response_code(403);
+        return ['success'=>false,'message'=>'Schema changes require the canonical CLI runner','data'=>null];
+
         // Verify developer role or admin
         $user = AuthMiddleware::authenticate();
         if (!$user || ($user['role'] !== 'developer' && $user['role'] !== 'admin')) {

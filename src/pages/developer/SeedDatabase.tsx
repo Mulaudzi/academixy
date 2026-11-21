@@ -13,7 +13,7 @@ import { api } from "@/lib/api";
 const SeedDatabase = () => {
   const [loading, setLoading] = useState(false);
   const [clearing, setClearing] = useState(false);
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<{success: boolean; message?: string; data?: Record<string, unknown>}>(null);
   const [config, setConfig] = useState({
     schools: 3,
     students: 100,

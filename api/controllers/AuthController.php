@@ -7,6 +7,7 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 
+require_once __DIR__.'/../services/PasswordPolicy.php';
 class AuthController {
     private $db;
 
@@ -69,7 +70,7 @@ class AuthController {
             $user['role'],
             $user['school_id']
         );
-        $refreshToken = AuthMiddleware::generateRefreshToken($user['id']);
+        $refreshToken = AuthMiddleware::generateRefreshToken($user['id'],$user['school_id']);
 
         // Update last login
         $stmt = $this->db->prepare("UPDATE users SET last_login = NOW() WHERE id = ?");
@@ -146,51 +147,25 @@ class AuthController {
     }
 
     public function refreshToken($data) {
-        $refreshToken = $data['refresh_token'] ?? '';
-
-        if (empty($refreshToken)) {
-            return $this->error('Refresh token is required', 400);
-        }
-
-        $payload = AuthMiddleware::verifyToken($refreshToken);
-        if (!$payload || ($payload['type'] ?? '') !== 'refresh') {
-            return $this->error('Invalid refresh token', 401);
-        }
-
-        // Get user
-        $stmt = $this->db->prepare("
-            SELECT u.*, r.role_name as role
-            FROM users u
-            LEFT JOIN user_roles ur ON u.id = ur.user_id
-            LEFT JOIN roles r ON ur.role_id = r.id
-            WHERE u.id = ? AND u.status = 'active'
-            LIMIT 1
-        ");
-        $stmt->execute([$payload['user_id']]);
-        $user = $stmt->fetch();
-
-        if (!$user) {
-            return $this->error('User not found', 404);
-        }
-
-        // Generate new tokens
-        $token = AuthMiddleware::generateToken(
-            $user['id'],
-            $user['email'],
-            $user['role'],
-            $user['school_id']
-        );
-        $newRefreshToken = AuthMiddleware::generateRefreshToken($user['id']);
-
-        return ApiResponse::wrap(['token' => $token,
-            'refresh_token' => $newRefreshToken
-        ], 'Token refreshed');
+        $token=$data['refresh_token']??'';$payload=AuthMiddleware::verifyToken($token);
+        if(!$payload||($payload['type']??'')!=='refresh')return $this->error('Invalid refresh token',401);
+        $this->db->beginTransaction();try{
+            $q=$this->db->prepare('SELECT id FROM refresh_tokens WHERE token=? AND user_id=? AND expires_at>NOW() FOR UPDATE');$q->execute([hash('sha256',$token),$payload['user_id']]);if(!$q->fetch())return $this->error('Refresh token was revoked or already rotated',401);
+            $q=$this->db->prepare("SELECT u.*,r.role_name AS role FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.id=? AND u.status='active' LIMIT 1");$q->execute([$payload['user_id']]);$user=$q->fetch();
+            if(!$user||(int)$user['session_version']!==(int)($payload['session_version']??0))return $this->error('Session was invalidated',401);
+            $school=$payload['school_id']??$user['school_id'];
+            if((int)$school!==(int)$user['school_id']){$q=$this->db->prepare('SELECT id FROM user_school_access WHERE user_id=? AND school_id=? AND (access_expires_at IS NULL OR access_expires_at>NOW())');$q->execute([$user['id'],$school]);if(!$q->fetch())return $this->error('School access denied',403);}
+            $this->db->prepare('DELETE FROM refresh_tokens WHERE token=?')->execute([hash('sha256',$token)]);
+            $access=AuthMiddleware::generateToken($user['id'],$user['email'],$user['role'],$school);$refresh=AuthMiddleware::generateRefreshToken($user['id'],$school);$this->db->commit();return ApiResponse::success(['token'=>$access,'refresh_token'=>$refresh]);
+        }finally{if($this->db->inTransaction())$this->db->rollBack();}
     }
 
-    public function logout() {
-        $payload = AuthMiddleware::authenticate();
-        $this->logAudit($payload['user_id'], 'logout', 'User logged out');
-        return $this->success(null, 'Logged out successfully');
+    public function logout($data=[]) {
+        $user=AuthMiddleware::authenticate();$headers=getallheaders();$token=preg_replace('/^Bearer\s+/i','',$headers['Authorization']??$headers['authorization']??'');$payload=AuthMiddleware::verifyToken($token);
+        $this->db->prepare('INSERT IGNORE INTO revoked_access_tokens(token_hash,expires_at) VALUES(?,FROM_UNIXTIME(?))')->execute([hash('sha256',$token),$payload['exp']]);
+        if(!empty($data['refresh_token']))$this->db->prepare('DELETE FROM refresh_tokens WHERE user_id=? AND token=?')->execute([$user['user_id'],hash('sha256',$data['refresh_token'])]);
+        else $this->db->prepare('DELETE FROM refresh_tokens WHERE user_id=?')->execute([$user['user_id']]);
+        $this->logAudit($user['user_id'],'logout','User logged out');return $this->success(null,'Logged out successfully');
     }
 
     public function me() {
@@ -212,9 +187,28 @@ class AuthController {
             return $this->error('User not found', 404);
         }
 
+$user['school_id']=$payload['school_id'];
+        $q=$this->db->prepare('SELECT name FROM schools WHERE id=?');$q->execute([$payload['school_id']]);$user['school_name']=$q->fetchColumn();
+        $user['role']=$payload['role'];
         return ApiResponse::success($user, 'User profile retrieved');
     }
 
+    public function schools() {
+        $user=AuthMiddleware::authenticate();
+        $q=$this->db->prepare("SELECT s.id,s.name FROM schools s WHERE s.status='active' AND (s.id IN (SELECT school_id FROM users WHERE id=?) OR s.id IN (SELECT school_id FROM user_school_access WHERE user_id=? AND (access_expires_at IS NULL OR access_expires_at>NOW()))) ORDER BY s.name");
+        $q->execute([$user['user_id'],$user['user_id']]);
+        return ApiResponse::success($q->fetchAll());
+    }
+    public function switchSchool($data) {
+        $user=AuthMiddleware::authenticate();$id=(int)($data['school_id']??0);$list=$this->schools()['data'];
+        if(!in_array($id,array_map(fn($s)=>(int)$s['id'],$list),true))return $this->error('School access denied',403);
+        return ApiResponse::success(['token'=>AuthMiddleware::generateToken($user['user_id'],$user['email'],$user['role'],$id),'refresh_token'=>AuthMiddleware::generateRefreshToken($user['user_id'],$id),'school_id'=>$id]);
+    }
+    public function profileEntity($params) {
+        $user=AuthMiddleware::authenticate();$type=$params['type']??'';$tables=['student'=>'students','teacher'=>'teachers','parent'=>'parents','staff'=>'staff','driver'=>'drivers'];
+        if(!isset($tables[$type]))return $this->error('Invalid profile type',422);
+        $q=$this->db->prepare("SELECT id FROM `{$tables[$type]}` WHERE user_id=? AND school_id=?");$q->execute([$user['user_id'],$user['school_id']]);$id=$q->fetchColumn();return $id?ApiResponse::success(['id'=>(int)$id,'path'=>'/dashboard/'.$tables[$type].'/'.$id]):$this->error('No linked '.$type.' profile exists',404);
+    }
     public function changePassword($data) {
         $payload = AuthMiddleware::authenticate();
 
@@ -225,8 +219,8 @@ class AuthController {
             return $this->error('Current and new passwords are required', 400);
         }
 
-        if (strlen($newPassword) < 8) {
-            return $this->error('New password must be at least 8 characters', 400);
+        if (!PasswordPolicy::valid($this->db,(int)$payload['school_id'],$newPassword)) {
+            return $this->error('New password does not meet the school minimum length', 400);
         }
 
         // Verify current password
@@ -240,7 +234,7 @@ class AuthController {
 
         // Update password
         $hashedPassword = password_hash($newPassword, PASSWORD_ARGON2ID);
-        $stmt = $this->db->prepare("UPDATE users SET password = ?, updated_at = NOW() WHERE id = ?");
+        $stmt = $this->db->prepare("UPDATE users SET password = ?, session_version=session_version+1, updated_at = NOW() WHERE id = ?");
         $stmt->execute([$hashedPassword, $payload['user_id']]);
 
         $this->logAudit($payload['user_id'], 'password_change', 'Password changed');
@@ -267,10 +261,10 @@ class AuthController {
             FROM users u
             LEFT JOIN user_roles ur ON u.id = ur.user_id
             LEFT JOIN roles r ON ur.role_id = r.id
-            WHERE u.id = ?
+            WHERE u.id = ? AND u.school_id = ?
             LIMIT 1
         ");
-        $stmt->execute([$targetUserId]);
+        $stmt->execute([$targetUserId,$payload['school_id']]);
         $targetUser = $stmt->fetch();
 
         if (!$targetUser) {
@@ -385,13 +379,13 @@ require_once __DIR__ . '/../services/ApiResponse.php';
             return $this->error('Token and new password are required', 400);
         }
 
-        if (strlen($newPassword) < 8) {
-            return $this->error('Password must be at least 8 characters', 400);
+        if (strlen($newPassword) < 10) {
+            return $this->error('Password must be at least 10 characters', 400);
         }
 
         // Find valid reset token
         $stmt = $this->db->prepare("
-            SELECT pr.*, u.email
+            SELECT pr.*, u.email, u.school_id
             FROM password_resets pr
             JOIN users u ON pr.user_id = u.id
             WHERE pr.token = ? AND pr.used_at IS NULL AND pr.expires_at > NOW()
@@ -403,9 +397,10 @@ require_once __DIR__ . '/../services/ApiResponse.php';
             return $this->error('Invalid or expired reset token', 400);
         }
 
+        if(!PasswordPolicy::valid($this->db,(int)$reset['school_id'],$newPassword))return $this->error('Password does not meet the school minimum length',422);
         // Update password
         $hashedPassword = password_hash($newPassword, PASSWORD_ARGON2ID);
-        $stmt = $this->db->prepare("UPDATE users SET password = ?, updated_at = NOW() WHERE id = ?");
+        $stmt = $this->db->prepare("UPDATE users SET password = ?, session_version=session_version+1, updated_at = NOW() WHERE id = ?");
         $stmt->execute([$hashedPassword, $reset['user_id']]);
 
         // Mark token as used

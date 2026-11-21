@@ -24,7 +24,10 @@ class MultiSchoolUserService {
      * @return array
      */
     public function addUserToSchool($userId, $schoolId, $roleInSchool = 'teacher', $isPrimary = false, $accessLevel = 'view') {
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) $this->db->beginTransaction();
         try {
+            $lock=$this->db->prepare('SELECT id FROM users WHERE id=? FOR UPDATE');$lock->execute([$userId]);
             // If making this primary, remove primary from other schools
             if ($isPrimary) {
                 $stmt = $this->db->prepare("
@@ -46,12 +49,15 @@ class MultiSchoolUserService {
                     updated_at = NOW()
             ");
             $stmt->execute([$userId, $schoolId, $roleInSchool, $isPrimary ? 1 : 0, $accessLevel]);
+            if ($stmt->rowCount()) $this->db->prepare('UPDATE users SET session_version=session_version+1 WHERE id=?')->execute([$userId]);
 
+            if ($ownsTransaction) $this->db->commit();
             return [
                 'success' => true,
                 'message' => "User added to school successfully"
             ];
         } catch (Exception $e) {
+            if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
             return [
                 'success' => false,
                 'message' => 'Error adding user to school: ' . $e->getMessage()
@@ -149,18 +155,24 @@ class MultiSchoolUserService {
      * @return array
      */
     public function removeUserFromSchool($userId, $schoolId) {
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) $this->db->beginTransaction();
         try {
+            $lock=$this->db->prepare('SELECT id FROM users WHERE id=? FOR UPDATE');$lock->execute([$userId]);
             $stmt = $this->db->prepare("
                 DELETE FROM user_school_access 
                 WHERE user_id = ? AND school_id = ?
             ");
             $stmt->execute([$userId, $schoolId]);
+            if ($stmt->rowCount()) $this->db->prepare('UPDATE users SET session_version=session_version+1 WHERE id=?')->execute([$userId]);
 
+            if ($ownsTransaction) $this->db->commit();
             return [
                 'success' => true,
                 'message' => "User removed from school"
             ];
         } catch (Exception $e) {
+            if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
             return [
                 'success' => false,
                 'message' => 'Error removing user: ' . $e->getMessage()

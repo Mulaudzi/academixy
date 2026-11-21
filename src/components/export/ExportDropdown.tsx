@@ -8,195 +8,85 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Download, FileSpreadsheet, FileText, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "@/contexts/AuthContext";
+import { useRequestLease } from "@/hooks/useRequestLease";
 import api from "@/lib/api";
 
 interface ExportDropdownProps {
   module: string;
-  data?: any[];
+  // Retained for caller compatibility. Cached rows never authorize an export.
+  data?: Record<string, unknown>[];
   filename?: string;
   filters?: Record<string, string>;
 }
+export function ExportDropdown({ module, filename, filters }: ExportDropdownProps) {
+  const { user, currentSchoolId, currentViewRole, isAuthenticated } = useAuth();
+  const token = api.getToken();
+  const query = new URLSearchParams(
+    Object.entries(filters ?? {}).filter(([, value]) => !!value).sort(([a], [b]) => a.localeCompare(b)),
+  ).toString();
+  const scope = JSON.stringify([user?.id, user?.role, currentSchoolId, currentViewRole, isAuthenticated, token, module, query, filename]);
+  return <ScopedExport key={scope} scope={scope} module={module} filename={filename} query={query} token={token} enabled={!!user && isAuthenticated && !!token} />;
+}
 
-export function ExportDropdown({ module, data, filename, filters }: ExportDropdownProps) {
+function ScopedExport({ scope, module, filename, query, token, enabled }: {
+  scope: string; module: string; filename?: string; query: string; token: string | null; enabled: boolean;
+}) {
   const [isExporting, setIsExporting] = useState<"pdf" | "csv" | null>(null);
-
-  const buildQueryString = (format: string) => {
-    const params = new URLSearchParams();
-    if (filters) {
-      Object.entries(filters).forEach(([key, value]) => {
-        if (value) params.append(key, value);
-      });
-    }
-    return params.toString() ? `?${params.toString()}` : "";
-  };
+  const begin = useRequestLease(scope);
 
   const downloadFromApi = async (format: "pdf" | "csv") => {
+    if (!enabled || isExporting) return;
+    const lease = begin('export');
+    const current = () => lease.current() && api.getToken() === token;
+    if (!current()) { lease.finish(); return; }
     setIsExporting(format);
     try {
-      const queryString = buildQueryString(format);
-      const response = await fetch(`${api.getBaseUrl()}/export/${module}/${format}${queryString}`, {
+      const response = await fetch(`${api.getBaseUrl()}/export/${encodeURIComponent(module)}/${format}${query ? `?${query}` : ''}`, {
         method: "GET",
-        headers: {
-          Authorization: `Bearer ${api.getToken()}`,
-        },
+        headers: { Authorization: `Bearer ${token}` },
+        signal: lease.signal,
+        cache: "no-store",
       });
-
-      if (response.ok) {
-        const blob = await response.blob();
-        const url = URL.createObjectURL(blob);
+      if (!current()) return;
+      if (!response.ok) throw new Error(`Export refused (${response.status}). Please refresh and try again.`);
+      const contentType = response.headers.get("Content-Type")?.split(";", 1)[0].trim().toLowerCase();
+      if (contentType !== (format === "pdf" ? "application/pdf" : "text/csv")) {
+        throw new Error("Unexpected export response. Please refresh and try again.");
+      }
+      const blob = await response.blob();
+      if (!current()) return;
+      const url = URL.createObjectURL(blob);
+      try {
         const link = document.createElement("a");
         link.href = url;
-        const extension = format === "pdf" ? "pdf" : "csv";
-        link.download = `${filename || module}_${new Date().toISOString().split("T")[0]}.${extension}`;
+        link.download = `${filename || module}_${new Date().toISOString().split("T")[0]}.${format}`;
         document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(url);
-        toast.success(`${format.toUpperCase()} exported successfully`);
-      } else {
-        // Fallback to client-side generation
-        if (format === "csv") {
-          downloadCSV();
-        } else {
-          generateClientSidePDF();
-        }
-      }
+        try { link.click(); } finally { link.remove(); }
+      } finally { URL.revokeObjectURL(url); }
+      toast.success(`${format.toUpperCase()} exported successfully`);
     } catch (error) {
-      // Fallback to client-side generation
-      if (format === "csv") {
-        downloadCSV();
-      } else {
-        generateClientSidePDF();
-      }
+      if (current()) toast.error(error instanceof Error ? error.message : "Unable to export. Please try again.");
     } finally {
-      setIsExporting(null);
-    }
-  };
-
-  const downloadCSV = () => {
-    if (!data || data.length === 0) {
-      toast.error("No data to export");
-      return;
-    }
-
-    try {
-      const headers = Object.keys(data[0]);
-      const csvContent = [
-        headers.join(","),
-        ...data.map((row) =>
-          headers.map((header) => {
-            const value = row[header];
-            if (Array.isArray(value)) {
-              return `"${value.join("; ")}"`;
-            }
-            if (typeof value === "object" && value !== null) {
-              return `"${JSON.stringify(value).replace(/"/g, '""')}"`;
-            }
-            if (typeof value === "string" && (value.includes(",") || value.includes('"'))) {
-              return `"${value.replace(/"/g, '""')}"`;
-            }
-            return value ?? "";
-          }).join(",")
-        ),
-      ].join("\n");
-
-      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${filename || module}_${new Date().toISOString().split("T")[0]}.csv`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      
-      toast.success("CSV exported successfully");
-    } catch (error) {
-      toast.error("Failed to export CSV");
-    }
-  };
-
-  const generateClientSidePDF = () => {
-    if (!data || data.length === 0) {
-      toast.error("No data to export");
-      return;
-    }
-
-    const headers = Object.keys(data[0]);
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>${filename || module} Export</title>
-          <style>
-            body { font-family: Arial, sans-serif; padding: 20px; }
-            h1 { color: #333; }
-            table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-            th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
-            th { background-color: #f4f4f4; font-weight: bold; }
-            tr:nth-child(even) { background-color: #f9f9f9; }
-            .footer { margin-top: 20px; font-size: 12px; color: #666; }
-          </style>
-        </head>
-        <body>
-          <h1>${module.charAt(0).toUpperCase() + module.slice(1)} Report</h1>
-          <p>Generated on: ${new Date().toLocaleString()}</p>
-          <table>
-            <thead>
-              <tr>
-                ${headers.map((h) => `<th>${h.replace(/_/g, " ").toUpperCase()}</th>`).join("")}
-              </tr>
-            </thead>
-            <tbody>
-              ${data.map((row) => `
-                <tr>
-                  ${headers.map((h) => {
-                    const value = row[h];
-                    if (Array.isArray(value)) return `<td>${value.join(", ")}</td>`;
-                    if (typeof value === "object" && value !== null) return `<td>${JSON.stringify(value)}</td>`;
-                    return `<td>${value ?? ""}</td>`;
-                  }).join("")}
-                </tr>
-              `).join("")}
-            </tbody>
-          </table>
-          <div class="footer">
-            <p>Total Records: ${data.length}</p>
-            <p>Academixy School Management System</p>
-          </div>
-        </body>
-      </html>
-    `;
-
-    const printWindow = window.open("", "_blank");
-    if (printWindow) {
-      printWindow.document.write(htmlContent);
-      printWindow.document.close();
-      printWindow.print();
-      toast.success("PDF ready for print/save");
-    } else {
-      toast.error("Please allow popups to export PDF");
+      if (lease.current()) setIsExporting(null);
+      lease.finish();
     }
   };
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" disabled={!!isExporting}>
-          {isExporting ? (
-            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-          ) : (
-            <Download className="w-4 h-4 mr-2" />
-          )}
+        <Button variant="outline" disabled={!enabled || !!isExporting}>
+          {isExporting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Download className="w-4 h-4 mr-2" />}
           Export
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="bg-popover">
-        <DropdownMenuItem onClick={() => downloadFromApi("csv")} disabled={isExporting === "csv"}>
+        <DropdownMenuItem onClick={() => void downloadFromApi("csv")} disabled={!enabled || !!isExporting}>
           <FileSpreadsheet className="w-4 h-4 mr-2" />
           {isExporting === "csv" ? "Exporting..." : "Export as CSV"}
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => downloadFromApi("pdf")} disabled={isExporting === "pdf"}>
+        <DropdownMenuItem onClick={() => void downloadFromApi("pdf")} disabled={!enabled || !!isExporting}>
           <FileText className="w-4 h-4 mr-2" />
           {isExporting === "pdf" ? "Exporting..." : "Export as PDF"}
         </DropdownMenuItem>

@@ -45,10 +45,26 @@ require_once __DIR__ . '/../controllers/CampaignController.php';
 require_once __DIR__ . '/../controllers/CreditController.php';
 require_once __DIR__ . '/../controllers/RoomController.php';
 require_once __DIR__ . '/../middleware/CodeToIdConverter.php';
+require_once __DIR__ . '/../middleware/CoreScope.php';
+require_once __DIR__ . '/../middleware/ModuleScope.php';
+require_once __DIR__ . '/../controllers/CoreSettingsController.php';
+require_once __DIR__.'/../controllers/CoreReportsController.php';
+require_once __DIR__.'/../middleware/ApplicationContractScope.php';
+require_once __DIR__.'/../services/ProviderDisableGuard.php';
 
 function handleRoute($method, $uri, $params) {
+    $uri = trim($uri, '/');
+    if (getenv('APP_ENV') === 'production'
+        && ($uri === 'test' || str_starts_with($uri, 'test/') || $uri === 'setup' || str_starts_with($uri, 'setup/'))) {
+        ModuleScope::deny('Not found', 404);
+    }
+    ProviderDisableGuard::enforce($uri);
+    ModuleScope::enforce($method, $uri, $params);
+    ApplicationContractScope::enforce($method, $uri);
+    if (!empty($GLOBALS['REQUEST_JSON_INVALID'])) ModuleScope::deny('Invalid JSON object',400);
     // Convert any code parameters to IDs
     CodeToIdConverter::convertParams($params);
+    CoreScope::enforce($method, $uri, $params);
     $uri = trim($uri, '/');
     
     $routes = [
@@ -65,7 +81,11 @@ function handleRoute($method, $uri, $params) {
         'POST:auth/login' => fn($p) => (new AuthController())->login($p),
         'POST:auth/register' => fn($p) => (new RegistrationController())->register($p),
         'POST:auth/refresh' => fn($p) => (new AuthController())->refreshToken($p),
-        'POST:auth/logout' => fn($p) => (new AuthController())->logout(),
+        'POST:auth/change-password' => fn($p) => (new AuthController())->changePassword($p),
+        'POST:auth/logout' => fn($p) => (new AuthController())->logout($p),
+        'GET:auth/schools' => fn($p) => (new AuthController())->schools(),
+        'POST:auth/switch-school' => fn($p) => (new AuthController())->switchSchool($p),
+        'GET:auth/profile-entity' => fn($p) => (new AuthController())->profileEntity($p),
         'GET:auth/me' => fn($p) => (new AuthController())->me(),
         'POST:auth/impersonate' => fn($p) => (new AuthController())->impersonate($p),
         'POST:auth/forgot-password' => fn($p) => (new AuthController())->forgotPassword($p),
@@ -146,6 +166,9 @@ function handleRoute($method, $uri, $params) {
         'GET:attendance' => fn($p) => (new AttendanceController())->index($p),
         'POST:attendance' => fn($p) => (new AttendanceController())->store($p),
         'POST:attendance/bulk' => fn($p) => (new AttendanceController())->bulkStore($p),
+        'GET:attendance/{id}' => fn($p,$id) => (new AttendanceController())->show($id),
+        'PUT:attendance/{id}' => fn($p,$id) => (new AttendanceController())->update($id,$p),
+        'DELETE:attendance/{id}' => fn($p,$id) => (new AttendanceController())->destroy($id),
         'GET:attendance/class/{id}' => fn($p, $id) => (new AttendanceController())->getClassAttendance($id, $p),
         'GET:export/attendance/pdf' => fn($p) => (new ExportController())->exportAttendancePdf($p),
         'GET:export/attendance/csv' => fn($p) => (new ExportController())->exportAttendanceCsv($p),
@@ -162,6 +185,9 @@ function handleRoute($method, $uri, $params) {
         
         // ==================== GRADES ====================
         'GET:grades' => fn($p) => (new GradeController())->index($p),
+        'GET:grades/{id}' => fn($p,$id) => (new GradeController())->show($id),
+        'POST:grades' => fn($p) => (new GradeController())->store($p),
+        'PUT:grades/{id}' => fn($p,$id) => (new GradeController())->update($id,$p),
         'GET:grades/student/{id}' => fn($p, $id) => (new GradeController())->getStudentReport($id, $p),
         'GET:grades/class/{id}' => fn($p, $id) => (new GradeController())->getClassReport($id, $p),
         'GET:export/grades/pdf' => fn($p) => (new ExportController())->exportGradesPdf($p),
@@ -173,11 +199,14 @@ function handleRoute($method, $uri, $params) {
         'POST:assignments' => fn($p) => (new AssignmentController())->store($p),
         'PUT:assignments/{id}' => fn($p, $id) => (new AssignmentController())->update($id, $p),
         'DELETE:assignments/{id}' => fn($p, $id) => (new AssignmentController())->destroy($id),
+        'GET:assignments/{id}/submissions' => fn($p,$id) => (new AssignmentController())->show($id),
+        'POST:assignments/submissions/{id}/grade' => fn($p,$id) => (new AssignmentController())->grade($id,$p),
         'POST:assignments/{id}/submit' => fn($p, $id) => (new AssignmentController())->submit($id, $p),
         'GET:export/assignments/pdf' => fn($p) => (new ExportController())->exportAssignmentsPdf($p),
         'GET:export/assignments/csv' => fn($p) => (new ExportController())->exportAssignmentsCsv($p),
         
         // ==================== TASKS ====================
+        'GET:tasks/assignees' => fn($p) => (new TasksController())->assignees(),
         'GET:tasks' => fn($p) => (new TasksController())->index($p),
         'GET:tasks/{id}' => fn($p, $id) => (new TasksController())->show($id),
         'POST:tasks' => fn($p) => (new TasksController())->store($p),
@@ -186,6 +215,7 @@ function handleRoute($method, $uri, $params) {
         
         // ==================== TIMETABLE ====================
         'GET:timetable' => fn($p) => (new TimetableController())->index($p),
+        'GET:timetable/{id}' => fn($p,$id) => (new TimetableController())->show($id),
         'POST:timetable' => fn($p) => (new TimetableController())->store($p),
         'PUT:timetable/{id}' => fn($p, $id) => (new TimetableController())->update($id, $p),
         'DELETE:timetable/{id}' => fn($p, $id) => (new TimetableController())->destroy($id),
@@ -207,6 +237,8 @@ function handleRoute($method, $uri, $params) {
         
         // ==================== LIBRARY ====================
         'GET:library/books' => fn($p) => (new LibraryController())->getBooks($p),
+        'GET:library/borrowers' => fn($p) => (new LibraryController())->getBorrowers($p),
+        'GET:library/books/{id}' => fn($p,$id) => (new LibraryController())->show($id),
         'POST:library/books' => fn($p) => (new LibraryController())->addBook($p),
         'PUT:library/books/{id}' => fn($p, $id) => (new LibraryController())->updateBook($id, $p),
         'DELETE:library/books/{id}' => fn($p, $id) => (new LibraryController())->deleteBook($id),
@@ -220,12 +252,13 @@ function handleRoute($method, $uri, $params) {
         
         // ==================== TRANSPORT ====================
         'GET:transport/routes' => fn($p) => (new TransportController())->index($p),
-        'GET:transport/routes/{id}' => fn($p, $id) => (new TransportController())->getRoutes($id),
+        'GET:transport/routes/{id}' => fn($p, $id) => (new TransportController())->showRoute($id),
         'POST:transport/routes' => fn($p) => (new TransportController())->createRoute($p),
         'PUT:transport/routes/{id}' => fn($p, $id) => (new TransportController())->updateRoute($id, $p),
         'DELETE:transport/routes/{id}' => fn($p, $id) => (new TransportController())->deleteRoute($id),
         'GET:transport/vehicles' => fn($p) => (new TransportController())->getVehicles($p['school_id'] ?? null),
-        'GET:transport/vehicles/{id}' => fn($p, $id) => (new TransportController())->getVehicles($id),
+        'GET:transport/vehicles/{id}' => fn($p, $id) => (new TransportController())->showVehicle($id),
+        'PUT:transport/vehicles/{id}' => fn($p,$id) => (new TransportController())->updateVehicle($id,$p),
         'POST:transport/vehicles' => fn($p) => (new TransportController())->createVehicle($p),
         'DELETE:transport/vehicles/{id}' => fn($p, $id) => (new TransportController())->deleteVehicle($id),
         'POST:transport/assign' => fn($p) => (new TransportController())->assignStudent($p),
@@ -237,6 +270,7 @@ function handleRoute($method, $uri, $params) {
         'GET:drivers' => fn($p) => (new DriverController())->getDrivers(),
         'GET:drivers/{id}' => fn($p, $id) => (new DriverController())->getDriverProfile($id),
         'POST:drivers' => fn($p) => (new DriverController())->registerDriver($p),
+        'DELETE:drivers/{id}' => fn($p,$id) => (new DriverController())->destroy($id),
         'PUT:drivers/{id}' => fn($p, $id) => (new DriverController())->updateDriverProfile($id, $p),
         'GET:drivers/{id}/documents' => fn($p, $id) => (new DriverController())->getDriverDocuments($id),
         'POST:drivers/{id}/documents' => fn($p, $id) => (new DriverController())->uploadDocument($id, $p),
@@ -307,17 +341,20 @@ function handleRoute($method, $uri, $params) {
         'GET:logs/email' => fn($p) => (new CommunicationController())->getEmailLogs($p),
         
         // ==================== REPORTS & ANALYTICS ====================
+        'GET:test/core-verification' => fn($p) => (new CoreReportsController())->verification(),
+        'GET:reports/core' => fn($p) => (new CoreReportsController())->summary(),
         'GET:reports' => fn($p) => (new ReportController())->index($p),
         'GET:reports/stats/{id}' => fn($p, $id) => (new ReportController())->getReportStats($id),
         'GET:dashboard/stats/{id}' => fn($p, $id) => (new ReportController())->getDashboardStats($id),
         'GET:reports/attendance' => fn($p) => (new ReportController())->getAttendanceReport($p),
         'GET:reports/financial' => fn($p) => (new ReportController())->getFinancialReport($p),
         'GET:reports/academic' => fn($p) => (new ReportController())->getAcademicReport($p),
-        'GET:analytics/data' => fn($p) => (new ReportController())->getAnalyticsData($p),
-        'GET:analytics/predictions/{id}' => fn($p, $id) => (new ReportController())->getPredictions($id),
+        'GET:analytics/data' => fn($p) => (new CoreReportsController())->summary(),
+        'GET:analytics/predictions/{id}' => fn($p, $id) => ApiResponse::error('Predictive analytics are not implemented',501),
         
         // ==================== HIERARCHICAL UPLOADS ====================
         // Hierarchical file uploads - organized by school > entity_type > entity_id > category
+        'GET:uploads/operations/{key}' => fn($p, $key) => (new UploadController())->uploadOperationStatus($key),
         'POST:uploads/file' => fn($p) => (new UploadController())->uploadFile($p),
         'POST:uploads/batch' => fn($p) => (new UploadController())->uploadMultiple($p),
         'GET:uploads/entity/{type}/{id}' => fn($p, $type, $id) => (new UploadController())->getEntityFiles(['entity_type' => $type, 'entity_id' => $id] + $p),
@@ -336,13 +373,14 @@ function handleRoute($method, $uri, $params) {
         
         // ==================== PDF GENERATION ====================
         'GET:pdf/invoice/{id}' => fn($p, $id) => (new InvoiceController())->generatePDF($id),
-        'GET:pdf/report-card/{studentId}/{termId}' => fn($p, $sid, $tid) => (new ReportController())->generateReportCard($sid, $tid),
+        'GET:pdf/report-card/{studentId}/{termId}' => fn($p, $sid, $tid) => (new CoreReportsController())->reportCard($sid,$tid,$p),
         
         // ==================== USER PROFILE MANAGEMENT ====================
         'GET:users/{id}/profile' => fn($p, $id) => (new UserManagementController())->getUserProfile($id),
         'PUT:users/{id}/profile' => fn($p, $id) => (new UserManagementController())->updateUserProfile($id, $p),
         'POST:upload' => fn($p) => (new UploadController())->uploadFile($p),
-        'POST:users/{id}/avatar' => fn($p, $id) => (new UploadController())->uploadFile(['entity_type' => 'user', 'entity_id' => $id, 'file_category' => 'avatar'] + $p),
+        'POST:users/{id}/avatar' => fn($p, $id) => (new UploadController())->uploadAvatar($id, $p),
+        'GET:users/{id}/avatar/{fileId}' => fn($p, $id, $fileId) => (new UploadController())->downloadAvatar($id, $fileId),
         
         // ==================== TEST & VALIDATION (Developer Only) ====================
         'GET:test/validate-endpoints' => fn($p) => (new TestController())->validateEndpoints(),
@@ -353,14 +391,18 @@ function handleRoute($method, $uri, $params) {
         // ==================== DASHBOARD METRICS (Role-specific) ====================
         'GET:dashboard/{role}/metrics' => fn($p, $role) => (new DashboardController())->getMetrics($role),
         'GET:messages/unread' => fn($p) => (new DashboardController())->getUnreadMessages(),
-        'GET:dashboard/activity' => fn($p) => (new DashboardController())->getRecentActivity(),
-        'GET:dashboard' => fn($p) => (new DashboardController())->getDashboard($p),
+        'GET:dashboard/activity' => fn($p) => (new CoreReportsController())->activity($p),
+        'GET:dashboard' => fn($p) => (new CoreReportsController())->summary(),
         
         // ==================== SETTINGS ====================
         'GET:settings' => fn($p) => (new NotificationController())->getSettings($p),
+        'GET:settings/school/{id}' => fn($p,$id) => (new CoreSettingsController())->school($id),
+        'PUT:settings/school/{id}' => fn($p,$id) => (new CoreSettingsController())->school($id,$p),
+        'GET:settings/security/{id}' => fn($p,$id) => (new CoreSettingsController())->security($id),
+        'PUT:settings/security/{id}' => fn($p,$id) => (new CoreSettingsController())->security($id,$p),
         
         // ==================== ANALYTICS ====================
-        'GET:analytics' => fn($p) => (new ReportController())->getAnalytics($p),
+        'GET:analytics' => fn($p) => (new CoreReportsController())->summary(),
         
         // ==================== NOTIFICATIONS ====================
         'GET:notifications' => fn($p) => (new NotificationController())->index($p),
@@ -409,34 +451,34 @@ function handleRoute($method, $uri, $params) {
         
         // ==================== COMMUNICATIONS SYSTEM ====================
         // Contacts Routes
-        'GET:contacts' => fn($p) => (new ContactController())->getContacts($p),
+        'GET:contacts' => fn($p) => (new ContactController())->getContacts($p['school_id'], $p['type'] ?? null, $p['group_id'] ?? null),
         'POST:contacts' => fn($p) => (new ContactController())->createContact($p),
         'PUT:contacts/{id}' => fn($p, $id) => (new ContactController())->updateContact($id, $p),
         'DELETE:contacts/{id}' => fn($p, $id) => (new ContactController())->deleteContact($id),
-        'POST:contacts/import' => fn($p) => (new ContactController())->importContacts($p),
-        'POST:contacts/{id}/opt-out' => fn($p, $id) => (new ContactController())->optOutContact($id, $p),
+        'POST:contacts/import' => fn($p) => (new ContactController())->importUpload($p),
+        'POST:contacts/{id}/opt-out' => fn($p, $id) => (new ContactController())->optOutContact($id, $p['reason'] ?? null),
         
         // Contact Groups Routes
-        'GET:contact-groups' => fn($p) => (new ContactController())->getGroups($p),
+        'GET:contact-groups' => fn($p) => (new ContactController())->getGroups($p['school_id']),
         'POST:contact-groups' => fn($p) => (new ContactController())->createGroup($p),
-        'POST:contact-groups/{group_id}/contacts/{contact_id}' => fn($p, $gid, $cid) => (new ContactController())->addContactToGroup($gid, $cid, $p),
+        'POST:contact-groups/{group_id}/contacts/{contact_id}' => fn($p, $gid, $cid) => (new ContactController())->addContactToGroup($gid, $cid),
         'DELETE:contact-groups/{group_id}/contacts/{contact_id}' => fn($p, $gid, $cid) => (new ContactController())->removeContactFromGroup($gid, $cid),
         
         // Campaigns Routes
         'POST:campaigns' => fn($p) => (new CampaignController())->createCampaign($p),
-        'GET:campaigns' => fn($p) => (new CampaignController())->getCampaigns($p),
+        'GET:campaigns' => fn($p) => (new CampaignController())->getCampaigns($p['school_id'], $p['status'] ?? null),
         'GET:campaigns/{id}' => fn($p, $id) => (new CampaignController())->getCampaignDetails($id),
-        'POST:campaigns/{id}/prepare-recipients' => fn($p, $id) => (new CampaignController())->prepareRecipients($id, $p),
-        'POST:campaigns/{id}/send' => fn($p, $id) => (new CampaignController())->sendCampaign($id, $p),
+        'POST:campaigns/{id}/prepare-recipients' => fn($p, $id) => (new CampaignController())->prepareRecipients($id),
+        'POST:campaigns/{id}/send' => fn($p, $id) => (new CampaignController())->sendCampaign($id, $p['schedule_time'] ?? null),
         'GET:campaigns/{id}/analytics' => fn($p, $id) => (new CampaignController())->getCampaignAnalytics($id),
         'DELETE:campaigns/{id}' => fn($p, $id) => (new CampaignController())->deleteCampaign($id),
         
         // Credits Routes
-        'GET:credits/balance' => fn($p) => (new CreditController())->getBalance($p),
+        'GET:credits/balance' => fn($p) => (new CreditController())->getBalance($p['school_id']),
         'POST:credits/purchase' => fn($p) => (new CreditController())->purchaseCredits($p),
-        'POST:credits/deduct' => fn($p) => (new CreditController())->deductCredits($p),
-        'GET:credits/transactions' => fn($p) => (new CreditController())->getTransactions($p),
-        'GET:credits/usage-report' => fn($p) => (new CreditController())->getUsageReport($p),
+        'POST:credits/deduct' => fn($p) => (new CreditController())->deductCredits($p['school_id'], $p['sms_count'] ?? 0, $p['email_count'] ?? 0, $p['reference_id'] ?? null),
+        'GET:credits/transactions' => fn($p) => (new CreditController())->getTransactions($p['school_id'], $p['type'] ?? null, min(100, max(1, (int)($p['limit'] ?? 50)))),
+        'GET:credits/usage-report' => fn($p) => (new CreditController())->getUsageReport($p['school_id'], $p['start_date'] ?? null, $p['end_date'] ?? null),
     ];
     
     $routeKey = "{$method}:{$uri}";
@@ -453,6 +495,14 @@ function handleRoute($method, $uri, $params) {
             // Convert any code-formatted path parameters to IDs
             foreach ($matches as &$match) {
                 if (CodeToIdConverter::isCode($match)) {
+                    $coreTables = ['grades'=>'grades','students'=>'students','teachers'=>'teachers','parents'=>'parents','staff'=>'staff','classes'=>'classes','subjects'=>'subjects','exams'=>'exams','assignments'=>'assignments','tasks'=>'tasks','timetable'=>'timetables','attendance'=>'attendance','health-records'=>'health_records','discipline'=>'discipline_records','events'=>'events','alumni'=>'alumni','admissions'=>'admissions','drivers'=>'drivers'];
+                    $resource = explode('/', explode(':', $pattern, 2)[1])[0];
+                    if(str_contains($pattern,'grades/student/'))$resource='students';
+                    if(str_contains($pattern,'grades/class/'))$resource='classes';
+                    if (isset($coreTables[$resource])) {
+                        $resolved = CodeToIdConverter::convertPathSegment($coreTables[$resource], $match);
+                        if ($resolved) $match = $resolved;
+                    }
                     // Try to determine the table from route context
                     if (strpos($pattern, 'parents/{id}') !== false) {
                         $id = CodeToIdConverter::convertPathSegment('parents', $match);

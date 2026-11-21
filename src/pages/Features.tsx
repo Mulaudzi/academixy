@@ -19,15 +19,15 @@ export default function Features() {
     },
     {
       icon: Heart,
-      title: "Parent Engagement",
-      description: "Keep parents informed with real-time communication tools",
-      benefits: ["SMS notifications", "Email updates", "Parent portal", "Progress reports"],
+      title: "Parent Portal",
+      description: "Give parents secure access to supported learner information",
+      benefits: ["Parent profiles", "Progress reports", "Attendance view", "Assignment view"],
     },
     {
       icon: Zap,
-      title: "Financial Management",
-      description: "Streamline school finances with integrated billing",
-      benefits: ["Invoice generation", "Payment tracking", "Accounting export", "Fee management"],
+      title: "School Operations",
+      description: "Coordinate supported day-to-day school workflows",
+      benefits: ["Library records", "Transport records", "Event management", "Task management"],
     },
   ];
 

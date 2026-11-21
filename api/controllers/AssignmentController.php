@@ -57,12 +57,15 @@ class AssignmentController {
         if ($userRole == ROLE_STUDENT) {
             $where .= " AND a.class_id IN (SELECT class_id FROM students WHERE user_id = ?)";
             $bindParams[] = $userId;
+        } elseif ($userRole == ROLE_PARENT) {
+            $where .= " AND a.class_id IN (SELECT st.class_id FROM students st JOIN student_parents sp ON sp.student_id=st.id JOIN parents p ON p.id=sp.parent_id WHERE p.user_id=?)";
+            $bindParams[]=$userId;
         } elseif ($userRole == ROLE_TEACHER) {
             $where .= " AND a.teacher_id = (SELECT id FROM teachers WHERE user_id = ?)";
             $bindParams[] = $userId;
         }
 
-        $countSql = "SELECT COUNT(*) as total FROM assignments a {$where}";
+        $countSql = "SELECT COUNT(*) as total FROM assignments a LEFT JOIN classes c ON c.id=a.class_id LEFT JOIN subjects s ON s.id=a.subject_id {$where}";
         $countStmt = $this->db->prepare($countSql);
         $countStmt->execute($bindParams);
         $total = $countStmt->fetch(PDO::FETCH_ASSOC)['total'];
@@ -119,8 +122,11 @@ class AssignmentController {
                 WHERE asub.assignment_id = ?
                 ORDER BY asub.submitted_at DESC";
         
+        $values=[$id];
+        if($payload['role']==='student'){$sql=str_replace('ORDER BY asub.submitted_at DESC','AND asub.student_id IN (SELECT id FROM students WHERE user_id=?) ORDER BY asub.submitted_at DESC',$sql);$values[]=$payload['user_id'];}
+        elseif($payload['role']==='parent'){$sql=str_replace('ORDER BY asub.submitted_at DESC','AND asub.student_id IN (SELECT sp.student_id FROM student_parents sp JOIN parents p ON p.id=sp.parent_id WHERE p.user_id=?) ORDER BY asub.submitted_at DESC',$sql);$values[]=$payload['user_id'];}
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$id]);
+        $stmt->execute($values);
         $assignment['submissions'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return ApiResponse::wrap($assignment, 'assignments');
@@ -128,6 +134,11 @@ class AssignmentController {
 
     public function store($data) {
         $payload = RBACMiddleware::requirePermission('assignments.create');
+        if (array_key_exists('total_marks', $data) && $data['total_marks'] !== null) {
+            $units = $this->markUnits($data['total_marks'], false);
+            if ($units === null) return $this->error('Total marks must be a positive value representable to two decimals', 422);
+            $data['total_marks'] = $this->markValue($units);
+        }
         
         $required = ['title', 'subject_id', 'class_id', 'teacher_id', 'due_date'];
         foreach ($required as $field) {
@@ -168,40 +179,41 @@ class AssignmentController {
     }
 
     public function update($id, $data) {
-        RBACMiddleware::requirePermission('assignments.update');
-        
-        $stmt = $this->db->prepare("SELECT id FROM assignments WHERE id = ?");
-        $stmt->execute([$id]);
-        if (!$stmt->fetch()) {
-            return $this->error('Assignment not found', 404);
+        $user = RBACMiddleware::requirePermission('assignments.update');
+        $newTotal = null;
+        if (array_key_exists('total_marks', $data)) {
+            $newTotal = $this->markUnits($data['total_marks'], false);
+            if ($newTotal === null) return $this->error('Total marks must be a positive value representable to two decimals', 422);
+            $data['total_marks'] = $this->markValue($newTotal);
         }
-
-        $fields = [];
-        $values = [];
-
-        $allowedFields = ['title', 'description', 'due_date', 'due_time', 'total_marks', 'attachment', 'status'];
-
-        foreach ($allowedFields as $field) {
-            if (isset($data[$field])) {
-                $fields[] = "{$field} = ?";
-                $values[] = $data[$field];
+        $result = $this->assignmentTransaction(function() use ($id, $data, $user, $newTotal) {
+            $q = $this->db->prepare('SELECT * FROM assignments WHERE id=? AND school_id=? FOR UPDATE');
+            $q->execute([$id, $user['school_id']]);
+            $current = $q->fetch(PDO::FETCH_ASSOC);
+            if (!$current) return $this->error('Assignment not found', 404);
+            $q = $this->db->prepare('SELECT id,marks_obtained FROM assignment_submissions WHERE assignment_id=? ORDER BY id FOR UPDATE');
+            $q->execute([$id]);
+            $submissions = $q->fetchAll(PDO::FETCH_ASSOC);
+            if ($submissions && ((isset($data['class_id']) && (int)$data['class_id'] !== (int)$current['class_id']) || (isset($data['subject_id']) && (int)$data['subject_id'] !== (int)$current['subject_id']))) {
+                return $this->error('Class and subject cannot change after submissions exist', 409);
             }
-        }
-
-        if (empty($fields)) {
-            return $this->error('No valid fields to update', 400);
-        }
-
-        $values[] = $id;
-
-        $sql = "UPDATE assignments SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ?";
-        $stmt = $this->db->prepare($sql);
-
-        if ($stmt->execute($values)) {
-            return $this->show($id);
-        }
-
-        return $this->error('Failed to update assignment', 500);
+            if ($newTotal !== null) foreach ($submissions as $submission) {
+                if ($submission['marks_obtained'] !== null) {
+                    $recorded = $this->markUnits($submission['marks_obtained'], true);
+                    if ($recorded === null || $newTotal < $recorded) return $this->error('Total marks cannot be below a recorded grade', 422);
+                }
+            }
+            $fields = []; $values = [];
+            foreach (['subject_id','class_id','teacher_id','title','description','due_date','due_time','total_marks','attachment','status'] as $field) {
+                if (isset($data[$field])) { $fields[] = "{$field} = ?"; $values[] = $data[$field]; }
+            }
+            if (!$fields) return $this->error('No valid fields to update', 400);
+            $values[] = $id; $values[] = $user['school_id'];
+            $q = $this->db->prepare('UPDATE assignments SET ' . implode(', ', $fields) . ', updated_at=NOW() WHERE id=? AND school_id=?');
+            $q->execute($values);
+            return $this->success(null, 'Assignment updated successfully');
+        });
+        return ($result['success'] ?? false) ? $this->show($id) : $result;
     }
 
     public function destroy($id) {
@@ -217,75 +229,101 @@ class AssignmentController {
     }
 
     public function submit($assignmentId, $data) {
-        RBACMiddleware::requirePermission('assignments.submit');
-        
-        if (empty($data['student_id'])) {
-            return $this->error('student_id is required', 400);
-        }
-
-        // Check if assignment exists and is published
-        $stmt = $this->db->prepare("SELECT * FROM assignments WHERE id = ? AND status = 'published'");
-        $stmt->execute([$assignmentId]);
-        $assignment = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if (!$assignment) {
-            return $this->error('Assignment not found or not published', 404);
-        }
-
-        // Check if already submitted
-        $stmt = $this->db->prepare("SELECT id FROM assignment_submissions WHERE assignment_id = ? AND student_id = ?");
-        $stmt->execute([$assignmentId, $data['student_id']]);
-        if ($stmt->fetch()) {
-            return $this->error('Already submitted', 400);
-        }
-
-        // Check if late
-        $isLate = strtotime($assignment['due_date']) < time();
-
-        $sql = "INSERT INTO assignment_submissions (assignment_id, student_id, submission_text, attachment, status)
-                VALUES (?, ?, ?, ?, ?)";
-        
-        $status = $isLate ? 'late' : 'submitted';
-        $stmt = $this->db->prepare($sql);
-
-        if ($stmt->execute([
-            $assignmentId,
-            $data['student_id'],
-            $data['submission_text'] ?? null,
-            $data['attachment'] ?? null,
-            $status
-        ])) {
+        $user = RBACMiddleware::requirePermission('assignments.submit');
+        if (empty($data['student_id'])) return $this->error('student_id is required', 400);
+        return $this->assignmentTransaction(function() use ($assignmentId, $data, $user) {
+            $q = $this->db->prepare('SELECT * FROM assignments WHERE id=? AND school_id=? FOR UPDATE');
+            $q->execute([$assignmentId, $user['school_id']]);
+            $assignment = $q->fetch(PDO::FETCH_ASSOC);
+            if (!$assignment || $assignment['status'] !== 'published') return $this->error('Assignment not found or not published', 404);
+            $q = $this->db->prepare("SELECT id FROM students WHERE id=? AND user_id=? AND class_id=? AND school_id=? AND status='active' FOR UPDATE");
+            $q->execute([$data['student_id'], $user['user_id'], $assignment['class_id'], $user['school_id']]);
+            if (!$q->fetch()) return $this->error('Student is not enrolled in the assignment class', 422);
+            $q = $this->db->prepare('SELECT id FROM assignment_submissions WHERE assignment_id=? AND student_id=? FOR UPDATE');
+            $q->execute([$assignmentId, $data['student_id']]);
+            if ($q->fetch()) return $this->error('Already submitted', 409);
+            $late = strtotime($assignment['due_date'] . ' ' . ($assignment['due_time'] ?: '23:59:59')) < time();
+            $q = $this->db->prepare('INSERT INTO assignment_submissions (assignment_id,student_id,submission_text,attachment,status) VALUES (?,?,?,?,?)');
+            $q->execute([$assignmentId, $data['student_id'], $data['submission_text'] ?? null, $data['attachment'] ?? null, $late ? 'late' : 'submitted']);
             return $this->success(null, 'Assignment submitted successfully');
-        }
-
-        return $this->error('Failed to submit assignment', 500);
+        });
     }
 
     public function grade($submissionId, $data) {
-        RBACMiddleware::requirePermission('assignments.grade');
-        
-        if (!isset($data['marks_obtained'])) {
-            return $this->error('marks_obtained is required', 400);
-        }
-
-        $user = AuthMiddleware::authenticate();
-
-        $sql = "UPDATE assignment_submissions SET 
-                marks_obtained = ?, feedback = ?, graded_at = NOW(), graded_by = ?, status = 'graded'
-                WHERE id = ?";
-        
-        $stmt = $this->db->prepare($sql);
-
-        if ($stmt->execute([
-            $data['marks_obtained'],
-            $data['feedback'] ?? null,
-            $user['user_id'],
-            $submissionId
-        ])) {
+        $user = RBACMiddleware::requirePermission('assignments.grade');
+        if (!isset($data['marks_obtained'])) return $this->error('marks_obtained is required', 400);
+        $marks = $this->markUnits($data['marks_obtained'], true);
+        if ($marks === null) return $this->error('Invalid marks', 422);
+        return $this->assignmentTransaction(function() use ($submissionId, $data, $user, $marks) {
+            // Discover identity without taking a child lock, then use the common parent-first order.
+            $q = $this->db->prepare('SELECT assignment_id FROM assignment_submissions WHERE id=?');
+            $q->execute([$submissionId]); $assignmentId = $q->fetchColumn();
+            if (!$assignmentId) return $this->error('Submission not found', 404);
+            $q = $this->db->prepare('SELECT total_marks,class_id FROM assignments WHERE id=? AND school_id=? FOR UPDATE');
+            $q->execute([$assignmentId, $user['school_id']]); $assignment = $q->fetch(PDO::FETCH_ASSOC);
+            if (!$assignment) return $this->error('Submission not found', 404);
+            if ($user['role'] === 'teacher') {
+                $q = $this->db->prepare('SELECT tc.class_id FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE tc.class_id=? AND t.user_id=?');
+                $q->execute([$assignment['class_id'], $user['user_id']]);
+                if (!$q->fetch()) return $this->error('Class access denied', 403);
+            }
+            $q = $this->db->prepare('SELECT id FROM assignment_submissions WHERE id=? AND assignment_id=? FOR UPDATE');
+            $q->execute([$submissionId, $assignmentId]);
+            if (!$q->fetch()) return $this->error('Submission not found', 404);
+            $total = $this->markUnits($assignment['total_marks'], false);
+            if ($total === null) return $this->error('Assignment does not have a positive marking total', 422);
+            if ($marks > $total) return $this->error('Invalid marks', 422);
+            $q = $this->db->prepare("UPDATE assignment_submissions SET marks_obtained=?,feedback=?,graded_at=NOW(),graded_by=?,status='graded' WHERE id=? AND assignment_id=?");
+            $q->execute([$this->markValue($marks), $data['feedback'] ?? null, $user['user_id'], $submissionId, $assignmentId]);
             return $this->success(null, 'Submission graded successfully');
-        }
+        });
+    }
 
-        return $this->error('Failed to grade submission', 500);
+    private function assignmentTransaction(callable $work) {
+        try {
+            $this->db->beginTransaction(); $response = $work();
+            if (($response['success'] ?? true) === false) { $this->db->rollBack(); return $response; }
+            $this->db->commit(); return $response;
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            $code = $e instanceof PDOException ? (int)($e->errorInfo[1] ?? 0) : 0;
+            if (in_array($code, [1205,1213], true)) return $this->error('Assignment changed; reload before retrying', 409);
+            if ($e instanceof PDOException && $e->getCode() === '23000') return $this->error('Assignment conflicts with linked data', 409);
+            if ($e instanceof PDOException && str_starts_with((string)$e->getCode(), '22')) return $this->error('Invalid assignment data', 422);
+            return $this->error('Unable to update assignment', 500);
+        }
+    }
+
+    // Exact DECIMAL(6,2) storage validation; no academic rounding, percentages or rubric is selected.
+    private function markUnits($value, bool $allowZero): ?int {
+        if (!is_int($value) && !is_float($value) && !is_string($value)) return null;
+        if (is_float($value) && !is_finite($value)) return null;
+        if (!is_numeric($value)) return null;
+        $raw = is_float($value) ? json_encode($value, JSON_PRESERVE_ZERO_FRACTION) : trim((string)$value);
+        if (!is_string($raw) || !preg_match('/^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/D', $raw, $parts, PREG_UNMATCHED_AS_NULL)) return null;
+        $whole = $parts[2] ?? '0'; $fraction = $parts[3] ?? $parts[4] ?? '';
+        $digits = ltrim($whole . $fraction, '0');
+        if ($digits === '') return $allowZero ? 0 : null;
+        if ($parts[1] === '-') return null;
+        $exponent = (int)($parts[5] ?? 0);
+        if ($exponent > strlen($raw) + 10 || $exponent < -strlen($raw) - 10) return null;
+        $power = $exponent - strlen($fraction) + 2;
+        if ($power >= 0) {
+            if (strlen($digits) + $power > 6) return null;
+            $units = (int)$digits * (10 ** $power);
+        } else {
+            $zeros = -$power;
+            if ($zeros >= strlen($digits) || substr($digits, -$zeros) !== str_repeat('0', $zeros)) return null;
+            $digits = substr($digits, 0, -$zeros);
+            if (strlen($digits) > 6) return null;
+            $units = (int)$digits;
+        }
+        if ($units > 999999 || (!$allowZero && $units < 1)) return null;
+        return $units;
+    }
+
+    private function markValue(int $units): string {
+        return sprintf('%d.%02d', intdiv($units, 100), $units % 100);
     }
 
     private function generateCode() {

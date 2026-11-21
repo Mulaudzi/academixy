@@ -1,38 +1,39 @@
-import React, { useState, useEffect } from 'react';
+import { useRequestLease } from '@/hooks/useRequestLease';
+import { useAuth } from '@/contexts/AuthContext';
+import api from '@/lib/api';
+interface Incident { id: number; title: string; description: string; driver_name: string; route_name: string; incident_date: string; severity: string; status: string; resolution_notes?: string; }
+import React, { useState, useEffect, useCallback } from 'react';
 import { AlertTriangle, CheckCircle, Clock, Filter } from 'lucide-react';
 
 export default function AdminIncidentTracker() {
-  const [incidents, setIncidents] = useState<any[]>([]);
+  const {user,currentSchoolId}=useAuth();
+  const [incidents, setIncidents] = useState<Incident[]>([]);
   const [filterStatus, setFilterStatus] = useState('all');
-  const [selectedIncident, setSelectedIncident] = useState<any>(null);
+  const scope=`${user?.id ?? 'anonymous'}:${currentSchoolId}:${filterStatus}`;
+  const begin=useRequestLease(scope);
+  const [loadedScope,setLoadedScope]=useState('');
+  const [loadError,setLoadError]=useState('');
+  const [selectedIncident, setSelectedIncident] = useState<Incident>(null);
   const [resolution, setResolution] = useState('');
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    fetchIncidents();
-  }, [filterStatus]);
-
-  const fetchIncidents = async () => {
-    setLoading(true);
+  const fetchIncidents = useCallback(async () => {
+    if (!user?.id) return;
+    const lease=begin(); if(!lease.current())return; setLoading(true); setLoadError('');
     try {
-      const schoolId = localStorage.getItem('school_id') || 1;
-      const query = filterStatus !== 'all' ? `&status=${filterStatus}` : '';
-      const response = await fetch(
-        `/api/transportation/incidents?school_id=${schoolId}${query}`
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        setIncidents(data.data || []);
-      }
-    } catch (err) {
-      console.error('Error fetching incidents:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+      const query=filterStatus!=='all'?`&status=${encodeURIComponent(filterStatus)}`:'';
+      const response=await fetch(`/api/transportation/incidents?school_id=${currentSchoolId}${query}`,{signal:lease.signal,headers:{Authorization:`Bearer ${api.getToken()}`}});
+      if (!response.ok) throw new Error(`Incident read failed (${response.status})`);
+      const data=await response.json();
+      if (lease.current()) {setIncidents(data.data || []);setLoadedScope(scope);}
+    } catch(error) {if(lease.current())setLoadError(error instanceof Error?error.message:'Incident read failed');}
+    finally {if(lease.current())setLoading(false);lease.finish();}
+  }, [user?.id, currentSchoolId, filterStatus, begin, scope]);
+  useEffect(() => {setSelectedIncident(null);void fetchIncidents();}, [fetchIncidents]);
 
   const handleResolveIncident = async (incidentId: number) => {
+    const lease=begin('action');
+    if(!lease.current())return;
     if (!resolution.trim()) {
       alert('Please enter a resolution');
       return;
@@ -40,21 +41,22 @@ export default function AdminIncidentTracker() {
 
     try {
       const response = await fetch(`/api/transportation/incidents/${incidentId}/resolve`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', signal: lease.signal,
+        headers: { 'Content-Type': 'application/json', Authorization:`Bearer ${api.getToken()}` },
         body: JSON.stringify({
           resolution_notes: resolution,
           resolved_by: localStorage.getItem('user_id') || 'admin'
         })
       });
 
-      if (response.ok) {
+      if (!response.ok) throw new Error(`Transport action failed (${response.status})`);
+      if (lease.current()) {
         setResolution('');
         setSelectedIncident(null);
         fetchIncidents();
       }
     } catch (err) {
-      console.error('Error resolving incident:', err);
+      if(lease.current())setLoadError(err instanceof Error?err.message:'Incident action failed');
     }
   };
 
@@ -118,10 +120,10 @@ export default function AdminIncidentTracker() {
       <div className="space-y-4">
         {loading ? (
           <p className="text-gray-600 py-8 text-center">Loading incidents...</p>
-        ) : incidents.length === 0 ? (
+        ) : loadError ? (<p role="alert">{loadError}<button onClick={()=>void fetchIncidents()}>Retry incidents</button></p>) : incidents.length === 0 ? (
           <p className="text-gray-600 py-8 text-center">No incidents found</p>
         ) : (
-          incidents.map(incident => (
+          (loadedScope===scope?incidents:[]).map(incident => (
             <div
               key={incident.id}
               className="bg-white border border-gray-200 rounded-lg p-6 hover:shadow-md transition cursor-pointer"
@@ -165,7 +167,7 @@ export default function AdminIncidentTracker() {
       </div>
 
       {/* Incident Detail Modal */}
-      {selectedIncident && (
+      {selectedIncident && loadedScope===scope && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-lg max-w-2xl w-full max-h-96 overflow-y-auto p-6 space-y-4">
             <div className="flex items-start justify-between">

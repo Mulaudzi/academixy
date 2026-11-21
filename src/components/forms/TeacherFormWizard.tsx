@@ -183,7 +183,7 @@ export function TeacherFormWizard({
     toast.success('Form populated with test data');
   };
 
-  const updateField = (field: keyof TeacherFormData, value: any) => {
+  const updateField = <K extends keyof TeacherFormData>(field: K, value: TeacherFormData[K]) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
     if (stepErrors[field]) {
       setStepErrors(prev => ({ ...prev, [field]: null }));
@@ -624,7 +624,7 @@ export function TeacherFormWizard({
                     {!doc.required && <Badge variant="outline" className="ml-2 text-xs bg-green-50 text-green-700">Optional</Badge>}
                   </div>
                 </div>
-                <Button variant="outline" size="sm" onClick={() => fileInputRef?.current?.click?.()}><Upload className="w-4 h-4 mr-2" />Upload</Button>
+                <span className="text-sm text-muted-foreground">Upload from the saved profile?s Documents tab</span>
               </div>
             ))}
             <FormField label="Additional Notes" htmlFor="notes">

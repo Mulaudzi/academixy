@@ -20,7 +20,7 @@ import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 
-const API_BASE_URL = "https://www.academixy.com/api";
+import { API_BASE_URL } from "@/config/constants";
 
 interface QuickTestResult {
   name: string;
@@ -149,11 +149,11 @@ export const QuickTestWidget = () => {
         ]);
         const duration = Date.now() - startTime;
         testResults.push({ name: test.name, ...result, duration });
-      } catch (error: any) {
+      } catch (error: unknown) {
         testResults.push({
           name: test.name,
           status: "fail",
-          error: error.error || error.message || "Failed",
+          error: (typeof error === 'object' && error !== null && 'error' in error ? String(error.error) : '') || (error instanceof Error ? error.message : String(error)) || "Failed",
           duration: Date.now() - startTime,
         });
       }

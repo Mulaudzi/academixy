@@ -52,13 +52,13 @@ class AttendanceController {
 
         // Teacher can only see their classes
         if ($payload['role'] === ROLE_TEACHER) {
-            $where[] = "s.class_id IN (SELECT class_id FROM teacher_classes WHERE teacher_id = ?)";
+            $where[] = "s.class_id IN (SELECT class_id FROM teacher_classes WHERE teacher_id IN (SELECT id FROM teachers WHERE user_id = ?))";
             $bindings[] = $payload['user_id'];
         }
 
         // Parent can only see their children
         if ($payload['role'] === ROLE_PARENT) {
-            $where[] = "s.id IN (SELECT student_id FROM student_parents WHERE parent_id = ?)";
+            $where[] = "s.id IN (SELECT student_id FROM student_parents WHERE parent_id IN (SELECT id FROM parents WHERE user_id = ?))";
             $bindings[] = $payload['user_id'];
         }
 
@@ -138,10 +138,12 @@ class AttendanceController {
             return $this->error('Invalid status', 400);
         }
 
+        if (!$this->db->inTransaction()) throw new RuntimeException('Attendance insert requires a transaction');
+        $lock=$this->db->prepare('SELECT id FROM students WHERE id=? AND school_id=? FOR UPDATE');$lock->execute([$data['student_id'],$payload['school_id']]);
         // Check if record already exists
         $stmt = $this->db->prepare("
             SELECT id FROM attendance 
-            WHERE student_id = ? AND date = ? AND school_id = ?
+            WHERE student_id = ? AND date = ? AND school_id = ? FOR UPDATE
         ");
         $stmt->execute([$data['student_id'], $data['date'], $payload['school_id']]);
         if ($stmt->fetch()) {
@@ -248,6 +250,7 @@ class AttendanceController {
 
     public function update($id, $data) {
         $payload = RBACMiddleware::requirePermission('attendance.update');
+        if (isset($data['status']) && !in_array($data['status'],['present','absent','late','excused'],true)) return $this->error('Invalid status',400);
 
         $stmt = $this->db->prepare("SELECT * FROM attendance WHERE id = ? AND school_id = ?");
         $stmt->execute([$id, $payload['school_id']]);

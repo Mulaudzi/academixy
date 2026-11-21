@@ -21,25 +21,25 @@ const features = [
   {
     icon: Calendar,
     title: "Smart Timetabling",
-    description: "AI-powered scheduling for classes, exams, and events. Conflict detection and resource optimization.",
+    description: "Create and manage class timetables, exam schedules, and school events.",
     color: "bg-primary/10 text-primary",
   },
   {
     icon: CreditCard,
-    title: "Financial Hub",
-    description: "Complete fee management, invoicing, payments, and accounting with PayGate integration.",
+    title: "Financial Hub (planned)",
+    description: "Finance and accounting workflows are in development and are not enabled in the current release.",
     color: "bg-accent/10 text-accent",
   },
   {
     icon: MessageSquare,
-    title: "Communication Suite",
-    description: "SMS, email, and in-app messaging. Parent portal with real-time updates and notifications.",
+    title: "Communication Suite (planned)",
+    description: "School messaging and provider delivery are in development and are not enabled in the current release.",
     color: "bg-primary/10 text-primary",
   },
   {
     icon: BarChart3,
     title: "Analytics & Reports",
-    description: "Powerful insights with custom reports, dashboards, and predictive analytics.",
+    description: "Operational dashboards and downloadable reports for supported school workflows.",
     color: "bg-accent/10 text-accent",
   },
   {

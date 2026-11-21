@@ -71,16 +71,13 @@ class CodeToIdConverter {
      * Modifies the $params array in place
      */
     public static function convertParams(&$params, $routeContext = null) {
-        if (!self::$identifierService) {
-            self::initialize();
-        }
-
         foreach ($params as $key => $value) {
             if (preg_match('/_code$/', $key) && !empty($value)) {
                 $tableName = self::$parameterMap[$key] ?? null;
                 
                 if ($tableName) {
                     try {
+                        if (!self::$identifierService) self::initialize();
                         $id = self::$identifierService->getIdByCode($tableName, $value);
                         
                         if ($id) {
@@ -134,6 +131,5 @@ class CodeToIdConverter {
     }
 }
 
-// Initialize on require
-CodeToIdConverter::initialize();
+// Resolve identifiers lazily, after route authorization.
 ?>

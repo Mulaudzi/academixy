@@ -1,4 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useAuth } from '@/contexts/AuthContext';
+import { useRequestLease } from '@/hooks/useRequestLease';
+import { useGPSWatch } from '@/hooks/useGPSWatch';
+import api from '@/lib/api';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { MapPin, Clock, Users, AlertCircle, CheckCircle, Camera, Phone, Navigation } from 'lucide-react';
 import DriverScheduleCard from './DriverScheduleCard';
 import StudentRosterCard from './StudentRosterCard';
@@ -6,6 +10,11 @@ import TripCheckInModal from './TripCheckInModal';
 import PerformanceMetrics from './PerformanceMetrics';
 
 export default function DriverDashboard() {
+  const {user,currentSchoolId}=useAuth();
+  const scope=`${user?.id ?? 'anonymous'}:${currentSchoolId}`;
+  const begin=useRequestLease(scope);
+  const [tripScope,setTripScope]=useState('');
+  const [readError,setReadError]=useState('');
   const [activeTrip, setActiveTrip] = useState(null);
   const [todaySchedules, setTodaySchedules] = useState([]);
   const [studentRoster, setStudentRoster] = useState([]);
@@ -15,101 +24,52 @@ export default function DriverDashboard() {
   const [gpsLocation, setGpsLocation] = useState(null);
   const [mapInstance, setMapInstance] = useState(null);
 
-  // Fetch driver data on mount
-  useEffect(() => {
-    fetchDashboardData();
-    watchGPSLocation();
-  }, []);
+  const fetchDashboardData=useCallback(async()=>{
+    if(!user?.id)return;
+    const lease=begin();if(!lease.current())return;setLoading(true);setReadError('');
+    try{
+      const driverId=localStorage.getItem('driver_id')||1;
+      const options={signal:lease.signal,headers:{Authorization:`Bearer ${api.getToken()}`}};
+      const response=await fetch(`/api/transportation/driver/today-schedule?driver_id=${driverId}&school_id=${currentSchoolId}`,options);
+      if(!response.ok)throw new Error(`Schedule read failed (${response.status})`);
+      const schedules=await response.json();
+      if(!lease.current())return;
+      const metricsResponse=await fetch(`/api/transportation/driver/performance?driver_id=${driverId}`,options);
+      if(!metricsResponse.ok)throw new Error(`Metrics read failed (${metricsResponse.status})`);
+      const metrics=await metricsResponse.json();
+      if(lease.current()){setTodaySchedules(schedules.data||[]);setActiveTrip((current: number | null)=>schedules.data?.some((row:{id:number})=>row.id===current)?current:schedules.data?.[0]?.id??null);setMetrics(metrics.data);setTripScope(scope);}
+    }catch(error){if(lease.current())setReadError(error instanceof Error?error.message:'Driver read failed');}
+    finally{if(lease.current())setLoading(false);lease.finish();}
+  },[user?.id,currentSchoolId,begin,scope]);
+  useEffect(()=>{setStudentRoster([]);setCheckInOpen(false);void fetchDashboardData();},[fetchDashboardData]);
+  useEffect(()=>{
+    if(!activeTrip||tripScope!==scope)return;
+    const lease=begin('roster');
+    const load=async()=>{try{
+      const driverId=localStorage.getItem('driver_id')||1;
+      const response=await fetch(`/api/transportation/students/roster?driver_id=${driverId}&schedule_id=${activeTrip}`,{signal:lease.signal,headers:{Authorization:`Bearer ${api.getToken()}`}});
+      if(!response.ok)throw new Error(`Roster read failed (${response.status})`);
+      const data=await response.json();if(lease.current())setStudentRoster(data.data||[]);
+    }catch(error){if(lease.current())setReadError(error instanceof Error?error.message:'Roster read failed');}finally{lease.finish();}};
+    void load();return lease.cancel;
+  },[activeTrip,tripScope,scope,begin]);
+  const onPosition=useCallback((position:GeolocationPosition)=>{
+    const {latitude,longitude,accuracy}=position.coords;
+    setGpsLocation({latitude:parseFloat(latitude.toFixed(8)),longitude:parseFloat(longitude.toFixed(8)),accuracy,timestamp:new Date().toISOString()});
+    if(mapInstance){mapInstance.setCenter([longitude,latitude]);mapInstance.flyTo({center:[longitude,latitude],zoom:18,speed:0.5});}
+  },[mapInstance]);
+  const gpsError=useGPSWatch(Boolean(user),scope,onPosition);
 
-  const fetchDashboardData = async () => {
-    try {
-      setLoading(true);
-      const driverId = localStorage.getItem('driver_id') || 1; // Mock for now
-      const schoolId = localStorage.getItem('school_id') || 1;
-
-      // Fetch today's schedules
-      const scheduleResponse = await fetch(
-        `/api/transportation/driver/today-schedule?driver_id=${driverId}&school_id=${schoolId}`
-      );
-      if (scheduleResponse.ok) {
-        const schedules = await scheduleResponse.json();
-        setTodaySchedules(schedules.data || []);
-        if (schedules.data?.length > 0) {
-          setActiveTrip(schedules.data[0].id);
-        }
-      }
-
-      // Fetch student roster for current route
-      if (activeTrip) {
-        const rosterResponse = await fetch(
-          `/api/transportation/students/roster?driver_id=${driverId}&schedule_id=${activeTrip}`
-        );
-        if (rosterResponse.ok) {
-          const roster = await rosterResponse.json();
-          setStudentRoster(roster.data || []);
-        }
-      }
-
-      // Fetch performance metrics
-      const metricsResponse = await fetch(
-        `/api/transportation/driver/performance?driver_id=${driverId}`
-      );
-      if (metricsResponse.ok) {
-        const data = await metricsResponse.json();
-        setMetrics(data.data);
-      }
-
-      setLoading(false);
-    } catch (error) {
-      console.error('Error fetching dashboard data:', error);
-      setLoading(false);
-    }
-  };
-
-  const watchGPSLocation = () => {
-    if ('geolocation' in navigator) {
-      navigator.geolocation.watchPosition(
-        (position) => {
-          const { latitude, longitude, accuracy } = position.coords;
-          setGpsLocation({
-            latitude: parseFloat(latitude.toFixed(8)),
-            longitude: parseFloat(longitude.toFixed(8)),
-            accuracy,
-            timestamp: new Date().toISOString()
-          });
-          updateMapLocation(latitude, longitude);
-        },
-        (error) => {
-          console.error('GPS Error:', error);
-        },
-        {
-          enableHighAccuracy: true,
-          maximumAge: 5000,
-          timeout: 10000
-        }
-      );
-    }
-  };
-
-  const updateMapLocation = (lat, lng) => {
-    if (mapInstance) {
-      mapInstance.setCenter([lng, lat]);
-      mapInstance.flyTo({
-        center: [lng, lat],
-        zoom: 18,
-        speed: 0.5
-      });
-    }
-  };
-
-  const handleCheckIn = async (studentId, event) => {
+  const handleCheckIn = async (studentId: number, event: {photo?: string; notes?: string}) => {
+    const lease=begin('action');
+    if(!lease.current())return;
     try {
       const driverId = localStorage.getItem('driver_id') || 1;
-      const schoolId = localStorage.getItem('school_id') || 1;
+      const schoolId = currentSchoolId;
 
       const response = await fetch('/api/transportation/pickup/log', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', signal: lease.signal,
+        headers: { 'Content-Type': 'application/json', Authorization:`Bearer ${api.getToken()}` },
         body: JSON.stringify({
           schedule_id: activeTrip,
           driver_id: driverId,
@@ -124,7 +84,8 @@ export default function DriverDashboard() {
         })
       });
 
-      if (response.ok) {
+      if (!response.ok) throw new Error(`Transport action failed (${response.status})`);
+      if (lease.current()) {
         // Update student status
         setStudentRoster(prev =>
           prev.map(s =>
@@ -134,16 +95,18 @@ export default function DriverDashboard() {
         setCheckInOpen(false);
       }
     } catch (error) {
-      console.error('Check-in error:', error);
+      if(lease.current())setReadError(error instanceof Error?error.message:'Check-in failed');
     }
   };
 
   const handleStartTrip = async () => {
+    const lease=begin('action');
+    if(!lease.current())return;
     try {
       const driverId = localStorage.getItem('driver_id') || 1;
       const response = await fetch('/api/transportation/driver/start-trip', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', signal: lease.signal,
+        headers: { 'Content-Type': 'application/json', Authorization:`Bearer ${api.getToken()}` },
         body: JSON.stringify({
           schedule_id: activeTrip,
           driver_id: driverId,
@@ -152,20 +115,23 @@ export default function DriverDashboard() {
         })
       });
 
-      if (response.ok) {
+      if (!response.ok) throw new Error(`Transport action failed (${response.status})`);
+      if (lease.current()) {
         fetchDashboardData();
       }
     } catch (error) {
-      console.error('Error starting trip:', error);
+      if (lease.current()) console.error('Error starting trip:', error);
     }
   };
 
   const handleEndTrip = async () => {
+    const lease=begin('action');
+    if(!lease.current())return;
     try {
       const driverId = localStorage.getItem('driver_id') || 1;
       const response = await fetch('/api/transportation/driver/end-trip', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', signal: lease.signal,
+        headers: { 'Content-Type': 'application/json', Authorization:`Bearer ${api.getToken()}` },
         body: JSON.stringify({
           schedule_id: activeTrip,
           driver_id: driverId,
@@ -175,16 +141,18 @@ export default function DriverDashboard() {
         })
       });
 
-      if (response.ok) {
+      if (!response.ok) throw new Error(`Transport action failed (${response.status})`);
+      if (lease.current()) {
         alert('Trip ended successfully');
         fetchDashboardData();
       }
     } catch (error) {
-      console.error('Error ending trip:', error);
+      if (lease.current()) console.error('Error ending trip:', error);
     }
   };
 
-  if (loading) {
+  if (readError) return <div role="alert">{readError}<button onClick={()=>void fetchDashboardData()}>Retry driver data</button></div>;
+  if (loading || tripScope!==scope) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100">
         <div className="text-center">
@@ -204,6 +172,7 @@ export default function DriverDashboard() {
         
         {/* Header */}
         <div className="mb-8">
+          {gpsError&&<p role="alert">{gpsError}</p>}
           <h1 className="text-4xl font-bold text-gray-800 mb-2">Driver Dashboard</h1>
           <p className="text-gray-600">
             {new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}

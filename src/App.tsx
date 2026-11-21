@@ -5,6 +5,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ProtectedRoute, DeveloperOnlyRoute } from "@/components/auth/ProtectedRoute";
+import { RouteAccessBoundary } from '@/components/auth/RouteAccessBoundary';
+import SchoolLibrary from './pages/Library';
+import { OwnProfileRedirect } from '@/components/core/OwnProfileRedirect';
 import Index from "./pages/Index";
 import Login from "./pages/Login";
 import Demo from "./pages/Demo";
@@ -45,7 +48,7 @@ import Admissions from "./pages/Admissions";
 import Payroll from "./pages/Payroll";
 import Tasks from "./pages/Tasks";
 import ActivityLog from "./pages/ActivityLog";
-import ComprehensiveTestDashboard from "./pages/developer/UltimateTestDashboard";
+import ComprehensiveTestDashboard from "./pages/developer/CoreVerificationDashboard";
 import Schools from "./pages/Schools";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
@@ -87,6 +90,7 @@ const App = () => (
         <Toaster />
         <Sonner />
         <BrowserRouter>
+          <RouteAccessBoundary>
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/login" element={<Login />} />
@@ -115,19 +119,19 @@ const App = () => (
             {/* People */}
             <Route path="/dashboard/students" element={<Students />} />
             <Route path="/dashboard/students/:id" element={<StudentProfile />} />
-            <Route path="/dashboard/student-profile" element={<StudentProfile />} />
+            <Route path="/dashboard/student-profile" element={<OwnProfileRedirect type="student" />} />
             <Route path="/dashboard/teachers" element={<Teachers />} />
             <Route path="/dashboard/teachers/:id" element={<TeacherProfile />} />
-            <Route path="/dashboard/teacher-profile" element={<TeacherProfile />} />
+            <Route path="/dashboard/teacher-profile" element={<OwnProfileRedirect type="teacher" />} />
             <Route path="/dashboard/parents" element={<Parents />} />
             <Route path="/dashboard/parents/:id" element={<ParentProfile />} />
-            <Route path="/dashboard/parent-profile" element={<ParentProfile />} />
+            <Route path="/dashboard/parent-profile" element={<OwnProfileRedirect type="parent" />} />
             <Route path="/dashboard/staff" element={<Staff />} />
             <Route path="/dashboard/staff/:id" element={<StaffProfile />} />
-            <Route path="/dashboard/staff-profile" element={<StaffProfile />} />
+            <Route path="/dashboard/staff-profile" element={<OwnProfileRedirect type="staff" />} />
             <Route path="/dashboard/drivers" element={<Drivers />} />
             <Route path="/dashboard/drivers/:id" element={<DriverProfile />} />
-            <Route path="/dashboard/driver-profile" element={<DriverProfile />} />
+            <Route path="/dashboard/driver-profile" element={<OwnProfileRedirect type="driver" />} />
             {/* Academics */}
             <Route path="/dashboard/classes" element={<Classes />} />
             <Route path="/dashboard/subjects" element={<Subjects />} />
@@ -156,7 +160,7 @@ const App = () => (
             <Route path="/dashboard/bulk-messaging" element={<BulkMessaging />} />
             <Route path="/dashboard/notification-logs" element={<NotificationLogs />} />
             {/* Campus Life */}
-            <Route path="/dashboard/library" element={<Library />} />
+            <Route path="/dashboard/library" element={<SchoolLibrary />} />
             <Route path="/dashboard/transport" element={<Transport />} />
             <Route path="/dashboard/health" element={<Health />} />
             <Route path="/dashboard/discipline" element={<Discipline />} />
@@ -179,6 +183,7 @@ const App = () => (
             <Route path="/dashboard/schools" element={<Schools />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
+          </RouteAccessBoundary>
         </BrowserRouter>
       </TooltipProvider>
     </AuthProvider>

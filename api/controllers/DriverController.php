@@ -37,6 +37,7 @@ class DriverController {
                 FROM drivers d
                 JOIN users u ON d.user_id = u.id
                 WHERE d.school_id = ?
+                " . ($payload['role']==='driver'?' AND d.user_id='.(int)$payload['user_id']:'') . "
                 ORDER BY u.first_name ASC
                 LIMIT ? OFFSET ?
             ");
@@ -90,8 +91,8 @@ class DriverController {
             $schoolId = $payload['school_id'];
 
             // Validate required fields
-            if (empty($params['user_id'])) {
-                return ApiResponse::error('User ID is required', 400);
+            foreach(['user_id','license_number','license_expiry_date','emergency_contact_name','emergency_contact_phone'] as $field) {
+                if(empty($params[$field]))return ApiResponse::error($field.' is required',422);
             }
 
             // Check if user exists
@@ -184,6 +185,8 @@ class DriverController {
                 $values[] = $params['employment_status'];
             }
 
+            foreach(['license_class','emergency_contact_name','emergency_contact_phone','employment_date'] as $field)if(isset($params[$field])){$updates[]="`{$field}` = ?";$values[]=$params[$field];}
+
             if (empty($updates)) {
                 return ApiResponse::error('No fields to update', 400);
             }
@@ -202,6 +205,7 @@ class DriverController {
     /**
      * Get driver documents
      */
+    public function destroy($id) { $user=RBACMiddleware::requirePermission('drivers.delete');$q=$this->db->prepare("UPDATE drivers SET employment_status='inactive' WHERE id=? AND school_id=?");$q->execute([$id,$user['school_id']]);return ApiResponse::success(null,'Driver archived'); }
     public function getDriverDocuments($id) {
         try {
             $payload = RBACMiddleware::requirePermission('drivers.view');

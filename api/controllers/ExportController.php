@@ -855,6 +855,7 @@ class ExportController {
         
         // Output PDF
         $filename = str_replace(' ', '_', $title) . '_' . date('Y-m-d_His') . '.pdf';
+        while(ob_get_level()>0)ob_end_clean();
         $pdf->Output($filename, 'D'); // D = Download
         exit;
     }
@@ -928,9 +929,21 @@ class ExportController {
 HTML;
     }
 
+    private function csvCellValue($value) {
+        if (is_array($value)) $value = implode('; ', $value);
+        // Preserve real numbers and numeric strings, including signed values.
+        // Prefix risky text only in the export; do not modify stored content.
+        // Byte matching also covers full-width operators without trusting UTF-8.
+        if (is_string($value) && !is_numeric($value) && preg_match('/\A(?:[\x00-\x20=+\-@]|\xEF\xBC[\x8B\x8D\x9D\xA0])/', $value) === 1) {
+            return "'" . $value;
+        }
+        return $value;
+    }
+
     private function generateCSV($module, $data, $columns) {
         $filename = $module . '_export_' . date('Y-m-d_His') . '.csv';
         
+        while(ob_get_level()>0)ob_end_clean();
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename="' . $filename . '"');
         header('Cache-Control: no-cache, no-store, must-revalidate');
@@ -943,19 +956,15 @@ HTML;
         // Headers
         fputcsv($output, array_map(function($col) {
             return ucwords(str_replace('_', ' ', $col));
-        }, $columns));
+        }, $columns), ',', '"', '');
         
         // Data rows
         foreach ($data as $row) {
             $csvRow = [];
             foreach ($columns as $col) {
-                $value = $row[$col] ?? '';
-                if (is_array($value)) {
-                    $value = implode('; ', $value);
-                }
-                $csvRow[] = $value;
+                $csvRow[] = $this->csvCellValue($row[$col] ?? '');
             }
-            fputcsv($output, $csvRow);
+            fputcsv($output, $csvRow, ',', '"', '');
         }
         
         fclose($output);

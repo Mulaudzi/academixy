@@ -1,0 +1,347 @@
+{
+  "tables": [
+    {
+      "table": "documents",
+      "source": "api/database/migration_additional_columns.sql",
+      "source_sha256": "f0066ca35f3dfaa064bc498017e1eba87c9bef35391fbe0603b888a4dc374476",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "notifications",
+      "source": "api/database/migration_additional_columns.sql",
+      "source_sha256": "f0066ca35f3dfaa064bc498017e1eba87c9bef35391fbe0603b888a4dc374476",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "terms",
+      "source": "api/database/migration_additional_columns.sql",
+      "source_sha256": "f0066ca35f3dfaa064bc498017e1eba87c9bef35391fbe0603b888a4dc374476",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "rooms",
+      "source": "api/database/migration_additional_columns.sql",
+      "source_sha256": "f0066ca35f3dfaa064bc498017e1eba87c9bef35391fbe0603b888a4dc374476",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "custom_field_definitions",
+      "source": "api/database/migration_additional_columns.sql",
+      "source_sha256": "f0066ca35f3dfaa064bc498017e1eba87c9bef35391fbe0603b888a4dc374476",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "credit_packages",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "credit_balance",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "credit_transactions",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "contact_groups",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "contacts",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "contact_group_members",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "contact_import_logs",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "email_templates",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "campaigns",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "campaign_recipients",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "campaign_groups",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "school_group_settings",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "user_entity_uploads",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "file_access_logs",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "shared_folders",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "school_files",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "user_files",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "required_documents",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "user_document_uploads",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "library_sections",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "library_resources",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "resource_access_logs",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "profile_setup_items",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "user_profile_progress",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "onboarding_tutorials",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "tutorial_steps",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "user_tutorial_progress",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "hint_boxes",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "user_hint_interactions",
+      "source": "api/database/migration_communications_system.sql",
+      "source_sha256": "03f036d0eb8a28eff093ebc112e36efd2b1ab7e934960ace1a63bc71992f3a25",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "payroll_periods",
+      "source": "api/database/migration_payroll_tables.sql",
+      "source_sha256": "83d0498bdb38994976b7f98c3c456519a320932a2d9a2f3f9def7edac7808a0d",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "payroll_records",
+      "source": "api/database/migration_payroll_tables.sql",
+      "source_sha256": "83d0498bdb38994976b7f98c3c456519a320932a2d9a2f3f9def7edac7808a0d",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "request_logs",
+      "source": "api/database/migration_payroll_tables.sql",
+      "source_sha256": "83d0498bdb38994976b7f98c3c456519a320932a2d9a2f3f9def7edac7808a0d",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "payment_records",
+      "source": "api/database/migration_registration_schema.sql",
+      "source_sha256": "4c1d0009fdd0801100045451043b454f45631d7f41b0b6f677028929716170ed",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "vehicle_maintenance_logs",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "driver_documents",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "driver_medical_checks",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "driver_training_records",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "pickup_locations",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "route_waypoints",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "transport_schedules",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "pickup_dropoff_logs",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "driver_trips",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "parent_transport_requests",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "parent_transport_confirmations",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "driver_incidents",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "driver_performance_metrics",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "payroll_employees",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "payroll_entries",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "payroll_deductions",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "payroll_history",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "payroll_approvals",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    },
+    {
+      "table": "driver_payroll_details",
+      "source": "api/database/migration_transportation_system.sql",
+      "source_sha256": "44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8",
+      "note": "CREATE only; existing core tables retain their verified baseline declaration. Bare event TIMESTAMP is nullable; payroll_code follows active controller contract."
+    }
+  ],
+  "core_precedence": "schema.sql plus three historical core migrations; overlapping legacy declarations are not replayed"
+}

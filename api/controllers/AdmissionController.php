@@ -79,6 +79,9 @@ class AdmissionController {
     }
 
     public function store($data) {
+        $dateOfBirth = $data['date_of_birth'] ?? null;
+        if ($dateOfBirth === '') $dateOfBirth = null;
+        if ($dateOfBirth !== null && !$this->validDateOfBirth($dateOfBirth)) return $this->error('Date of birth must be a valid date and cannot be in the future', 422);
         $applicationNumber = 'APP' . date('Y') . str_pad(rand(1, 99999), 5, '0', STR_PAD_LEFT);
         $admissionCode = $this->generateCode();
 
@@ -92,7 +95,7 @@ class AdmissionController {
             $applicationNumber,
             $data['first_name'],
             $data['last_name'],
-            $data['date_of_birth'] ?? null,
+            $dateOfBirth,
             $data['gender'] ?? null,
             $data['grade_applying'],
             $data['academic_year'] ?? date('Y'),
@@ -116,36 +119,28 @@ class AdmissionController {
     public function updateStatus($id, $data) {
         RBACMiddleware::requirePermission('admissions.update');
         $user = AuthMiddleware::authenticate();
-
-        // SECURITY: school_id is MANDATORY
-        if (!isset($data['school_id']) || empty($data['school_id'])) {
-            return $this->error('school_id is required', 400);
-        }
-        
-        $schoolId = (int)$data['school_id'];
-        
-        // Verify application belongs to this school
-        $stmt = $this->db->prepare("SELECT id FROM admissions WHERE id = ? AND school_id = ?");
-        $stmt->execute([$id, $schoolId]);
-        if (!$stmt->fetch()) {
-            return $this->error('Application not found or does not belong to your school', 403);
-        }
-
-        $allowedStatuses = ['pending', 'under_review', 'interview_scheduled', 'accepted', 'rejected', 'waitlisted', 'enrolled'];
-        if (!in_array($data['status'], $allowedStatuses)) {
-            return $this->error('Invalid status', 400);
-        }
-
-        $note = date('Y-m-d H:i') . " - Status changed to: " . $data['status'] . ($data['notes'] ? " - " . $data['notes'] : "");
-        $sql = "UPDATE admissions SET status = ?, decision_date = CURDATE(), decision_by = ?, notes = CONCAT(IFNULL(notes, ''), '\n', ?), updated_at = NOW() WHERE id = ? AND school_id = ?";
-        $stmt = $this->db->prepare($sql);
-
-        if ($stmt->execute([$data['status'], $user['user_id'], $note, $id, $schoolId])) {
-            $this->logAudit('admission.status_changed', 'admissions', $id, $user['user_id']);
+        if (empty($data['school_id'])) return $this->error('school_id is required',400);
+        $statuses=['pending','under_review','interview_scheduled','accepted','rejected','waitlisted'];
+        if (!isset($data['status']) || !in_array($data['status'],$statuses,true)) return $this->error('Invalid status',400);
+        $schoolId=(int)$data['school_id'];
+        $ownsTransaction=!$this->db->inTransaction();
+        try {
+            if($ownsTransaction)$this->db->beginTransaction();
+            $this->lockEnrollmentSchool($schoolId);
+            // Serialize review with enrollment; a completed enrollment is terminal.
+            $stmt=$this->db->prepare('SELECT status FROM admissions WHERE id=? AND school_id=? FOR UPDATE');
+            $stmt->execute([$id,$schoolId]);$application=$stmt->fetch(PDO::FETCH_ASSOC);
+            if(!$application)return $this->error('Application not found or does not belong to your school',403);
+            if($application['status']==='enrolled')return $this->error('An enrolled application cannot be reopened',409);
+            $note=date('Y-m-d H:i')." - Status changed to: ".$data['status'].(!empty($data['notes'])?" - ".$data['notes']:'');
+            $stmt=$this->db->prepare("UPDATE admissions SET status=?,decision_date=CURDATE(),decision_by=?,notes=CONCAT(IFNULL(notes,''),'\\n',?),updated_at=NOW() WHERE id=? AND school_id=?");
+            if(!$stmt->execute([$data['status'],$user['user_id'],$note,$id,$schoolId]))return $this->error('Failed to update status',500);
+            $this->logAudit('admission.status_changed','admissions',$id,$user['user_id'],$schoolId);
+            if($ownsTransaction)$this->db->commit();
             return $this->show($id);
+        } finally {
+            if($ownsTransaction&&$this->db->inTransaction())$this->db->rollBack();
         }
-
-        return $this->error('Failed to update status', 500);
     }
 
     public function destroy($id, $schoolId = null) {
@@ -215,14 +210,19 @@ class AdmissionController {
         $this->db->beginTransaction();
 
         try {
+            $this->lockEnrollmentSchool((int)$admission['school_id']);
+            $lock=$this->db->prepare("SELECT * FROM admissions WHERE id=? AND school_id=? AND status='accepted' FOR UPDATE");$lock->execute([$id,$admission['school_id']]);$admission=$lock->fetch();
+            if(!$admission)throw new DomainException('Application is no longer available for enrollment');
+            $validation=$this->validateEnrollmentPrerequisites($admission);if(!$validation['valid'])throw new DomainException($validation['reason']);
             // Create student with standardized 13-character code
             $studentCode = $this->generateCode();
             
-            $sql = "INSERT INTO students (student_code, school_id, first_name, last_name, date_of_birth, gender, grade, address, previous_school, admission_date, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURDATE(), 'active')";
+            $sql = "INSERT INTO students (student_id, student_code, school_id, first_name, last_name, date_of_birth, gender, grade, address, previous_school, admission_date, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURDATE(), 'active')";
             
             $stmt = $this->db->prepare($sql);
             $stmt->execute([
+                'STU'.date('Y').strtoupper(substr(bin2hex(random_bytes(5)),0,10)),
                 $studentCode,
                 $admission['school_id'],
                 $admission['first_name'],
@@ -239,14 +239,16 @@ class AdmissionController {
             $stmt = $this->db->prepare("UPDATE admissions SET status = 'enrolled', updated_at = NOW() WHERE id = ?");
             $stmt->execute([$id]);
 
+            $this->logAudit('admission.enrolled', 'admissions', $id, $user['user_id'], (int)$admission['school_id']);
             $this->db->commit();
-            $this->logAudit('admission.enrolled', 'admissions', $id, $user['user_id']);
 
             return ApiResponse::wrap(['student_id' => $newStudentId], 'Student enrolled successfully');
 
-        } catch (Exception $e) {
-            $this->db->rollBack();
-            return $this->error($e->getMessage(), 500);
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            error_log('Enrollment failed: '.$e->getMessage());
+            if ($e instanceof PDOException && in_array((int)($e->errorInfo[1] ?? 0), [1205,1213], true)) return $this->error('Enrollment is busy or changed; reload before retrying', 409);
+            return $this->error($e instanceof DomainException?$e->getMessage():'Enrollment failed', $e instanceof DomainException?422:500);
         }
     }
 
@@ -280,7 +282,7 @@ class AdmissionController {
         // Check grade availability and capacity
         $stmt = $this->db->prepare("
             SELECT COUNT(*) as enrolled_count, 
-                   (SELECT capacity FROM grades WHERE name = ? AND school_id = ? LIMIT 1) as capacity
+                   (SELECT SUM(capacity) FROM classes WHERE REPLACE(grade,'Grade ','') = REPLACE(?,'Grade ','') AND school_id = ? AND status='active') as capacity
             FROM students 
             WHERE grade = ? AND school_id = ?
         ");
@@ -292,6 +294,8 @@ class AdmissionController {
         }
 
         // Check age appropriateness for grade
+        if(empty($admission['date_of_birth']))return ['valid'=>false,'reason'=>'Date of birth is required'];
+        if(!$this->validDateOfBirth($admission['date_of_birth']))return ['valid'=>false,'reason'=>'Date of birth is invalid or in the future'];
         $dateOfBirth = new DateTime($admission['date_of_birth']);
         $today = new DateTime();
         $age = $today->diff($dateOfBirth)->y;
@@ -307,13 +311,26 @@ class AdmissionController {
         return ['valid' => true];
     }
 
-    private function logAudit($action, $entityType, $entityId, $userId) {
+    private function lockEnrollmentSchool($schoolId) {
+        // Existing exact duplicate/capacity rules must serialize across different
+        // applications. Review uses this same school-before-admission lock order.
+        $stmt = $this->db->prepare('SELECT id FROM schools WHERE id=? FOR UPDATE');
+        $stmt->execute([$schoolId]);
+        if (!$stmt->fetchColumn()) throw new DomainException('School is no longer available');
+    }
+
+    private function validDateOfBirth($value) {
+        if (!is_string($value) || preg_match('/\A([0-9]{4})-([0-9]{2})-([0-9]{2})\z/', $value, $parts) !== 1) return false;
+        return checkdate((int)$parts[2], (int)$parts[3], (int)$parts[1]) && $value <= date('Y-m-d');
+    }
+
+    private function logAudit($action, $entityType, $entityId, $userId, $schoolId) {
         // Generate unique identifier (13 characters: alphanumeric)
         $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
         
-        $stmt = $this->db->prepare("INSERT INTO audit_logs (log_code, user_id, action, entity_type, entity_id, ip_address) VALUES (?, ?, ?, ?, ?, ?)");
+        $stmt = $this->db->prepare("INSERT INTO audit_logs (school_id, log_code, user_id, action, entity_type, entity_id, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)");
         $ip = $_SERVER['REMOTE_ADDR'] ?? null;
-        $stmt->execute([$logCode, $userId, $action, $entityType, $entityId, $ip]);
+        $stmt->execute([$schoolId, $logCode, $userId, $action, $entityType, $entityId, $ip]);
     }
 
     private function generateCode() {

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import api from "@/lib/api";
+import { API_BASE_URL } from '@/config/constants';
 
 const ForgotPassword = () => {
   const [email, setEmail] = useState("");
@@ -18,12 +19,12 @@ const ForgotPassword = () => {
     setIsLoading(true);
 
     try {
-      // Simulate password reset API call
-      await fetch('https://www.academixy.com/api/auth/forgot-password', {
+      const response = await fetch(`${API_BASE_URL}/auth/forgot-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email })
       });
+      if (!response.ok) throw new Error('Password reset request failed.');
       
       setIsSubmitted(true);
       toast({

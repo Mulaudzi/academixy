@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__.'/LegacyMigrationGuard.php';
+rejectLegacyMigrationEntryPoint();
 /**
  * Seed Class Assignments for Students
  * Assigns students to classes based on available classes
@@ -10,7 +12,7 @@ $config = [
     'host' => '127.0.0.1',
     'db_name' => 'sxndfomx_academixy',
     'username' => 'sxndfomx_academixy',
-    'password' => 'AcademixyFromIeosuia2026',
+    'password' => getenv('DB_PASSWORD') ?: '',
 ];
 
 try {

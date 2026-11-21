@@ -73,7 +73,7 @@
     --shadow-glow: 0 0 40px hsl(145 71% 42% / 0.2);
     
     /* Typography */
-    --font-sans: "DM Sans", system-ui, sans-serif;
+    --font-sans: "Inter", system-ui, sans-serif;
     
     /* Sidebar - Dark Theme */
     --sidebar-background: 0 0% 6%;

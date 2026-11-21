@@ -147,7 +147,7 @@ export function StaffFormWizard({ onSubmit, onCancel, initialData, isEditing = f
     toast.success('Form populated with test data');
   };
 
-  const updateField = (field: keyof StaffFormData, value: any) => {
+  const updateField = <K extends keyof StaffFormData>(field: K, value: StaffFormData[K]) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
     if (stepErrors[field]) {
       setStepErrors(prev => ({ ...prev, [field]: null }));

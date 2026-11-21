@@ -29,3 +29,12 @@ dist-ssr
 .env.*.local
 api/.env
 api/.env.local
+config/ftp.local.json
+
+# Generated browser test reports
+/playwright-report/
+/test-results/*.json
+/test-results/*.xml
+
+# Private HTTPS deployment access
+/config/cpanel.local.json

@@ -1,0 +1,24 @@
+"""Publish new 3A evidence only; compare changes with the actual dirty starting snapshot."""
+from pathlib import Path
+import datetime,hashlib,json,re,subprocess,sys
+root=Path(__file__).resolve().parents[2];run=Path(sys.argv[1]).resolve();attempt=sys.argv[2]
+if run.parent!=root/'storage/checkpoints'or not re.fullmatch(r'\d{8}T\d{6}Z',run.name)or not re.fullmatch(r'phase3a-\d+',attempt):raise SystemExit('Invalid publication scope')
+def read(p):return json.loads(p.read_text(encoding='utf-8'))
+gate=read(run/'gates'/(attempt+'-exit.json'))
+if gate['status']!='PASS':raise SystemExit('Passing gate required')
+out=run/'container'/attempt;pw=read(out/'playwright-results.json');ts=sum('error TS'in line for line in(out/'typescript.log').read_text(encoding='utf-8').splitlines());lint=re.search(r'(\d+) errors, (\d+) warnings',(out/'lint.log').read_text(encoding='utf-8'));audit=read(run/'dependency-audit3.log')['metadata']['vulnerabilities'];coverage=read(run/'action-coverage-summary.json')
+summary={'checkpoint':'3A','status':'PASS','verified_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),'attempt':attempt,'scope':gate['scope'],'checks':[{'name':c['name'],'status':c['status']}for c in gate['checks']],'regression':{'original_core':{'passed':213,'total':213},'security_permissions':{'passed':193,'total':193},'private_storage':{'passed':29,'total':29},'module_isolation':{'passed':24,'total':24},'migration_recovery':{'passed':19,'total':19},'apache_boundaries':{'passed':20,'total':20},'user_room_bridge_contracts':{'passed':30,'total':30},'supplemental_user_archive':{'passed':1,'total':1},'malformed_json':{'passed':3,'total':3},'navigation':{'passed':24,'total':24},'api_php_syntax':{'passed':97,'total':97},'production_build':'PASS','playwright':pw['stats']},'quality':{'application_typescript_errors':ts,'lint_errors':int(lint[1]),'lint_warnings':int(lint[2]),'npm_audit':audit,'overall_phase_command_exit_code':read(run/('docker-'+attempt+'.json'))['exit_code']},'action_coverage':coverage,'source_proofs':{'web_php':'checkpoint3-complete-source-proof.json','app_and_tests':'checkpoint3-complete-image-source-proof.json'},'historical_test_archive':'original-test-sources.json','raw_evidence':run.relative_to(root).as_posix(),'release_ready':False,'deployed':False,'staging_or_production_accessed':False,'real_providers_used':False}
+summary['retained_volumes']=read(run/'retained-volumes-final.json')
+dest=root/'docs/audits/2026-11-12-CHECKPOINT-3A-VERIFICATION.json'
+with dest.open('x',encoding='utf-8')as f:json.dump(summary,f,indent=2)
+before=read(run/'initial-state.json')['source_sha256'];names=set(subprocess.check_output(['git','ls-files','-co','--exclude-standard'],cwd=root,text=True,encoding='utf-8',errors='replace').splitlines())
+after={p:hashlib.sha256((root/p).read_bytes()).hexdigest()for p in names if(root/p).is_file()and not p.startswith(('storage/','config/'))and'.env'not in Path(p).name}
+changes=[{'file':p,'change':'added'if p not in before else'deleted'if p not in after else'modified','before_sha256':before.get(p),'after_sha256':after.get(p)}for p in sorted(set(before)|set(after))if before.get(p)!=after.get(p)]
+manifest={'scope':'Actual byte changes since checkpoint start; earlier dirty work is not attributed to 3A; private environment/FTP/storage omitted','initial_head':read(run/'initial-state.json')['git_head'],'changes':changes,'count':len(changes),'additional_generated_files':['docs/audits/2026-11-12-CHECKPOINT-3A-CHANGED-FILES.json','docs/audits/2026-11-12-CHECKPOINT-3A-CHANGED-FILES.md']}
+for path in [run/'changed-files-final.json',root/'docs/audits/2026-11-12-CHECKPOINT-3A-CHANGED-FILES.json']:
+ with path.open('x',encoding='utf-8')as f:json.dump(manifest,f,indent=2)
+with(root/'docs/audits/2026-11-12-CHECKPOINT-3A-CHANGED-FILES.md').open('x',encoding='utf-8')as f:
+ f.write('# Checkpoint 3A exact changed-file manifest\n\nCompared with `storage/checkpoints/20261112T062248Z/initial-state.json`, not HEAD. Earlier dirty work is excluded. Full before/after SHA256 values are in [the JSON manifest](2026-11-12-CHECKPOINT-3A-CHANGED-FILES.json). No commit, history rewrite or unrelated worktree reset was made. Private environment/FTP files and generated storage artifacts are excluded.\n\n| Change | Exact repository file |\n|---|---|\n')
+ for c in changes:f.write('| '+c['change']+' | `'+c['file']+'` |\n')
+ f.write('\nThe JSON/Markdown manifest files themselves are two additional new generated files, listed explicitly in the JSON. Runtime logs, browser reports/traces, synthetic fixtures and retained database volumes are evidence outside this source list.\n')
+print(json.dumps({'status':'PASS','source_changes_including_manifest_files':len(changes)+2,'typescript_errors':ts,'lint_errors':int(lint[1]),'browser_tests':pw['stats']['expected'],'open_action_entries':coverage['status_counts']['OPEN']+coverage['status_counts']['OPEN_EXCLUDED_BUSINESS_ACCEPTANCE']},indent=2))

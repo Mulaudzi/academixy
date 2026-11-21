@@ -12,7 +12,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 
-export type UserRole = "developer" | "owner" | "master" | "admin" | "teacher" | "student" | "parent" | "staff";
+export type UserRole = "developer" | "owner" | "master" | "admin" | "teacher" | "student" | "parent" | "staff" | "driver";
 
 interface RoleConfig {
   label: string;
@@ -64,6 +64,7 @@ const roleConfigs: Record<UserRole, RoleConfig> = {
     color: "bg-pink-500/10 text-pink-500 border-pink-500/20",
     description: "Parent/Guardian portal",
   },
+  driver: {label:'Driver',icon:UserCog,color:'bg-blue-500/10 text-blue-500',description:'Transport driver portal'},
   staff: {
     label: "Staff",
     icon: UserCog,

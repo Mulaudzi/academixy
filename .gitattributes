@@ -1,0 +1,24 @@
+# Migration receipts hash exact source bytes. Do not normalize these resources on commit/checkout.
+api/database/canonical-baseline.json -text
+api/database/schema.sql -text
+api/database/migration_tasks_table.sql -text
+api/database/migration_transportation_system.sql -text
+api/database/migration_add_identifier_columns.sql -text
+api/database/migration_complete_all_tables.sql -text
+api/database/migration_additional_columns.sql -text
+api/database/migration_communications_system.sql -text
+api/database/migration_payroll_tables.sql -text
+api/database/migration_registration_schema.sql -text
+api/database/migrations/20261110_core.php -text
+api/database/migrations/20261110_core_integrity.php -text
+api/database/migrations/20261110_core_sessions.php -text
+api/database/migrations/20261111_modules.sql -text
+api/database/migrations/20261111_tenant_integrity.php -text
+api/database/migrations/20261112_module_identifiers.php -text
+api/database/migrations/20261112_grade_archive.php -text
+api/database/migrations/20261112_grade_identity.php -text
+
+api/database/migrations/20261112_grade_revisions.php -text
+
+api/database/migrations/20261117_upload_replays.php -text
+api/database/canonical-pre-replay-manifest.json -text

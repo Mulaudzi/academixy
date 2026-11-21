@@ -8,8 +8,11 @@ use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\SMTP;
 use PHPMailer\PHPMailer\Exception;
 
-// Load PHPMailer (assumes it's installed via Composer or manually placed)
-require_once __DIR__ . '/../vendor/autoload.php';
+require_once __DIR__ . '/environment.php';
+// Local capture does not need SMTP dependencies or contact a provider.
+if (!(getenv('APP_ENV') === 'local' && getenv('MAIL_TRANSPORT') === 'log')) {
+    require_once __DIR__ . '/../vendor/autoload.php';
+}
 
 class EmailService {
     private static $instance = null;
@@ -17,11 +20,14 @@ class EmailService {
     private $config;
 
     private function __construct() {
+        if (getenv('APP_ENV') === 'local' && getenv('MAIL_TRANSPORT') === 'log') {
+            return;
+        }
         $this->config = [
             'host' => getenv('SMTP_HOST') ?: 'mail.academixy.com',
             'port' => (int)(getenv('SMTP_PORT') ?: 465),
             'username' => getenv('SMTP_USERNAME') ?: 'noreply@academixy.com',
-            'password' => getenv('SMTP_PASSWORD') ?: '2026TheYearOfExtraTime',
+            'password' => getenv('SMTP_PASSWORD') ?: '',
             'encryption' => getenv('SMTP_ENCRYPTION') ?: 'ssl',
             'from_email' => getenv('SMTP_FROM_EMAIL') ?: 'noreply@academixy.com',
             'from_name' => getenv('SMTP_FROM_NAME') ?: 'Academixy'
@@ -59,6 +65,14 @@ class EmailService {
      * Send a simple email
      */
     public function send(string $to, string $subject, string $body, array $options = []): array {
+        if (getenv('APP_ENV') === 'local' && getenv('MAIL_TRANSPORT') === 'log') {
+            $directory = dirname(__DIR__, 2) . '/storage/local/mail';
+            if (!is_dir($directory)) mkdir($directory, 0700, true);
+            $path = $directory . '/' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(6)) . '.json';
+            $saved = file_put_contents($path, json_encode(['captured_at' => gmdate('c'), 'transport' => 'local-log', 'to' => $to, 'from' => getenv('SMTP_FROM_EMAIL'), 'subject' => $subject, 'body' => $body], JSON_PRETTY_PRINT), LOCK_EX);
+            if ($saved === false) throw new \RuntimeException('Unable to capture local email.');
+            return ['success' => true, 'transport' => 'local-log', 'delivered' => false, 'message' => 'Email captured locally; no external delivery.'];
+        }
         try {
             $this->mailer->clearAddresses();
             $this->mailer->clearAttachments();
@@ -127,7 +141,7 @@ class EmailService {
     /**
      * Send invoice email with PDF attachment
      */
-    public function sendInvoice(string $to, array $invoiceData, string $pdfPath = null): array {
+    public function sendInvoice(string $to, array $invoiceData, ?string $pdfPath = null): array {
         $subject = "Invoice #{$invoiceData['invoice_number']} from Academixy";
         
         $body = $this->getInvoiceTemplate($invoiceData);

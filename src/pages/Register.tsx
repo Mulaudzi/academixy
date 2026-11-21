@@ -113,7 +113,7 @@ const Register = () => {
       if (!formData.lastName.trim()) newErrors.lastName = "Last name is required";
       if (!formData.email.trim()) newErrors.email = "Email is required";
       if (!formData.email.includes("@")) newErrors.email = "Invalid email format";
-      if (formData.password.length < 8) newErrors.password = "Password must be at least 8 characters";
+      if (formData.password.length < 10) newErrors.password = "Password must be at least 10 characters";
       if (formData.password !== formData.confirmPassword) newErrors.confirmPassword = "Passwords do not match";
       if (!formData.phone.trim()) newErrors.phone = "Phone number is required";
     }
@@ -134,6 +134,8 @@ const Register = () => {
         newErrors.numberOfSchools = "At least 2 schools expected";
       }
       if (!formData.groupProvince) newErrors.groupProvince = "Organization province is required";
+      if (!formData.principalName.trim()) newErrors.principalName = "Primary campus principal is required";
+      if (!formData.studentCount) newErrors.studentCount = "Expected student count is required";
     }
 
     setErrors(newErrors);
@@ -277,14 +279,14 @@ const Register = () => {
                     step === item.step
                       ? "bg-accent text-foreground"
                       : ["type-select", "account", "school", registrationType === "group" ? "group-schools" : ""].includes(step) &&
-                        ["type-select", "account", "school", "group-schools"].indexOf(item.step as any) <=
-                          ["type-select", "account", "school", "group-schools"].indexOf(step as any)
+                        ["type-select", "account", "school", "group-schools"].indexOf(item.step) <=
+                          ["type-select", "account", "school", "group-schools"].indexOf(step)
                       ? "bg-success text-success-foreground"
                       : "bg-primary/30 text-primary-foreground/60"
                   }`}
                 >
-                  {["type-select", "account", "school", "group-schools"].indexOf(item.step as any) <
-                  ["type-select", "account", "school", "group-schools"].indexOf(step as any) ? (
+                  {["type-select", "account", "school", "group-schools"].indexOf(item.step) <
+                  ["type-select", "account", "school", "group-schools"].indexOf(step) ? (
                     <CheckCircle2 className="w-4 h-4" />
                   ) : (
                     idx + 1
@@ -324,12 +326,14 @@ const Register = () => {
 
               <div className="space-y-3">
                 <motion.button
+                  type="button"
                   whileHover={{ scale: 1.02 }}
+                  aria-pressed={registrationType === "individual"}
                   onClick={() => {
                     setRegistrationType("individual");
                     setFormData(prev => ({ ...prev, subscriptionTier: "prestige" }));
                   }}
-                  className="w-full p-6 rounded-xl border-2 border-border hover:border-primary hover:bg-primary/5 transition-all text-left"
+                  className={`w-full p-6 rounded-xl border-2 transition-all text-left ${registrationType === "individual" ? "border-primary bg-primary/5" : "border-border hover:border-primary hover:bg-primary/5"}`}
                 >
                   <div className="flex items-start gap-4">
                     <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
@@ -345,12 +349,14 @@ const Register = () => {
                 </motion.button>
 
                 <motion.button
+                  type="button"
                   whileHover={{ scale: 1.02 }}
+                  aria-pressed={registrationType === "group"}
                   onClick={() => {
                     setRegistrationType("group");
                     setFormData(prev => ({ ...prev, subscriptionTier: "legacy" }));
                   }}
-                  className="w-full p-6 rounded-xl border-2 border-border hover:border-accent hover:bg-accent/5 transition-all text-left"
+                  className={`w-full p-6 rounded-xl border-2 transition-all text-left ${registrationType === "group" ? "border-accent bg-accent/5" : "border-border hover:border-accent hover:bg-accent/5"}`}
                 >
                   <div className="flex items-start gap-4">
                     <div className="w-12 h-12 rounded-lg bg-accent/10 flex items-center justify-center flex-shrink-0">
@@ -366,7 +372,17 @@ const Register = () => {
                 </motion.button>
               </div>
 
-              <Link to="/" className="w-full mt-6">
+              <Button
+                type="button"
+                className="w-full mt-6"
+                onClick={handleNext}
+                disabled={!registrationType}
+              >
+                Continue to account details
+                <ArrowRight className="w-4 h-4 ml-2" />
+              </Button>
+
+              <Link to="/" className="w-full mt-3 block">
                 <Button variant="outline" className="w-full">
                   <ArrowLeft className="w-4 h-4 mr-2" />
                   Back to Home
@@ -492,6 +508,7 @@ const Register = () => {
                   </div>
                   {errors.confirmPassword && <p className="text-xs text-destructive mt-1">{errors.confirmPassword}</p>}
                 </div>
+
               </form>
 
               <div className="flex gap-3 mt-8">
@@ -686,7 +703,7 @@ const Register = () => {
           )}
 
           {/* Organization Information (Group) */}
-          {step === "school" && registrationType === "group" && (
+          {step === "group-schools" && registrationType === "group" && (
             <>
               <h1 className="font-display text-3xl font-bold text-foreground mb-2">Organization Details</h1>
               <p className="text-muted-foreground font-body mb-8">
@@ -791,6 +808,38 @@ const Register = () => {
                       placeholder="info@organization.com"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground font-body mb-2">
+                    Primary Campus Principal *
+                  </label>
+                  <Input
+                    value={formData.principalName}
+                    onChange={(e) => handleInputChange("principalName", e.target.value)}
+                    placeholder="Principal or head of primary campus"
+                    className={errors.principalName ? "border-destructive" : ""}
+                  />
+                  {errors.principalName && <p className="text-xs text-destructive mt-1">{errors.principalName}</p>}
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground font-body mb-2">
+                    Expected Students at Primary Campus *
+                  </label>
+                  <Select value={formData.studentCount} onValueChange={(v) => handleInputChange("studentCount", v)}>
+                    <SelectTrigger className={errors.studentCount ? "border-destructive" : ""}>
+                      <SelectValue placeholder="Select primary campus range" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="1-100">1-100 students</SelectItem>
+                      <SelectItem value="101-300">101-300 students</SelectItem>
+                      <SelectItem value="301-500">301-500 students</SelectItem>
+                      <SelectItem value="501-1000">501-1000 students</SelectItem>
+                      <SelectItem value="1000+">1000+ students</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {errors.studentCount && <p className="text-xs text-destructive mt-1">{errors.studentCount}</p>}
                 </div>
               </form>
 

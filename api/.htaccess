@@ -13,9 +13,8 @@
     RewriteEngine On
     RewriteBase /api/
 
-    # Allow direct access to fix/diagnostic/test scripts
-    RewriteCond %{REQUEST_FILENAME} -f
-    RewriteRule ^(run_fix_web|fix_and_verify_system|post_fix_integration_test|diagnostic_server)\.php$ - [L]
+    # Never serve implementation, migration, configuration or dependency files.
+    RewriteRule ^(?:config|controllers|database|middleware|routes|services|vendor)(?:/|$) - [R=404,L]
 
     # Route all requests through index.php (except real files/directories)
     RewriteCond %{REQUEST_FILENAME} !-f
@@ -33,14 +32,21 @@
 # -------------------------------------------------
 # Force JSON response for API
 # -------------------------------------------------
-<IfModule mod_headers.c>
-    Header set Content-Type "application/json; charset=UTF-8"
-</IfModule>
+# The front controller supplies JSON; downloads supply their actual MIME type.
 
 # -------------------------------------------------
 # Basic security – prevent directory listing
 # -------------------------------------------------
 Options -Indexes
+
+# Only the front controller is an HTTP entry point. Maintenance/source scripts
+# remain usable through CLI/includes, never direct unauthenticated web requests.
+<FilesMatch "^(?!index\.php$).*\.php$">
+    Require all denied
+</FilesMatch>
+<FilesMatch "^(?:\.env.*|.*\.sql)$">
+    Require all denied
+</FilesMatch>
 
 # =====================================================
 # END OF /api/.htaccess

@@ -1,8 +1,9 @@
+interface TransportRoute { id: number; route_name: string; route_type: string; start_time: string; end_time: string; total_distance_km: number; }
 import React, { useState } from 'react';
 import { Plus, Edit, Trash2, MapPin } from 'lucide-react';
 
 export default function AdminRouteBuilder() {
-  const [routes, setRoutes] = useState<any[]>([]);
+  const [routes, setRoutes] = useState<TransportRoute[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [formData, setFormData] = useState({
     route_name: '',

@@ -1,3 +1,4 @@
+interface AnnouncementWire { id: string; announcement_id?: string; type: string; title?: string; subject?: string; content?: string; message?: string; body?: string; author?: string; created_by?: string; date?: string; created_at?: string; roles?: UserRole[]; priority?: "low" | "medium" | "high" }
 import { useState, useEffect } from "react";
 import {
   Dialog,
@@ -59,15 +60,15 @@ export function AnnouncementModal({ open, onOpenChange }: AnnouncementModalProps
     setLoading(true);
     try {
       // Try to fetch from API - announcements might be stored in notifications
-      const response = await api.getNotifications({ limit: 50 });
+      const response = await api.getNotifications<AnnouncementWire[] | {announcements?: AnnouncementWire[]}>({ limit: 50 });
       if (response && response.success && response.data) {
         const announcementData = Array.isArray(response.data) 
           ? response.data 
           : response.data.announcements || [];
         
-        const formatted = announcementData
-          .filter((a: any) => a.type === "announcement" || a.type === "alert")
-          .map((a: any) => ({
+        const formatted: Announcement[] = announcementData
+          .filter((a) => a.type === "announcement" || a.type === "alert")
+          .map((a) => ({
             id: a.id || a.announcement_id || String(Math.random()),
             title: a.title || a.subject || "Announcement",
             content: a.content || a.message || a.body || "",

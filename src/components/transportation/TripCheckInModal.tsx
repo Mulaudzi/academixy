@@ -15,7 +15,7 @@ interface TripCheckInModalProps {
     accuracy: number;
   };
   onClose: () => void;
-  onSubmit: (studentId: number, event: any) => void;
+  onSubmit: (studentId: number, event: {photo?: string; notes?: string; timestamp?: string; gpsLocation?: {latitude: number; longitude: number; accuracy: number}}) => void;
 }
 
 export default function TripCheckInModal({

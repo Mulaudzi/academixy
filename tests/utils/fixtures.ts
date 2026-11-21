@@ -3,12 +3,12 @@
  * Handles creation, cleanup, and tracking of test entities
  */
 
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID as uuidv4 } from 'node:crypto';
 
 interface TestFixture {
   id: string;
   entityType: string;
-  entityId?: any;
+  entityId?: unknown;
   schoolId: number;
   createdAt: Date;
   createdBy: string;
@@ -175,7 +175,7 @@ class FixtureManager {
    */
   trackFixture(
     entityType: string,
-    entityId?: any
+    entityId?: unknown
   ): TestFixture {
     const fixture: TestFixture = {
       id: uuidv4(),
@@ -249,7 +249,7 @@ export const testDataScenarios = {
   studentEnrollment(): {
     student: StudentFixture;
     class: ClassFixture;
-    parent: any;
+    parent: unknown;
   } {
     const manager = new FixtureManager();
     return {
@@ -295,7 +295,7 @@ export const testDataScenarios = {
     teacher: TeacherFixture;
     student: StudentFixture;
     subject: SubjectFixture;
-    exam: any;
+    exam: unknown;
   } {
     const manager = new FixtureManager();
     return {
@@ -329,4 +329,5 @@ export const testDataScenarios = {
   },
 };
 
-export { FixtureManager, TestFixture, StudentFixture, TeacherFixture, ClassFixture, SubjectFixture, AssignmentFixture };
+export { FixtureManager };
+export type { TestFixture, StudentFixture, TeacherFixture, ClassFixture, SubjectFixture, AssignmentFixture };

@@ -87,7 +87,7 @@ export default function ProfileSetup() {
   const completedCount = items.filter(i => i.status === 'completed').length;
   const progressPercentage = Math.round((completedCount / items.length) * 100);
 
-  const handleToggleComplete = (id) => {
+  const handleToggleComplete = (id: number) => {
     setItems(items.map(item =>
       item.id === id
         ? {
@@ -99,7 +99,7 @@ export default function ProfileSetup() {
     ));
   };
 
-  const getStatusIcon = (status) => {
+  const getStatusIcon = (status: string) => {
     switch (status) {
       case 'completed':
         return <CheckCircle size={20} className="text-green-600" />;
@@ -110,8 +110,8 @@ export default function ProfileSetup() {
     }
   };
 
-  const getPriorityBadge = (priority) => {
-    const colors = {
+  const getPriorityBadge = (priority: string) => {
+    const colors: Record<string, string> = {
       high: 'bg-red-100 text-red-800',
       medium: 'bg-orange-100 text-orange-800',
       low: 'bg-blue-100 text-blue-800'

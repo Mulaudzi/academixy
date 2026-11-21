@@ -193,7 +193,7 @@ const steps = [
 ];
 
 // Step-specific validation rules
-const stepValidationRules: Record<string, Record<string, any>> = {
+const stepValidationRules: Record<string, Record<string, import('@/hooks/useFormValidation').ValidationRule>> = {
   identity: {
     firstName: { required: true, minLength: 2, maxLength: 50 },
     lastName: { required: true, minLength: 2, maxLength: 50 },
@@ -242,7 +242,7 @@ export function StudentFormWizard({
     toast.success('Form populated with test data');
   };
 
-  const updateField = (field: keyof StudentFormData, value: any) => {
+  const updateField = <K extends keyof StudentFormData>(field: K, value: StudentFormData[K]) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
     validateFieldOnChange(field, value);
     // Clear step error when user starts typing
@@ -872,7 +872,7 @@ export function StudentFormWizard({
               <Checkbox
                 id="transportRequired"
                 checked={formData.transportRequired}
-                onCheckedChange={(c) => updateField("transportRequired", c)}
+                onCheckedChange={(c) => updateField("transportRequired", c === true)}
               />
               <Label htmlFor="transportRequired">Requires school transport</Label>
             </div>
@@ -897,7 +897,7 @@ export function StudentFormWizard({
               <Checkbox
                 id="hostelResident"
                 checked={formData.hostelResident}
-                onCheckedChange={(c) => updateField("hostelResident", c)}
+                onCheckedChange={(c) => updateField("hostelResident", c === true)}
               />
               <Label htmlFor="hostelResident">Hostel/Boarding resident</Label>
             </div>

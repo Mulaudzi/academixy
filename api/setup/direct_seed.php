@@ -1,4 +1,6 @@
 <?php
+require_once dirname(__DIR__).'/database/LegacyMigrationGuard.php';
+rejectLegacyMigrationEntryPoint();
 /**
  * Direct Seeding Script - Bypasses Middleware
  * For use when code columns are newly added but seeding scripts need updating

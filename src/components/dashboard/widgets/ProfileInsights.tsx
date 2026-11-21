@@ -9,7 +9,7 @@ interface Insight {
   id: string | number;
   label: string;
   value?: string;
-  type: "info" | "warning" | "action";
+  type: "info" | "warning" | "action" | "success";
   actionLabel?: string;
   onAction?: () => void;
 }

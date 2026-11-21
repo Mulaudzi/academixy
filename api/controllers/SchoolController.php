@@ -37,8 +37,8 @@ class SchoolController {
         $bindings = [];
 
         // If not super admin, only show accessible schools
-        if ($payload['role'] !== ROLE_ADMIN) {
-            $where[] = "s.id IN (SELECT school_id FROM user_school_access WHERE user_id = ?)";
+        if (true) {
+            $where[] = "s.id IN (SELECT school_id FROM user_school_access WHERE user_id = ? AND (access_expires_at IS NULL OR access_expires_at>NOW()))";
             $bindings[] = $payload['user_id'];
         }
 
@@ -90,13 +90,13 @@ class SchoolController {
     public function show($schoolCode) {
         $payload = RBACMiddleware::requirePermission('schools.view');
 
-        $schoolId = $this->identifierService->getSchoolIdByCode($schoolCode);
+        $schoolId = ctype_digit((string)$schoolCode) ? (int)$schoolCode : $this->identifierService->getSchoolIdByCode($schoolCode);
         if (!$schoolId) {
             return $this->apiResponse->error('School not found', 'NOT_FOUND');
         }
 
         // Check access
-        if ($payload['role'] !== ROLE_ADMIN) {
+        if (true) {
             $access = $this->db->prepare("
                 SELECT id FROM user_school_access 
                 WHERE user_id = ? AND school_id = ?
@@ -137,7 +137,7 @@ class SchoolController {
      */
     public function store($params) {
         RBACMiddleware::requirePermission('schools.create');
-        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_SUPER_ADMIN]);
+        RBACMiddleware::requireRole([ROLE_MASTER, ROLE_DEVELOPER]);
 
         $this->validate($params, [
             'name' => 'required|string|max:255',
@@ -155,8 +155,8 @@ class SchoolController {
             $stmt = $this->db->prepare("
                 INSERT INTO schools (
                     name, email, phone, address, city, state, 
-                    country, postal_code, school_group_id, status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
+                    country, postal_code, school_group_id, school_code, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
             ");
 
             $stmt->execute([
@@ -169,9 +169,12 @@ class SchoolController {
                 $params['country'],
                 $params['postal_code'],
                 $params['school_group_id'] ?? null,
+                substr(bin2hex(random_bytes(7)),0,13),
             ]);
 
             $schoolId = $this->db->lastInsertId();
+            $actor=AuthMiddleware::authenticate();
+            $this->db->prepare('INSERT INTO user_school_access(user_id,school_id) VALUES(?,?)')->execute([$actor['user_id'],$schoolId]);
             $school = $this->getSchoolById($schoolId);
             $school = $this->apiResponse->wrap($school, 'schools');
 
@@ -187,13 +190,13 @@ class SchoolController {
     public function update($schoolCode, $params) {
         RBACMiddleware::requirePermission('schools.edit');
 
-        $schoolId = $this->identifierService->getSchoolIdByCode($schoolCode);
+        $schoolId = ctype_digit((string)$schoolCode) ? (int)$schoolCode : $this->identifierService->getSchoolIdByCode($schoolCode);
         if (!$schoolId) {
             return $this->apiResponse->error('School not found', 'NOT_FOUND');
         }
 
-        $payload = RBACMiddleware::getPayload();
-        if ($payload['role'] !== ROLE_ADMIN && $payload['role'] !== ROLE_SUPER_ADMIN) {
+        $payload = AuthMiddleware::authenticate();
+        if ($payload['role'] !== ROLE_MASTER && $payload['role'] !== ROLE_DEVELOPER) {
             return $this->apiResponse->error('Access denied', 'FORBIDDEN');
         }
 
@@ -238,9 +241,9 @@ class SchoolController {
      */
     public function destroy($schoolCode) {
         RBACMiddleware::requirePermission('schools.delete');
-        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_SUPER_ADMIN]);
+        RBACMiddleware::requireRole([ROLE_DEVELOPER]);
 
-        $schoolId = $this->identifierService->getSchoolIdByCode($schoolCode);
+        $schoolId = ctype_digit((string)$schoolCode) ? (int)$schoolCode : $this->identifierService->getSchoolIdByCode($schoolCode);
         if (!$schoolId) {
             return $this->apiResponse->error('School not found', 'NOT_FOUND');
         }
@@ -281,13 +284,13 @@ class SchoolController {
     public function stats($schoolCode) {
         $payload = RBACMiddleware::requirePermission('schools.view');
 
-        $schoolId = $this->identifierService->getSchoolIdByCode($schoolCode);
+        $schoolId = ctype_digit((string)$schoolCode) ? (int)$schoolCode : $this->identifierService->getSchoolIdByCode($schoolCode);
         if (!$schoolId) {
             return $this->apiResponse->error('School not found', 'NOT_FOUND');
         }
 
         // Check access
-        if ($payload['role'] !== ROLE_ADMIN) {
+        if (true) {
             $access = $this->db->prepare("
                 SELECT id FROM user_school_access 
                 WHERE user_id = ? AND school_id = ?
@@ -360,7 +363,7 @@ class SchoolController {
         // Basic validation - extend as needed
         foreach ($rules as $field => $rule) {
             if (strpos($rule, 'required') !== false && !isset($params[$field])) {
-                throw new Exception("Field {$field} is required");
+                CoreScope::deny("Field {$field} is required",422);
             }
         }
     }

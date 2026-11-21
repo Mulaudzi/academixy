@@ -65,7 +65,7 @@ export function useReferentialCheck() {
       };
       setCheckResult(fallbackResult);
       return fallbackResult;
-    } catch (err: any) {
+    } catch (err: unknown) {
       // If the API endpoint doesn't exist, allow deletion with warning
       console.warn('Association check failed, allowing deletion:', err);
       const fallbackResult: ReferentialCheckResult = {

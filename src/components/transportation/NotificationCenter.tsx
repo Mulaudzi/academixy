@@ -46,6 +46,7 @@ export default function NotificationCenter({ notifications, onClose }: Notificat
   };
 
   return (
+    <>
     <div className="fixed inset-0 bg-black bg-opacity-50 z-40" onClick={onClose}></div>
     
     <div className="fixed top-24 right-6 bg-white rounded-lg shadow-2xl max-w-md w-full max-h-96 overflow-hidden z-50">
@@ -99,5 +100,6 @@ export default function NotificationCenter({ notifications, onClose }: Notificat
         )}
       </div>
     </div>
+    </>
   );
 }

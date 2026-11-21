@@ -190,7 +190,7 @@ export function EditExamModal({
               <Label>Type</Label>
               <Select
                 value={formData.type}
-                onValueChange={(value: any) => setFormData({ ...formData, type: value })}
+                onValueChange={(value) => setFormData({ ...formData, type: value as typeof formData.type })}
               >
                 <SelectTrigger>
                   <SelectValue />

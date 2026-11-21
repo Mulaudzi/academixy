@@ -109,7 +109,7 @@ class AlumniController {
         $fields = [];
         $values = [];
 
-        $allowedFields = ['first_name', 'last_name', 'email', 'phone', 'current_occupation', 'current_employer', 'higher_education', 'achievements', 'linkedin_url', 'address', 'city', 'country', 'is_verified', 'newsletter_subscribed'];
+        $allowedFields = ['graduation_year', 'first_name', 'last_name', 'email', 'phone', 'current_occupation', 'current_employer', 'higher_education', 'achievements', 'linkedin_url', 'address', 'city', 'country', 'is_verified', 'newsletter_subscribed'];
 
         foreach ($allowedFields as $field) {
             if (isset($data[$field])) {

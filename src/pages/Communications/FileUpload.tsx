@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Upload, File, Trash2, Download, Check, AlertCircle, Loader, FolderOpen, Folder } from 'lucide-react';
-import { API_BASE_URL } from '../../config/constants';
+import { Upload, File as FileIcon, Trash2, Download, Check, AlertCircle, Loader, FolderOpen, Folder } from 'lucide-react';
+import api from '@/lib/api';
 
 /**
  * Hierarchical File Upload Component
@@ -70,9 +70,6 @@ const ENTITY_TYPES = [
 const ACCESS_LEVELS = [
   { value: 'private', label: 'Private (Only Me)' },
   { value: 'school', label: 'School Wide' },
-  { value: 'class', label: 'Class Only' },
-  { value: 'group', label: 'Group' },
-  { value: 'public', label: 'Public' }
 ];
 
 export default function FileUpload() {
@@ -90,6 +87,7 @@ export default function FileUpload() {
   const [fileCategory, setFileCategory] = useState('document');
   const [accessLevel, setAccessLevel] = useState('private');
   const [showStructure, setShowStructure] = useState(false);
+  const [error, setError] = useState('');
 
   // Load user's uploaded files
   useEffect(() => {
@@ -98,15 +96,12 @@ export default function FileUpload() {
 
   const loadUserFiles = async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/uploads/user`, {
-        headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setUploadedFiles(data.data || []);
-      }
+      setError('');
+      const response = await api.getUploadedFiles<UploadedFile[]>();
+      setUploadedFiles(response.data || []);
     } catch (error) {
       console.error('Failed to load files:', error);
+      setError('Unable to load your files. Please sign in again or retry.');
     }
   };
 
@@ -163,21 +158,16 @@ export default function FileUpload() {
       formData.append('access_level', accessLevel);
 
       try {
-        const response = await fetch(`${API_BASE_URL}/uploads/file`, {
-          method: 'POST',
-          body: formData,
-          headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
-        });
-
-        if (response.ok) {
-          const result = await response.json();
+        const result = await api.uploadPrivateFile(formData);
+        if (result.success) {
           updateProgress(i, 100, 'completed');
-          setUploadedFiles(prev => [...prev, result.data]);
+          await loadUserFiles();
         } else {
           updateProgress(i, 0, 'error');
         }
       } catch (error) {
         console.error('Upload failed:', error);
+        setError('Upload failed. Check the selected entity and file.');
         updateProgress(i, 0, 'error');
       }
     }
@@ -210,21 +200,28 @@ export default function FileUpload() {
     if (!confirm('Are you sure you want to delete this file?')) return;
     
     try {
-      const response = await fetch(`${API_BASE_URL}/uploads/${fileId}`, {
-        method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
-      });
-      
-      if (response.ok) {
+      const response = await api.deleteUploadedFile(fileId);
+      if (response.success) {
         setUploadedFiles(prev => prev.filter(f => f.id !== fileId));
       }
     } catch (error) {
       console.error('Delete failed:', error);
+      setError('Unable to delete the file.');
     }
+  };
+
+  const downloadFile = async (file: UploadedFile) => {
+    try {
+      const blob=await api.downloadUploadedFile(file.id);
+      const url=URL.createObjectURL(blob),link=document.createElement('a');
+      link.href=url;link.download=file.file_name;link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    } catch { setError('Unable to download the file.'); }
   };
 
   return (
     <div className="space-y-6">
+      {error && <div role="alert">{error}</div>}
       {/* Header */}
       <div className="flex justify-between items-center">
         <div>
@@ -316,7 +313,7 @@ export default function FileUpload() {
                 {selectedFiles.map((file, idx) => (
                   <div key={idx} className="flex items-center justify-between bg-white p-3 rounded-lg">
                     <div className="flex items-center gap-3">
-                      <File size={18} className="text-blue-600" />
+                      <FileIcon size={18} className="text-blue-600" />
                       <span className="text-sm font-medium text-gray-700">{file.name}</span>
                     </div>
                     <span className="text-xs text-gray-500">{formatFileSize(file.size)}</span>
@@ -359,8 +356,9 @@ export default function FileUpload() {
           <div className="space-y-4">
             {/* Entity Type */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Entity Type</label>
+              <label htmlFor="upload-entityType" className="block text-sm font-medium text-gray-700 mb-2">Entity Type</label>
               <select
+                id="upload-entityType"
                 value={entityType}
                 onChange={(e) => setEntityType(e.target.value)}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -373,9 +371,10 @@ export default function FileUpload() {
 
             {/* Entity ID */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Entity ID</label>
+              <label htmlFor="upload-entityId" className="block text-sm font-medium text-gray-700 mb-2">Entity ID</label>
               <input
                 type="text"
+                id="upload-entityId"
                 value={entityId}
                 onChange={(e) => setEntityId(e.target.value)}
                 placeholder="e.g., 123"
@@ -385,8 +384,9 @@ export default function FileUpload() {
 
             {/* File Category */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Category</label>
+              <label htmlFor="upload-fileCategory" className="block text-sm font-medium text-gray-700 mb-2">Category</label>
               <select
+                id="upload-fileCategory"
                 value={fileCategory}
                 onChange={(e) => setFileCategory(e.target.value)}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -399,8 +399,9 @@ export default function FileUpload() {
 
             {/* Access Level */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Access Level</label>
+              <label htmlFor="upload-accessLevel" className="block text-sm font-medium text-gray-700 mb-2">Access Level</label>
               <select
+                id="upload-accessLevel"
                 value={accessLevel}
                 onChange={(e) => setAccessLevel(e.target.value)}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -428,15 +429,15 @@ export default function FileUpload() {
         <h2 className="text-xl font-bold text-gray-900 mb-4">Your Uploaded Files</h2>
         {uploadedFiles.length === 0 ? (
           <div className="text-center py-12 bg-gray-50 rounded-xl border border-gray-200">
-            <File size={48} className="mx-auto text-gray-400 mb-3" />
+            <FileIcon size={48} className="mx-auto text-gray-400 mb-3" />
             <p className="text-gray-600">No files uploaded yet</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-4">
             {uploadedFiles.map(file => (
-              <div key={file.id} className="bg-white rounded-lg border border-gray-200 p-4 flex items-center justify-between hover:shadow-md transition">
+              <div key={file.id} data-testid={`uploaded-file-${file.id}`} className="bg-white rounded-lg border border-gray-200 p-4 flex items-center justify-between hover:shadow-md transition">
                 <div className="flex items-center gap-4 flex-1">
-                  <File size={24} className="text-blue-600" />
+                  <FileIcon size={24} className="text-blue-600" />
                   <div className="flex-1">
                     <h4 className="font-medium text-gray-900">{file.file_name}</h4>
                     <div className="flex gap-4 text-xs text-gray-600 mt-1">
@@ -454,14 +455,13 @@ export default function FileUpload() {
                       Verified
                     </div>
                   )}
-                  <a
-                    href={file.url}
-                    download
+                  <button
+                    onClick={() => downloadFile(file)}
                     className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition"
                     title="Download"
                   >
                     <Download size={20} />
-                  </a>
+                  </button>
                   <button
                     onClick={() => deleteFile(file.id)}
                     className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition"

@@ -87,13 +87,13 @@ class TestRunner {
 
 // Assertion helpers
 export const assert = {
-  equal: (actual: any, expected: any, message?: string) => {
+  equal: (actual: unknown, expected: unknown, message?: string) => {
     if (actual !== expected) {
       throw new Error(message || `Expected ${expected}, but got ${actual}`);
     }
   },
 
-  deepEqual: (actual: any, expected: any, message?: string) => {
+  deepEqual: (actual: unknown, expected: unknown, message?: string) => {
     if (JSON.stringify(actual) !== JSON.stringify(expected)) {
       throw new Error(message || `Expected ${JSON.stringify(expected)}, but got ${JSON.stringify(actual)}`);
     }
@@ -131,7 +131,7 @@ export const assert = {
     }
   },
 
-  ok: (value: any, message?: string) => {
+  ok: (value: unknown, message?: string) => {
     if (!value) {
       throw new Error(message || `Expected truthy value, but got ${value}`);
     }

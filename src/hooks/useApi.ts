@@ -1,3 +1,4 @@
+import type { ChatThread, ChatMessage } from "@/lib/chat-types";
 import { useState, useCallback } from 'react';
 import { api } from '@/lib/api';
 
@@ -9,29 +10,29 @@ interface UseApiState<T> {
 
 // Helper function to extract data from nested API response structure
 // The API returns: { success, data: { data: { data: [] } }, meta: { total, page, limit, pages } }
-function extractApiData(response: any): { items: any[]; pagination: any } {
+function extractApiData(response: { data?: unknown; meta?: { total?: number; page?: number; limit?: number; pages?: number } }): { items: Record<string, unknown>[]; pagination: { total?: number; page?: number; limit?: number; pages?: number } } {
   if (!response || !response.data) {
     return { items: [], pagination: null };
   }
 
-  let data = response.data;
+  let data = response.data as Record<string, unknown>;
   
   // Unwrap nested data structure (data.data.data pattern)
   if (data && typeof data === 'object' && data.data && !Array.isArray(data)) {
-    data = data.data;
+    data = data.data as Record<string, unknown>;
   }
   if (data && typeof data === 'object' && data.data && !Array.isArray(data)) {
-    data = data.data;
+    data = data.data as Record<string, unknown>;
   }
 
   // Extract array (could be the data itself or in a named property)
-  let items: any[] = [];
+  let items: Record<string, unknown>[] = [];
   if (Array.isArray(data)) {
     items = data;
   } else if (data && typeof data === 'object') {
     // Try common property names for the array
-    items = data.students || data.teachers || data.parents || data.staff || 
-            data.drivers || data.data || data.items || [];
+    items = (data.students || data.teachers || data.parents || data.staff ||
+            data.drivers || data.data || data.items || []) as Record<string, unknown>[];
   }
 
   // Get pagination from meta
@@ -40,7 +41,7 @@ function extractApiData(response: any): { items: any[]; pagination: any } {
   return { items, pagination };
 }
 
-export function useApiMutation<T, P = any>() {
+export function useApiMutation<T, P = unknown>() {
   const [state, setState] = useState<UseApiState<T>>({
     data: null,
     loading: false,
@@ -72,8 +73,8 @@ export function useApiMutation<T, P = any>() {
 }
 
 export function useStudents() {
-  const [students, setStudents] = useState<any[]>([]);
-  const [pagination, setPagination] = useState<any>(null);
+  const [students, setStudents] = useState<Record<string, unknown>[]>([]);
+  const [pagination, setPagination] = useState<{ total?: number; page?: number; limit?: number; pages?: number }>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -98,7 +99,7 @@ export function useStudents() {
     }
   }, []);
 
-  const createStudent = useCallback(async (data: any) => {
+  const createStudent = useCallback(async (data: unknown) => {
     try {
       const response = await api.createStudent(data);
       if (response.success) {
@@ -111,7 +112,7 @@ export function useStudents() {
     }
   }, []);
 
-  const updateStudent = useCallback(async (code: string, data: any) => {
+  const updateStudent = useCallback(async (code: string, data: unknown) => {
     try {
       const response = await api.updateStudent(code, data);
       if (response.success) {
@@ -141,8 +142,8 @@ export function useStudents() {
 }
 
 export function useTeachers() {
-  const [teachers, setTeachers] = useState<any[]>([]);
-  const [pagination, setPagination] = useState<any>(null);
+  const [teachers, setTeachers] = useState<Record<string, unknown>[]>([]);
+  const [pagination, setPagination] = useState<{ total?: number; page?: number; limit?: number; pages?: number }>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -167,7 +168,7 @@ export function useTeachers() {
     }
   }, []);
 
-  const createTeacher = useCallback(async (data: any) => {
+  const createTeacher = useCallback(async (data: unknown) => {
     try {
       const response = await api.createTeacher(data);
       if (response.success) {
@@ -180,7 +181,7 @@ export function useTeachers() {
     }
   }, []);
 
-  const updateTeacher = useCallback(async (id: number, data: any) => {
+  const updateTeacher = useCallback(async (id: number, data: unknown) => {
     try {
       const response = await api.updateTeacher(id, data);
       if (response.success) {
@@ -197,8 +198,8 @@ export function useTeachers() {
 }
 
 export function useParents() {
-  const [parents, setParents] = useState<any[]>([]);
-  const [pagination, setPagination] = useState<any>(null);
+  const [parents, setParents] = useState<Record<string, unknown>[]>([]);
+  const [pagination, setPagination] = useState<{ total?: number; page?: number; limit?: number; pages?: number }>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -223,7 +224,7 @@ export function useParents() {
     }
   }, []);
 
-  const createParent = useCallback(async (data: any) => {
+  const createParent = useCallback(async (data: unknown) => {
     try {
       const response = await api.createParent(data);
       if (response.success) {
@@ -236,7 +237,7 @@ export function useParents() {
     }
   }, []);
 
-  const updateParent = useCallback(async (id: number, data: any) => {
+  const updateParent = useCallback(async (id: number, data: unknown) => {
     try {
       const response = await api.updateParent(id, data);
       if (response.success) {
@@ -272,8 +273,8 @@ export function useParents() {
 }
 
 export function useStaff() {
-  const [staff, setStaff] = useState<any[]>([]);
-  const [pagination, setPagination] = useState<any>(null);
+  const [staff, setStaff] = useState<Record<string, unknown>[]>([]);
+  const [pagination, setPagination] = useState<{ total?: number; page?: number; limit?: number; pages?: number }>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -298,7 +299,7 @@ export function useStaff() {
     }
   }, []);
 
-  const createStaff = useCallback(async (data: any) => {
+  const createStaff = useCallback(async (data: unknown) => {
     try {
       const response = await api.createStaff(data);
       if (response.success) {
@@ -311,7 +312,7 @@ export function useStaff() {
     }
   }, []);
 
-  const updateStaff = useCallback(async (id: number, data: any) => {
+  const updateStaff = useCallback(async (id: number, data: unknown) => {
     try {
       const response = await api.updateStaff(id, data);
       if (response.success) {
@@ -328,8 +329,8 @@ export function useStaff() {
 }
 
 export function useChat() {
-  const [threads, setThreads] = useState<any[]>([]);
-  const [messages, setMessages] = useState<any[]>([]);
+  const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
 
   const fetchThreads = useCallback(async () => {
@@ -348,8 +349,8 @@ export function useChat() {
     try {
       const response = await api.getChatMessages(threadId, params);
       if (response.success && response.data) {
-        const data = response.data as any;
-        setMessages(data?.messages || (Array.isArray(data) ? data : []));
+        const data = response.data as Record<string, Record<string, unknown>[]>;
+        setMessages((data?.messages || (Array.isArray(data) ? data : [])) as ChatMessage[]);
       }
     } catch (err) {
       console.error('Failed to fetch messages:', err);
@@ -392,7 +393,7 @@ export function useChat() {
 // ============================================================================
 
 export function useClasses() {
-  const [classes, setClasses] = useState<any[]>([]);
+  const [classes, setClasses] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -402,7 +403,7 @@ export function useClasses() {
     try {
       const response = await api.getClasses(params);
       if (response.success && response.data) {
-        const data = response.data as any;
+        const data = response.data as Record<string, Record<string, unknown>[]>;
         setClasses(data?.classes || (Array.isArray(data) ? data : []));
       }
     } catch (err) {
@@ -412,7 +413,7 @@ export function useClasses() {
     }
   }, []);
 
-  const createClass = useCallback(async (data: any) => {
+  const createClass = useCallback(async (data: unknown) => {
     try {
       const response = await api.createClass(data);
       if (response.success) {
@@ -425,7 +426,7 @@ export function useClasses() {
     }
   }, [fetchClasses]);
 
-  const updateClass = useCallback(async (code: string, data: any) => {
+  const updateClass = useCallback(async (code: string, data: unknown) => {
     try {
       const response = await api.updateClass(code, data);
       if (response.success) {
@@ -455,7 +456,7 @@ export function useClasses() {
 }
 
 export function useSubjects() {
-  const [subjects, setSubjects] = useState<any[]>([]);
+  const [subjects, setSubjects] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -465,7 +466,7 @@ export function useSubjects() {
     try {
       const response = await api.getSubjects(params);
       if (response.success && response.data) {
-        const data = response.data as any;
+        const data = response.data as Record<string, Record<string, unknown>[]>;
         setSubjects(data?.subjects || (Array.isArray(data) ? data : []));
       }
     } catch (err) {
@@ -475,7 +476,7 @@ export function useSubjects() {
     }
   }, []);
 
-  const createSubject = useCallback(async (data: any) => {
+  const createSubject = useCallback(async (data: unknown) => {
     try {
       const response = await api.createSubject(data);
       if (response.success) {
@@ -488,7 +489,7 @@ export function useSubjects() {
     }
   }, [fetchSubjects]);
 
-  const updateSubject = useCallback(async (code: string, data: any) => {
+  const updateSubject = useCallback(async (code: string, data: unknown) => {
     try {
       const response = await api.updateSubject(code, data);
       if (response.success) {
@@ -518,7 +519,7 @@ export function useSubjects() {
 }
 
 export function useSchools() {
-  const [schools, setSchools] = useState<any[]>([]);
+  const [schools, setSchools] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -528,7 +529,7 @@ export function useSchools() {
     try {
       const response = await api.getSchools(params);
       if (response.success && response.data) {
-        const data = response.data as any;
+        const data = response.data as Record<string, Record<string, unknown>[]>;
         setSchools(data?.schools || (Array.isArray(data) ? data : []));
       }
     } catch (err) {
@@ -538,7 +539,7 @@ export function useSchools() {
     }
   }, []);
 
-  const createSchool = useCallback(async (data: any) => {
+  const createSchool = useCallback(async (data: unknown) => {
     try {
       const response = await api.createSchool(data);
       if (response.success) {
@@ -551,7 +552,7 @@ export function useSchools() {
     }
   }, [fetchSchools]);
 
-  const updateSchool = useCallback(async (code: string, data: any) => {
+  const updateSchool = useCallback(async (code: string, data: unknown) => {
     try {
       const response = await api.updateSchool(code, data);
       if (response.success) {
@@ -581,7 +582,7 @@ export function useSchools() {
 }
 
 export function useExams() {
-  const [exams, setExams] = useState<any[]>([]);
+  const [exams, setExams] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -591,7 +592,7 @@ export function useExams() {
     try {
       const response = await api.getExams(params);
       if (response.success && response.data) {
-        const data = response.data as any;
+        const data = response.data as Record<string, Record<string, unknown>[]>;
         setExams(data?.exams || (Array.isArray(data) ? data : []));
       }
     } catch (err) {
@@ -601,7 +602,7 @@ export function useExams() {
     }
   }, []);
 
-  const createExam = useCallback(async (data: any) => {
+  const createExam = useCallback(async (data: unknown) => {
     try {
       const response = await api.createExam(data);
       if (response.success) {
@@ -614,7 +615,7 @@ export function useExams() {
     }
   }, [fetchExams]);
 
-  const updateExam = useCallback(async (code: string, data: any) => {
+  const updateExam = useCallback(async (code: string, data: unknown) => {
     try {
       const response = await api.updateExam(code, data);
       if (response.success) {
@@ -644,7 +645,7 @@ export function useExams() {
 }
 
 export function useGrades() {
-  const [grades, setGrades] = useState<any[]>([]);
+  const [grades, setGrades] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -654,7 +655,7 @@ export function useGrades() {
     try {
       const response = await api.getGrades(params);
       if (response.success && response.data) {
-        const data = response.data as any;
+        const data = response.data as Record<string, Record<string, unknown>[]>;
         setGrades(data?.grades || (Array.isArray(data) ? data : []));
       }
     } catch (err) {
@@ -664,7 +665,7 @@ export function useGrades() {
     }
   }, []);
 
-  const createGrade = useCallback(async (data: any) => {
+  const createGrade = useCallback(async (data: unknown) => {
     try {
       const response = await api.createGrade(data);
       if (response.success) {
@@ -677,7 +678,7 @@ export function useGrades() {
     }
   }, [fetchGrades]);
 
-  const updateGrade = useCallback(async (code: string, data: any) => {
+  const updateGrade = useCallback(async (code: string, data: unknown) => {
     try {
       const response = await api.updateGrade(code, data);
       if (response.success) {
@@ -707,7 +708,7 @@ export function useGrades() {
 }
 
 export function useInvoices() {
-  const [invoices, setInvoices] = useState<any[]>([]);
+  const [invoices, setInvoices] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -717,7 +718,7 @@ export function useInvoices() {
     try {
       const response = await api.getInvoices(params);
       if (response.success && response.data) {
-        const data = response.data as any;
+        const data = response.data as Record<string, Record<string, unknown>[]>;
         setInvoices(data?.invoices || (Array.isArray(data) ? data : []));
       }
     } catch (err) {
@@ -727,7 +728,7 @@ export function useInvoices() {
     }
   }, []);
 
-  const createInvoice = useCallback(async (data: any) => {
+  const createInvoice = useCallback(async (data: unknown) => {
     try {
       const response = await api.createInvoice(data);
       if (response.success) {
@@ -740,7 +741,7 @@ export function useInvoices() {
     }
   }, [fetchInvoices]);
 
-  const updateInvoice = useCallback(async (code: string, data: any) => {
+  const updateInvoice = useCallback(async (code: string, data: unknown) => {
     try {
       const response = await api.updateInvoice(code, data);
       if (response.success) {
@@ -770,7 +771,7 @@ export function useInvoices() {
 }
 
 export function usePayments() {
-  const [payments, setPayments] = useState<any[]>([]);
+  const [payments, setPayments] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -780,7 +781,7 @@ export function usePayments() {
     try {
       const response = await api.getPayments(params);
       if (response.success && response.data) {
-        const data = response.data as any;
+        const data = response.data as Record<string, Record<string, unknown>[]>;
         setPayments(data?.payments || (Array.isArray(data) ? data : []));
       }
     } catch (err) {
@@ -790,7 +791,7 @@ export function usePayments() {
     }
   }, []);
 
-  const createPayment = useCallback(async (data: any) => {
+  const createPayment = useCallback(async (data: unknown) => {
     try {
       const response = await api.createPayment(data);
       if (response.success) {
@@ -803,7 +804,7 @@ export function usePayments() {
     }
   }, [fetchPayments]);
 
-  const updatePayment = useCallback(async (code: string, data: any) => {
+  const updatePayment = useCallback(async (code: string, data: unknown) => {
     try {
       const response = await api.updatePayment(code, data);
       if (response.success) {
@@ -833,8 +834,8 @@ export function usePayments() {
 }
 
 export function useDrivers() {
-  const [drivers, setDrivers] = useState<any[]>([]);
-  const [pagination, setPagination] = useState<any>(null);
+  const [drivers, setDrivers] = useState<Record<string, unknown>[]>([]);
+  const [pagination, setPagination] = useState<{ total?: number; page?: number; limit?: number; pages?: number }>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -859,7 +860,7 @@ export function useDrivers() {
     }
   }, []);
 
-  const createDriver = useCallback(async (data: any) => {
+  const createDriver = useCallback(async (data: unknown) => {
     try {
       const response = await api.createDriver(data);
       if (response.success) {
@@ -872,7 +873,7 @@ export function useDrivers() {
     }
   }, [fetchDrivers]);
 
-  const updateDriver = useCallback(async (code: string, data: any) => {
+  const updateDriver = useCallback(async (code: string, data: unknown) => {
     try {
       const response = await api.updateDriver(code, data);
       if (response.success) {

@@ -65,6 +65,9 @@ interface Payment {
   processed_by_name?: string;
 }
 
+const formatCurrency = (amount: number | string) =>
+  new Intl.NumberFormat('en-ZA', {style: 'currency', currency: 'ZAR'}).format(Number(amount));
+
 const Payments = () => {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -76,7 +79,7 @@ const Payments = () => {
   const [newPayment, setNewPayment] = useState({ 
     invoice_number: "", 
     amount: 0, 
-    payment_method: "eft" as const, 
+    payment_method: "eft" as Payment["payment_method"],
     reference: "",
     notes: ""
   });
@@ -94,7 +97,7 @@ const Payments = () => {
   const loadPayments = async () => {
     try {
       setLoading(true);
-      const response = await api.getPayments();
+      const response = await api.getPayments<{payments: Payment[]; stats?: {total_received?: number; this_month_received?: number; total_pending?: number; completed_count?: number}}>();
       if (response.success && response.data?.payments) {
         setPayments(response.data.payments);
         // Update stats from response if available
@@ -109,7 +112,7 @@ const Payments = () => {
       } else {
         toast.error("Failed to load payments");
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Error loading payments:", error);
       toast.error("Failed to load payments");
     } finally {
@@ -175,7 +178,7 @@ const Payments = () => {
       } else {
         toast.error(response.message || "Failed to record payment");
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Error recording payment:", error);
       toast.error("Failed to record payment");
     } finally {
@@ -217,7 +220,7 @@ const Payments = () => {
                     <div className="grid grid-cols-2 gap-4">
                       <div><Label>Amount (R)</Label><Input type="number" value={newPayment.amount} onChange={e => setNewPayment({ ...newPayment, amount: parseFloat(e.target.value) || 0 })} placeholder="0" min="0" step="0.01" /></div>
                       <div><Label>Method</Label>
-                        <Select value={newPayment.payment_method} onValueChange={v => setNewPayment({ ...newPayment, payment_method: v as any })}>
+                        <Select value={newPayment.payment_method} onValueChange={v => setNewPayment({ ...newPayment, payment_method: v as typeof newPayment.payment_method })}>
                           <SelectTrigger><SelectValue /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="eft">EFT</SelectItem>

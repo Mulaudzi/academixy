@@ -65,7 +65,7 @@ import {
   TestStatus,
 } from "@/lib/testRunner";
 
-const API_BASE_URL = "https://www.academixy.com/api";
+import { API_BASE_URL } from "@/config/constants";
 
 const AutomatedTestDashboard = () => {
   const { toast } = useToast();
@@ -75,31 +75,40 @@ const AutomatedTestDashboard = () => {
   const [currentTest, setCurrentTest] = useState<string>("");
   const [results, setResults] = useState<TestResult[]>([]);
   const [expandedCategories, setExpandedCategories] = useState<string[]>([]);
-  const [autoRun, setAutoRun] = useState(false);
   const [showPassedTests, setShowPassedTests] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [logs, setLogs] = useState<string[]>([]);
-  const [testSuites, setTestSuites] = useState<TestSuite[]>([]);
+  const [testSuites] = useState<TestSuite[]>(() => SystemTestRunner.getTestSuites());
   const logsEndRef = useRef<HTMLDivElement>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(false);
+  const ownedRunRef = useRef<{
+    controller: AbortController;
+    paused: boolean;
+    wake?: () => void;
+    completed: number;
+    total: number;
+  } | null>(null);
 
-  // Initialize test suites
   useEffect(() => {
-    const suites = SystemTestRunner.getTestSuites();
-    setTestSuites(suites);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const run = ownedRunRef.current;
+      ownedRunRef.current = null;
+      if (run) {
+        run.controller.abort();
+        run.paused = false;
+        run.wake?.();
+        run.wake = undefined;
+      }
+    };
   }, []);
 
   // Auto-scroll logs
   useEffect(() => {
-    logsEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const viewport = logsEndRef.current?.closest<HTMLElement>("[data-radix-scroll-area-viewport]");
+    if (viewport) viewport.scrollTop = viewport.scrollHeight;
   }, [logs]);
-
-  // Auto-run on mount if enabled
-  useEffect(() => {
-    if (autoRun) {
-      runAllTests();
-    }
-  }, []);
 
   const addLog = useCallback((message: string, type: "info" | "success" | "error" | "warn" = "info") => {
     const timestamp = new Date().toISOString().split("T")[1].split(".")[0];
@@ -112,107 +121,106 @@ const AutomatedTestDashboard = () => {
     setLogs(prev => [...prev, `[${timestamp}] ${prefix} ${message}`]);
   }, []);
 
-  const runAllTests = async () => {
-    if (isRunning) return;
-    
+  const runAllTests = useCallback(async () => {
+    if (!mountedRef.current || ownedRunRef.current) return;
+    const run = {
+      controller: new AbortController(),
+      paused: false,
+      wake: undefined as (() => void) | undefined,
+      completed: 0,
+      total: testSuites.reduce((total, suite) => total + suite.tests.length, 0),
+    };
+    ownedRunRef.current = run;
+    const current = () => mountedRef.current && ownedRunRef.current === run && !run.controller.signal.aborted;
     setIsRunning(true);
     setIsPaused(false);
     setProgress(0);
+    setCurrentTest("");
     setResults([]);
     setLogs([]);
-    abortControllerRef.current = new AbortController();
-
     addLog("🚀 Starting Automated Test Suite...", "info");
-    addLog("📋 Cleaning up previous test artifacts...", "info");
 
-    const allTests = testSuites.flatMap(suite => suite.tests);
-    const totalTests = allTests.length;
-    let completedTests = 0;
-
-    for (const suite of testSuites) {
-      if (abortControllerRef.current?.signal.aborted) break;
-
-      addLog(`\n📦 Running Suite: ${suite.name}`, "info");
-
-      for (const test of suite.tests) {
-        if (abortControllerRef.current?.signal.aborted) break;
-        if (isPaused) {
-          await new Promise(resolve => {
-            const checkPause = setInterval(() => {
-              if (!isPaused) {
-                clearInterval(checkPause);
-                resolve(true);
-              }
-            }, 100);
-          });
-        }
-
-        setCurrentTest(test.name);
-        addLog(`  🔄 Running: ${test.name}`, "info");
-
-        try {
-          const startTime = Date.now();
-          const result = await test.run(abortControllerRef.current.signal);
-          const duration = Date.now() - startTime;
-
-          const testResult: TestResult = {
-            ...result,
-            duration,
-            suite: suite.name,
-            category: suite.category,
-          };
-
-          setResults(prev => [...prev, testResult]);
-
-          if (result.status === "pass") {
-            addLog(`  ✅ PASS: ${test.name} (${duration}ms)`, "success");
-          } else if (result.status === "fail") {
-            addLog(`  ❌ FAIL: ${test.name} - ${result.error || "Unknown error"}`, "error");
-          } else {
-            addLog(`  ⚠️ WARN: ${test.name} - ${result.error}`, "warn");
+    try {
+      if (run.total === 0) {
+        addLog("No tests are available; no tests were run.", "warn");
+        toast({ title: "No tests available", description: "No tests were run" });
+        return;
+      }
+      for (const suite of testSuites) {
+        if (!current()) return;
+        addLog(`\n📦 Running Suite: ${suite.name}`, "info");
+        for (const test of suite.tests) {
+          while (run.paused && current()) {
+            await new Promise<void>(resolve => { run.wake = resolve; });
+            run.wake = undefined;
           }
-        } catch (error: any) {
-          const testResult: TestResult = {
-            name: test.name,
-            status: "fail",
-            error: error.message || "Test execution failed",
-            duration: 0,
-            suite: suite.name,
-            category: suite.category,
-          };
-          setResults(prev => [...prev, testResult]);
-          addLog(`  ❌ ERROR: ${test.name} - ${error.message}`, "error");
+          if (!current()) return;
+          setCurrentTest(test.name);
+          addLog(`  🔄 Running: ${test.name}`, "info");
+          let testResult: TestResult;
+          try {
+            const startTime = Date.now();
+            const result = await test.run(run.controller.signal);
+            if (!current()) return;
+            const duration = Date.now() - startTime;
+            testResult = { ...result, duration, suite: suite.name, category: suite.category };
+            if (result.status === "pass") {
+              addLog(`  ✅ PASS: ${test.name} (${duration}ms)`, "success");
+            } else if (result.status === "fail") {
+              addLog(`  ❌ FAIL: ${test.name} - ${result.error || "Unknown error"}`, "error");
+            } else {
+              addLog(`  ⚠️ WARN: ${test.name} - ${result.error || result.status}`, "warn");
+            }
+          } catch (error: unknown) {
+            if (!current()) return;
+            const message = (error instanceof Error ? error.message : String(error)) || "Test execution failed";
+            testResult = { name: test.name, status: "fail", error: message, duration: 0, suite: suite.name, category: suite.category };
+            addLog(`  ❌ ERROR: ${test.name} - ${message}`, "error");
+          }
+          if (!current()) return;
+          setResults(previous => [...previous, testResult]);
+          run.completed++;
+          setProgress((run.completed / run.total) * 100);
         }
-
-        completedTests++;
-        setProgress((completedTests / totalTests) * 100);
+      }
+      if (!current()) return;
+      addLog(`\n🏁 Test Suite Complete!`, "info");
+      toast({ title: "Test Suite Complete", description: `Finished running ${run.completed} tests` });
+    } finally {
+      if (current()) {
+        ownedRunRef.current = null;
+        setIsRunning(false);
+        setIsPaused(false);
+        setCurrentTest("");
       }
     }
+  }, [addLog, testSuites, toast]);
 
-    setIsRunning(false);
-    setCurrentTest("");
-    
-    const passCount = results.filter(r => r.status === "pass").length + 
-      (results.length === 0 ? 0 : 0); // Force recalculate
-    addLog(`\n🏁 Test Suite Complete!`, "info");
-    
-    toast({
-      title: "Test Suite Complete",
-      description: `Finished running ${totalTests} tests`,
-    });
-  };
-
-  const stopTests = () => {
-    abortControllerRef.current?.abort();
+  const stopTests = useCallback(() => {
+    const run = ownedRunRef.current;
+    if (!mountedRef.current || !run) return;
+    ownedRunRef.current = null;
+    run.controller.abort();
+    run.paused = false;
+    run.wake?.();
+    run.wake = undefined;
     setIsRunning(false);
     setIsPaused(false);
-    addLog("🛑 Tests stopped by user", "warn");
-  };
+    setCurrentTest("");
+    addLog(`🛑 Tests stopped by user (${run.completed}/${run.total} completed)`, "warn");
+  }, [addLog]);
 
-  const pauseTests = () => {
-    setIsPaused(!isPaused);
-    addLog(isPaused ? "▶️ Tests resumed" : "⏸️ Tests paused", "info");
-  };
+  const pauseTests = useCallback(() => {
+    const run = ownedRunRef.current;
+    if (!mountedRef.current || !run || run.controller.signal.aborted) return;
+    run.paused = !run.paused;
+    setIsPaused(run.paused);
+    if (!run.paused) {
+      run.wake?.();
+      run.wake = undefined;
+    }
+    addLog(run.paused ? "⏸️ Tests paused; the current test may finish before the next starts" : "▶️ Tests resumed", "info");
+  }, [addLog]);
 
   const copyToClipboard = async (text: string) => {
     await navigator.clipboard.writeText(text);
@@ -253,7 +261,7 @@ const AutomatedTestDashboard = () => {
     }
   };
 
-  const getCategoryIcon = (category: any) => {
+  const getCategoryIcon = (category: string) => {
     const icons: Record<string, React.ReactNode> = {
       api: <Globe className="w-4 h-4" />,
       auth: <Shield className="w-4 h-4" />,
@@ -318,15 +326,15 @@ const AutomatedTestDashboard = () => {
             </Button>
             {isRunning && (
               <>
-                <Button variant="outline" size="icon" onClick={pauseTests}>
+                <Button variant="outline" size="icon" aria-label={isPaused ? "Resume tests" : "Pause tests"} onClick={pauseTests}>
                   {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
                 </Button>
-                <Button variant="destructive" size="icon" onClick={stopTests}>
+                <Button variant="destructive" size="icon" aria-label="Stop tests" onClick={stopTests}>
                   <XCircle className="w-4 h-4" />
                 </Button>
               </>
             )}
-            <Button variant="outline" size="icon" onClick={() => setResults([])}>
+            <Button variant="outline" size="icon" aria-label="Clear results" disabled={isRunning} onClick={() => setResults([])}>
               <RotateCcw className="w-4 h-4" />
             </Button>
           </div>
@@ -497,10 +505,10 @@ const AutomatedTestDashboard = () => {
                                               <p>{result.error}</p>
                                             </div>
                                           )}
-                                          {(result as any).fix && (
+                                          {result.fix && (
                                             <div className="mt-2 p-2 bg-success/5 rounded text-xs text-success border border-success/20">
                                               <p className="font-semibold mb-1">💡 Suggested Fix:</p>
-                                              <p>{(result as any).fix}</p>
+                                              <p>{result.fix}</p>
                                             </div>
                                           )}
                                           {result.details && (
@@ -522,7 +530,7 @@ const AutomatedTestDashboard = () => {
                                           variant="ghost"
                                           size="iconSm"
                                           onClick={() => copyToClipboard(
-                                            `Test: ${result.name}\nSuite: ${result.suite}\nError: ${result.error}\nDetails: ${result.details || "N/A"}\nFix: ${(result as any).fix || "N/A"}`
+                                            `Test: ${result.name}\nSuite: ${result.suite}\nError: ${result.error}\nDetails: ${result.details || "N/A"}\nFix: ${result.fix || "N/A"}`
                                           )}
                                         >
                                           <Copy className="w-3 h-3" />
@@ -658,8 +666,9 @@ const AutomatedTestDashboard = () => {
               <CardContent className="space-y-4">
                 <div className="flex items-center justify-between">
                   <span className="text-sm">Auto-run on load</span>
-                  <Switch checked={autoRun} onCheckedChange={setAutoRun} />
+                  <Switch checked={false} disabled aria-label="Auto-run on load" />
                 </div>
+                <p className="text-xs text-muted-foreground">Automatic execution is blocked pending separate authorization.</p>
                 <div className="flex items-center justify-between">
                   <span className="text-sm">Stop on first failure</span>
                   <Switch />

@@ -41,7 +41,7 @@ export const withRoleProtection = (
   WrappedComponent: React.ComponentType,
   allowedRoles: UserRole[]
 ) => {
-  return function ProtectedComponent(props: any) {
+  return function ProtectedComponent(props: Record<string, unknown>) {
     return (
       <ProtectedRoute allowedRoles={allowedRoles}>
         <WrappedComponent {...props} />

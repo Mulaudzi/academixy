@@ -1,5 +1,9 @@
+import { ProfileScope, type ProfileSession } from '@/components/core/ProfileScope';
+import { useProfileMutation } from '@/hooks/useProfileMutation';
+import { useRequestLease } from '@/hooks/useRequestLease';
+import { PrivateDocuments } from '@/components/core/PrivateDocuments';
 import { useState, useEffect } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   User,
   Mail,
@@ -49,12 +53,34 @@ interface ParentData {
   nationalId?: string;
   status: string;
   photo?: string;
-  linkedStudents?: any[];
+  linkedStudents?: { id: number; name?: string; first_name?: string; last_name?: string; class_name?: string }[];
   feesSummary?: { totalDue: number; totalPaid: number; balance: number };
 }
+interface ParentWire {
+  id?: string | number;
+  first_name?: ParentData["firstName"];
+  last_name?: ParentData["lastName"];
+  email?: ParentData["email"];
+  phone?: ParentData["phone"];
+  alternate_phone?: ParentData["alternatePhone"];
+  address?: ParentData["address"];
+  occupation?: ParentData["occupation"];
+  employer?: ParentData["employer"];
+  work_phone?: ParentData["workPhone"];
+  national_id?: ParentData["nationalId"];
+  status?: ParentData["status"];
+  photo?: ParentData["photo"];
+  linked_students?: ParentData['linkedStudents'];
+  fees_summary?: ParentData['feesSummary'];
+}
 
-const ParentProfile = () => {
-  const { id } = useParams();
+
+const ParentProfile = () => <ProfileScope>{session=><ScopedParentProfile key={session.key} session={session}/>}</ProfileScope>;
+const ScopedParentProfile = ({session}:{session:ProfileSession}) => {
+  const {id}=session;
+  const canEdit = ["admin","master","owner","developer"].includes(session.role);
+  const begin=useRequestLease(session.key), mutation=useProfileMutation('parent');
+  const current=(lease:ReturnType<typeof begin>)=>lease.current()&&api.getToken()===session.token;
   const navigate = useNavigate();
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -68,6 +94,7 @@ const ParentProfile = () => {
 
   // CRITICAL: Fetch parent data from API
   useEffect(() => {
+    const lease=begin('read');
     const fetchParent = async () => {
       if (!id) {
         setLoading(false);
@@ -78,9 +105,10 @@ const ParentProfile = () => {
       setError(null);
 
       try {
-        const response = await api.getParent(String(id));
+        const response = await api.get<{parent?:ParentWire} | ParentWire>(`/parents/${id}`,{signal:lease.signal});
+        if(!lease.current()||api.getToken()!==session.token)return;
         if (response && response.success && response.data) {
-          const data = (response.data as any).parent || response.data;
+          const data = ((response.data as { parent?: ParentWire }).parent || response.data) as ParentWire;
           const parentData: ParentData = {
             id: String(data.id || id),
             firstName: data.first_name || "",
@@ -104,15 +132,17 @@ const ParentProfile = () => {
           setError("Parent not found");
         }
       } catch (err) {
+        if(!lease.current()||api.getToken()!==session.token)return;
         console.error("Error fetching parent:", err);
         setError("Failed to load parent data");
       } finally {
-        setLoading(false);
+        if(lease.current()&&api.getToken()===session.token)setLoading(false);
       }
     };
 
-    fetchParent();
-  }, [id]);
+    void fetchParent();
+    return ()=>lease.cancel();
+  }, [id,begin,session.token]);
 
   // CRITICAL: Validate form fields
   const validateForm = (): boolean => {
@@ -137,34 +167,43 @@ const ParentProfile = () => {
 
   // CRITICAL: Save changes to API
   const handleSave = async () => {
+    if(!canEdit||mutation.pending()||api.getToken()!==session.token)return;
     if (!formData || !validateForm()) {
       toast.error("Please fix validation errors");
       return;
     }
 
+    const release=mutation.acquire();if(!release)return;const lease=begin('mutation');
+    if(!current(lease)){release();return;}
+    const captured={...formData};
     setSaving(true);
+    let saved=false;
     try {
       const response = await api.updateParent(String(parent?.id || id), {
-        first_name: formData.firstName,
-        last_name: formData.lastName,
-        email: formData.email,
-        phone: formData.phone,
-        alternate_phone: formData.alternatePhone,
-        address: formData.address,
-        occupation: formData.occupation,
-        employer: formData.employer,
-        work_phone: formData.workPhone,
-        national_id: formData.nationalId,
+        first_name: captured.firstName,
+        last_name: captured.lastName,
+        email: captured.email,
+        phone: captured.phone,
+        alternate_phone: captured.alternatePhone,
+        address: captured.address,
+        occupation: captured.occupation,
+        employer: captured.employer,
+        work_phone: captured.workPhone,
+        national_id: captured.nationalId,
       });
 
+      if(!current(lease))return;
       if (response && response.success) {
-        setParent(formData);
+        saved=true;
+        setParent(captured);
         setIsEditing(false);
         toast.success("Parent profile updated successfully");
         // Re-fetch to get fresh data from server
         const refreshResponse = await api.getParent(String(parent?.id || id));
+        if(!current(lease))return;
+        if(!refreshResponse?.success)throw new Error("Refreshed parent profile could not be confirmed");
         if (refreshResponse?.success) {
-          const data = (refreshResponse.data as any).parent || refreshResponse.data;
+          const data = ((refreshResponse.data as { parent?: ParentWire }).parent || refreshResponse.data) as ParentWire;
           const updated: ParentData = {
             id: String(data.id || id),
             firstName: data.first_name || "",
@@ -189,15 +228,24 @@ const ParentProfile = () => {
         toast.error("Failed to update profile");
       }
     } catch (err) {
-      console.error("Error updating parent:", err);
-      toast.error("Error updating profile");
+      if(!current(lease))return;
+      if(saved){
+        setParent(null);setFormData(null);
+        setError("Changes were saved, but the refreshed parent profile could not be confirmed. Return to Parents to reload.");
+        console.error("Error refreshing saved parent:",err);
+        toast.error("Changes saved; unable to reload profile");
+      }else{
+        console.error("Error updating parent:", err);
+        toast.error("Error updating profile");
+      }
     } finally {
-      setSaving(false);
+      release();if(current(lease))setSaving(false);
     }
   };
 
   // CRITICAL: Cancel editing without saving
   const handleCancel = () => {
+    if(mutation.owns())return;
     setFormData(parent);
     setIsEditing(false);
     setErrors({});
@@ -205,22 +253,16 @@ const ParentProfile = () => {
 
   // CRITICAL: Delete parent with confirmation
   const handleDelete = async () => {
-    setIsDeleting(true);
+    if(!parent||!canEdit||isEditing||mutation.pending()||api.getToken()!==session.token)return;
+    const release=mutation.acquire();if(!release)return;const lease=begin('mutation');
+    if(!current(lease)){release();return;}setIsDeleting(true);
     try {
-      const response = await api.deleteParent(String(parent?.id || id));
-      if (response && response.success) {
-        toast.success("Parent deleted successfully");
-        navigate("/dashboard/parents");
-      } else {
-        toast.error("Failed to delete parent");
-      }
-    } catch (err) {
-      console.error("Error deleting parent:", err);
-      toast.error("Error deleting parent");
-    } finally {
-      setIsDeleting(false);
-      setShowDeleteConfirm(false);
-    }
+      const response=await api.deleteParent(String(parent.id));
+      if(!current(lease))return;
+      if(response?.success){toast.success("Parent deleted successfully");navigate("/dashboard/parents");}
+      else toast.error("Failed to delete parent");
+    }catch(err){if(current(lease)){console.error('Error deleting parent:',err);toast.error("Failed to delete parent");}}
+    finally{release();if(current(lease)){setIsDeleting(false);setShowDeleteConfirm(false);}}
   };
 
   if (loading) {
@@ -280,29 +322,29 @@ const ParentProfile = () => {
             </div>
           </div>
           <div className="flex gap-2">
-            {isEditing ? (
+            {canEdit && (isEditing ? (
               <>
-                <Button onClick={handleSave} disabled={saving}>
+                <Button onClick={handleSave} disabled={saving || mutation.busy}>
                   {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
                   Save
                 </Button>
-                <Button variant="outline" onClick={handleCancel}>
+                <Button variant="outline" onClick={handleCancel} disabled={saving}>
                   <X className="w-4 h-4 mr-2" />
                   Cancel
                 </Button>
               </>
             ) : (
               <>
-                <Button variant="outline" onClick={() => setIsEditing(true)}>
+                <Button variant="outline" disabled={saving || isDeleting} onClick={() => {if(!mutation.owns())setIsEditing(true);}}>
                   <Edit className="w-4 h-4 mr-2" />
                   Edit
                 </Button>
-                <Button variant="destructive" onClick={() => setShowDeleteConfirm(true)}>
+                <Button variant="destructive" disabled={mutation.busy} onClick={() => {if(!mutation.pending())setShowDeleteConfirm(true);}}>
                   <Trash2 className="w-4 h-4 mr-2" />
                   Delete
                 </Button>
               </>
-            )}
+            ))}
           </div>
         </div>
 
@@ -368,8 +410,8 @@ const ParentProfile = () => {
                 <label className="text-sm text-muted-foreground">First Name *</label>
                 <Input
                   value={formData?.firstName || ''}
-                  onChange={(e) => setFormData({ ...formData!, firstName: e.target.value })}
-                  disabled={!isEditing}
+                  onChange={(e) => {if(!mutation.owns())setFormData({ ...formData!, firstName: e.target.value });}}
+                  disabled={!isEditing || saving || isDeleting}
                   className={errors.firstName ? "border-destructive" : ""}
                 />
                 {errors.firstName && <p className="text-xs text-destructive mt-1">{errors.firstName}</p>}
@@ -378,8 +420,8 @@ const ParentProfile = () => {
                 <label className="text-sm text-muted-foreground">Last Name *</label>
                 <Input
                   value={formData?.lastName || ''}
-                  onChange={(e) => setFormData({ ...formData!, lastName: e.target.value })}
-                  disabled={!isEditing}
+                  onChange={(e) => {if(!mutation.owns())setFormData({ ...formData!, lastName: e.target.value });}}
+                  disabled={!isEditing || saving || isDeleting}
                   className={errors.lastName ? "border-destructive" : ""}
                 />
                 {errors.lastName && <p className="text-xs text-destructive mt-1">{errors.lastName}</p>}
@@ -389,8 +431,8 @@ const ParentProfile = () => {
               <label className="text-sm text-muted-foreground">National ID</label>
               <Input
                 value={formData?.nationalId || ''}
-                onChange={(e) => setFormData({ ...formData!, nationalId: e.target.value })}
-                disabled={!isEditing}
+                onChange={(e) => {if(!mutation.owns())setFormData({ ...formData!, nationalId: e.target.value });}}
+                disabled={!isEditing || saving || isDeleting}
               />
             </div>
           </CardContent>
@@ -410,8 +452,8 @@ const ParentProfile = () => {
               <Input
                 type="email"
                 value={formData?.email || ''}
-                onChange={(e) => setFormData({ ...formData!, email: e.target.value })}
-                disabled={!isEditing}
+                onChange={(e) => {if(!mutation.owns())setFormData({ ...formData!, email: e.target.value });}}
+                disabled={!isEditing || saving || isDeleting}
                 className={errors.email ? "border-destructive" : ""}
               />
               {errors.email && <p className="text-xs text-destructive mt-1">{errors.email}</p>}
@@ -421,8 +463,8 @@ const ParentProfile = () => {
                 <label className="text-sm text-muted-foreground">Phone *</label>
                 <Input
                   value={formData?.phone || ''}
-                  onChange={(e) => setFormData({ ...formData!, phone: e.target.value })}
-                  disabled={!isEditing}
+                  onChange={(e) => {if(!mutation.owns())setFormData({ ...formData!, phone: e.target.value });}}
+                  disabled={!isEditing || saving || isDeleting}
                   className={errors.phone ? "border-destructive" : ""}
                 />
                 {errors.phone && <p className="text-xs text-destructive mt-1">{errors.phone}</p>}
@@ -431,8 +473,8 @@ const ParentProfile = () => {
                 <label className="text-sm text-muted-foreground">Alternate Phone</label>
                 <Input
                   value={formData?.alternatePhone || ''}
-                  onChange={(e) => setFormData({ ...formData!, alternatePhone: e.target.value })}
-                  disabled={!isEditing}
+                  onChange={(e) => {if(!mutation.owns())setFormData({ ...formData!, alternatePhone: e.target.value });}}
+                  disabled={!isEditing || saving || isDeleting}
                 />
               </div>
             </div>
@@ -440,8 +482,8 @@ const ParentProfile = () => {
               <label className="text-sm text-muted-foreground">Address</label>
               <Input
                 value={formData?.address || ''}
-                onChange={(e) => setFormData({ ...formData!, address: e.target.value })}
-                disabled={!isEditing}
+                onChange={(e) => {if(!mutation.owns())setFormData({ ...formData!, address: e.target.value });}}
+                disabled={!isEditing || saving || isDeleting}
               />
             </div>
           </CardContent>
@@ -460,7 +502,7 @@ const ParentProfile = () => {
               <Button variant="outline" onClick={() => setShowDeleteConfirm(false)}>
                 Cancel
               </Button>
-              <Button variant="destructive" onClick={handleDelete} disabled={isDeleting}>
+              <Button variant="destructive" onClick={handleDelete} disabled={isDeleting || mutation.busy}>
                 {isDeleting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Trash2 className="w-4 h-4 mr-2" />}
                 Delete
               </Button>

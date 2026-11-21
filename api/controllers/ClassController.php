@@ -57,7 +57,7 @@ class ClassController {
             FROM classes c
             LEFT JOIN teachers t ON c.class_teacher_id = t.id
             WHERE {$whereClause}
-            ORDER BY c.grade, c.name
+            ORDER BY c.grade, c.name, c.id
             LIMIT {$limit} OFFSET {$offset}
         ");
         $stmt->execute($bindings);
@@ -214,7 +214,7 @@ class ClassController {
         $values = [];
         $updatable = [
             'name', 'grade', 'section', 'class_teacher_id',
-            'capacity', 'status'
+            'capacity', 'academic_year', 'status'
         ];
 
         foreach ($updatable as $field) {

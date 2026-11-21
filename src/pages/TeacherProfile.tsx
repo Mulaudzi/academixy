@@ -1,5 +1,9 @@
+import { ProfileScope, type ProfileSession } from '@/components/core/ProfileScope';
+import { useProfileMutation } from '@/hooks/useProfileMutation';
+import { useRequestLease } from '@/hooks/useRequestLease';
+import { PrivateDocuments } from '@/components/core/PrivateDocuments';
 import { useState, useEffect } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   User,
@@ -34,7 +38,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 
 interface TeacherData {
-  entity_code: string;
+  id: string;
   firstName: string;
   lastName: string;
   dateOfBirth: string;
@@ -59,9 +63,41 @@ interface TeacherData {
   attendance: { present: number; absent: number; late: number; percentage: number };
   notes: string;
 }
+interface TeacherWire {
+  id?: string | number;
+  first_name?: TeacherData["firstName"];
+  last_name?: TeacherData["lastName"];
+  date_of_birth?: TeacherData["dateOfBirth"];
+  gender?: TeacherData["gender"];
+  email?: TeacherData["email"];
+  phone?: TeacherData["phone"];
+  address?: TeacherData["address"];
+  hire_date?: TeacherData["hireDate"];
+  created_at?: string;
+  employee_id?: TeacherData["employeeId"];
+  national_id?: TeacherData["nationalId"];
+  department?: TeacherData["department"];
+  designation?: TeacherData["designation"];
+  status?: TeacherData["status"];
+  photo?: TeacherData["photo"];
+  qualifications?: TeacherData["qualifications"] | string;
+  certifications?: TeacherData["certifications"] | string;
+  subjects?: TeacherData["subjects"] | string;
+  classes?: TeacherData["classes"] | string;
+  years_experience?: TeacherData["yearsExperience"];
+  salary?: TeacherData["salary"];
+  performance_reviews?: TeacherData["performanceReviews"];
+  attendance?: TeacherData["attendance"];
+  notes?: TeacherData["notes"];
+}
 
-const TeacherProfile = () => {
-  const { id } = useParams();
+
+const TeacherProfile = () => <ProfileScope>{session=><ScopedTeacherProfile key={session.key} session={session}/>}</ProfileScope>;
+const ScopedTeacherProfile = ({session}:{session:ProfileSession}) => {
+  const {id}=session;
+  const canEdit = ["admin","master","owner","developer"].includes(session.role);
+  const begin=useRequestLease(session.key), mutation=useProfileMutation('teacher');
+  const current=(lease:ReturnType<typeof begin>)=>lease.current()&&api.getToken()===session.token;
   const navigate = useNavigate();
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -72,6 +108,7 @@ const TeacherProfile = () => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const lease=begin('read');
     const fetchTeacher = async () => {
       if (!id) return;
       
@@ -79,11 +116,12 @@ const TeacherProfile = () => {
       setError(null);
       
       try {
-        const response = await api.getTeacher(String(id));
+        const response = await api.get<{teacher?:TeacherWire} | TeacherWire>(`/teachers/${id}`,{signal:lease.signal});
+        if(!lease.current()||api.getToken()!==session.token)return;
         if (response.success && response.data) {
-          const data = (response.data as any).teacher || response.data;
+          const data = ((response.data as { teacher?: TeacherWire }).teacher || response.data) as TeacherWire;
           setTeacher({
-            id: String(data.entity_code || id),
+            id: String(data.id || id),
             firstName: data.first_name || '',
             lastName: data.last_name || '',
             dateOfBirth: data.date_of_birth || '',
@@ -103,7 +141,7 @@ const TeacherProfile = () => {
             subjects: data.subjects ? (typeof data.subjects === 'string' ? data.subjects.split(',') : data.subjects) : [],
             classes: data.classes ? (typeof data.classes === 'string' ? data.classes.split(',') : data.classes) : [],
             yearsExperience: data.years_experience || 0,
-            salary: data.salary || { basic: 0, allowances: 0, deductions: 0, net: 0 },
+            salary: data.salary && typeof data.salary === 'object' && (['basic','allowances','deductions','net'] as const).every(key=>data.salary[key]!=null) ? data.salary : undefined,
             performanceReviews: data.performance_reviews || [],
             attendance: data.attendance || { present: 0, absent: 0, late: 0, percentage: 0 },
             notes: data.notes || '',
@@ -112,19 +150,22 @@ const TeacherProfile = () => {
           setError('Teacher not found');
         }
       } catch (err) {
+        if(!lease.current()||api.getToken()!==session.token)return;
         console.error('Error fetching teacher:', err);
         setError('Failed to load teacher data');
       } finally {
-        setLoading(false);
+        if(lease.current()&&api.getToken()===session.token)setLoading(false);
       }
     };
 
-    fetchTeacher();
-  }, [id]);
+    void fetchTeacher();
+    return ()=>lease.cancel();
+  }, [id,begin,session.token]);
 
   const handleSave = async () => {
-    if (!teacher) return;
-    
+    if (!teacher||!canEdit||mutation.pending()||api.getToken()!==session.token) return;
+    const release=mutation.acquire();if(!release)return;const lease=begin('mutation');
+    if(!current(lease)){release();return;}
     setSaving(true);
     try {
       const response = await api.updateTeacher(String(teacher?.id || ''), {
@@ -133,13 +174,12 @@ const TeacherProfile = () => {
         email: teacher?.email,
         phone: teacher?.phone,
         address: teacher?.address,
-        date_of_birth: teacher?.dateOfBirth,
-        gender: teacher?.gender,
-        department: teacher?.department,
-        designation: teacher?.designation,
+        date_of_birth: teacher?.dateOfBirth || undefined,
+        gender: teacher?.gender || undefined,
         status: teacher?.status,
       });
       
+      if(!current(lease))return;
       if (response.success) {
         setIsEditing(false);
         toast.success("Teacher profile updated successfully");
@@ -147,32 +187,25 @@ const TeacherProfile = () => {
         toast.error("Failed to update profile");
       }
     } catch (err) {
+      if(!current(lease))return;
       console.error('Error updating teacher:', err);
       toast.error("Failed to update profile");
     } finally {
-      setSaving(false);
+      release();if(current(lease))setSaving(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!teacher) return;
-    setIsDeleting(true);
+    if(!teacher||!canEdit||isEditing||mutation.pending()||api.getToken()!==session.token)return;
+    const release=mutation.acquire();if(!release)return;const lease=begin('mutation');
+    if(!current(lease)){release();return;}setIsDeleting(true);
     try {
-      const response = await api.deleteTeacher(String(teacher.id || teacher.entity_code));
-      if (response && response.success) {
-        toast.success("Teacher deleted successfully");
-        navigate("/dashboard/teachers");
-      } else {
-        toast.error("Failed to delete teacher");
-        setShowDeleteConfirm(false);
-        setIsDeleting(false);
-      }
-    } catch (err) {
-      console.error("Error deleting teacher:", err);
-      toast.error("Failed to delete teacher");
-      setShowDeleteConfirm(false);
-      setIsDeleting(false);
-    }
+      const response=await api.deleteTeacher(String(teacher.id));
+      if(!current(lease))return;
+      if(response?.success){toast.success("Teacher deleted successfully");navigate("/dashboard/teachers");}
+      else toast.error("Failed to delete teacher");
+    }catch(err){if(current(lease)){console.error('Error deleting teacher:',err);toast.error("Failed to delete teacher");}}
+    finally{release();if(current(lease)){setIsDeleting(false);setShowDeleteConfirm(false);}}
   };
 
   if (loading) {
@@ -252,23 +285,23 @@ const TeacherProfile = () => {
             </div>
           </div>
           <div className="flex gap-2">
-            {isEditing ? (
-              <Button onClick={handleSave} disabled={saving}>
+            {canEdit && (isEditing ? (
+              <Button onClick={handleSave} disabled={saving || mutation.busy}>
                 {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
                 Save Changes
               </Button>
             ) : (
               <>
-                <Button variant="outline" onClick={() => setIsEditing(true)}>
+                <Button variant="outline" disabled={saving || isDeleting} onClick={() => {if(!mutation.owns())setIsEditing(true);}}>
                   <Edit className="w-4 h-4 mr-2" />
                   Edit Profile
                 </Button>
-                <Button variant="destructive" onClick={() => setShowDeleteConfirm(true)}>
+                <Button variant="destructive" disabled={mutation.busy} onClick={() => {if(!mutation.pending())setShowDeleteConfirm(true);}}>
                   <Trash2 className="w-4 h-4 mr-2" />
                   Delete
                 </Button>
               </>
-            )}
+            ))}
           </div>
         </div>
 
@@ -347,7 +380,7 @@ const TeacherProfile = () => {
             <TabsTrigger value="personal">Personal</TabsTrigger>
             <TabsTrigger value="qualifications">Qualifications</TabsTrigger>
             <TabsTrigger value="classes">Classes</TabsTrigger>
-            <TabsTrigger value="salary">Salary</TabsTrigger>
+            {teacher.salary && <TabsTrigger value="salary">Salary</TabsTrigger>}
             <TabsTrigger value="performance">Performance</TabsTrigger>
             <TabsTrigger value="documents">Documents</TabsTrigger>
           </TabsList>
@@ -367,16 +400,16 @@ const TeacherProfile = () => {
                       <label className="text-sm text-muted-foreground">First Name</label>
                       <Input 
                         value={teacher.firstName} 
-                        disabled={!isEditing}
-                        onChange={(e) => setTeacher({ ...teacher, firstName: e.target.value })}
+                        disabled={!isEditing || saving || isDeleting}
+                        onChange={(e) => {if(!mutation.owns())setTeacher({ ...teacher, firstName: e.target.value });}}
                       />
                     </div>
                     <div>
                       <label className="text-sm text-muted-foreground">Last Name</label>
                       <Input 
                         value={teacher.lastName} 
-                        disabled={!isEditing}
-                        onChange={(e) => setTeacher({ ...teacher, lastName: e.target.value })}
+                        disabled={!isEditing || saving || isDeleting}
+                        onChange={(e) => {if(!mutation.owns())setTeacher({ ...teacher, lastName: e.target.value });}}
                       />
                     </div>
                   </div>
@@ -386,22 +419,22 @@ const TeacherProfile = () => {
                       <Input 
                         type="date" 
                         value={teacher.dateOfBirth} 
-                        disabled={!isEditing}
-                        onChange={(e) => setTeacher({ ...teacher, dateOfBirth: e.target.value })}
+                        disabled={!isEditing || saving || isDeleting}
+                        onChange={(e) => {if(!mutation.owns())setTeacher({ ...teacher, dateOfBirth: e.target.value });}}
                       />
                     </div>
                     <div>
                       <label className="text-sm text-muted-foreground">Gender</label>
                       <Input 
                         value={teacher.gender} 
-                        disabled={!isEditing}
-                        onChange={(e) => setTeacher({ ...teacher, gender: e.target.value })}
+                        disabled={!isEditing || saving || isDeleting}
+                        onChange={(e) => {if(!mutation.owns())setTeacher({ ...teacher, gender: e.target.value });}}
                       />
                     </div>
                   </div>
                   <div>
                     <label className="text-sm text-muted-foreground">National ID</label>
-                    <Input value={teacher.nationalId} disabled={!isEditing} />
+                    <Input value={teacher.nationalId} disabled={!isEditing || saving || isDeleting} />
                   </div>
                 </CardContent>
               </Card>
@@ -418,24 +451,24 @@ const TeacherProfile = () => {
                     <label className="text-sm text-muted-foreground">Email</label>
                     <Input 
                       value={teacher.email} 
-                      disabled={!isEditing}
-                      onChange={(e) => setTeacher({ ...teacher, email: e.target.value })}
+                      disabled={!isEditing || saving || isDeleting}
+                      onChange={(e) => {if(!mutation.owns())setTeacher({ ...teacher, email: e.target.value });}}
                     />
                   </div>
                   <div>
                     <label className="text-sm text-muted-foreground">Phone</label>
                     <Input 
                       value={teacher.phone} 
-                      disabled={!isEditing}
-                      onChange={(e) => setTeacher({ ...teacher, phone: e.target.value })}
+                      disabled={!isEditing || saving || isDeleting}
+                      onChange={(e) => {if(!mutation.owns())setTeacher({ ...teacher, phone: e.target.value });}}
                     />
                   </div>
                   <div>
                     <label className="text-sm text-muted-foreground">Address</label>
                     <Input 
                       value={teacher.address} 
-                      disabled={!isEditing}
-                      onChange={(e) => setTeacher({ ...teacher, address: e.target.value })}
+                      disabled={!isEditing || saving || isDeleting}
+                      onChange={(e) => {if(!mutation.owns())setTeacher({ ...teacher, address: e.target.value });}}
                     />
                   </div>
                 </CardContent>
@@ -454,21 +487,21 @@ const TeacherProfile = () => {
                       <label className="text-sm text-muted-foreground">Department</label>
                       <Input 
                         value={teacher.department} 
-                        disabled={!isEditing}
-                        onChange={(e) => setTeacher({ ...teacher, department: e.target.value })}
+                        disabled
+                        onChange={(e) => {if(!mutation.owns())setTeacher({ ...teacher, department: e.target.value });}}
                       />
                     </div>
                     <div>
                       <label className="text-sm text-muted-foreground">Designation</label>
                       <Input 
                         value={teacher.designation} 
-                        disabled={!isEditing}
-                        onChange={(e) => setTeacher({ ...teacher, designation: e.target.value })}
+                        disabled
+                        onChange={(e) => {if(!mutation.owns())setTeacher({ ...teacher, designation: e.target.value });}}
                       />
                     </div>
                     <div>
                       <label className="text-sm text-muted-foreground">Hire Date</label>
-                      <Input type="date" value={teacher.hireDate} disabled={!isEditing} />
+                      <Input type="date" value={teacher.hireDate} disabled={!isEditing || saving || isDeleting} />
                     </div>
                     <div>
                       <label className="text-sm text-muted-foreground">Experience</label>
@@ -613,6 +646,7 @@ const TeacherProfile = () => {
             </Card>
           </TabsContent>
 
+          {teacher.salary && (
           <TabsContent value="salary" className="space-y-6">
             <Card>
               <CardHeader>
@@ -643,6 +677,7 @@ const TeacherProfile = () => {
               </CardContent>
             </Card>
           </TabsContent>
+          )}
 
           <TabsContent value="performance" className="space-y-6">
             <Card>
@@ -688,60 +723,11 @@ const TeacherProfile = () => {
             )}
           </TabsContent>
 
-          <TabsContent value="documents" className="space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg flex items-center gap-2">
-                  <FileText className="w-5 h-5" />
-                  Uploaded Documents
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {[
-                    { name: "CV / Resume", icon: FileText },
-                    { name: "Qualifications", icon: FileText },
-                    { name: "Police Clearance", icon: FileText },
-                    { name: "SACE Certificate", icon: FileText },
-                    { name: "Employment Contract", icon: FileText },
-                  ].map((doc) => (
-                    <Card key={doc.name} className="border">
-                      <CardContent className="p-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-start gap-3 flex-1">
-                            <doc.icon className="w-5 h-5 text-blue-500 mt-1 flex-shrink-0" />
-                            <div className="flex-1 min-w-0">
-                              <p className="font-medium text-sm">{doc.name}</p>
-                              <p className="text-xs text-muted-foreground mt-1">No document uploaded</p>
-                            </div>
-                          </div>
-                          {isEditing ? (
-                            <Button variant="outline" size="sm">
-                              <Upload className="w-4 h-4" />
-                            </Button>
-                          ) : (
-                            <Badge variant="outline" className="text-xs">Not Available</Badge>
-                          )}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-                
-                {isEditing && (
-                  <div className="mt-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-                    <p className="text-sm text-blue-800">
-                      <span className="font-medium">Tip:</span> You can upload documents to keep your profile complete and up-to-date.
-                    </p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
+          <TabsContent value="documents"><PrivateDocuments entityType="teacher" entityId={teacher.id || ''}/></TabsContent>
         </Tabs>
 
         {/* Delete Confirmation Dialog */}
-        {showDeleteConfirm && !isEditing && (
+        {canEdit && showDeleteConfirm && !isEditing && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
             <div className="bg-white p-6 rounded-lg shadow-lg max-w-sm">
               <h2 className="text-lg font-bold mb-4">Confirm Delete</h2>
@@ -752,14 +738,14 @@ const TeacherProfile = () => {
                 <Button
                   variant="outline"
                   onClick={() => setShowDeleteConfirm(false)}
-                  disabled={isDeleting}
+                  disabled={isDeleting || mutation.busy}
                 >
                   Cancel
                 </Button>
                 <Button
                   variant="destructive"
                   onClick={handleDelete}
-                  disabled={isDeleting}
+                  disabled={isDeleting || mutation.busy}
                   className="gap-2"
                 >
                   {isDeleting && <Loader2 className="w-4 h-4 animate-spin" />}

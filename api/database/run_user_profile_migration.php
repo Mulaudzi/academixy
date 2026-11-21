@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__.'/LegacyMigrationGuard.php';
+rejectLegacyMigrationEntryPoint();
 /**
  * User Profile Fields Migration Runner
  * Adds profile management fields to users table

@@ -8,6 +8,8 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/IdentifierService.php';require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 
+require_once __DIR__.'/../services/CoreAccount.php';
+
 class ParentController {
     private $db;
 
@@ -21,13 +23,14 @@ class ParentController {
     public function index($params = []) {
         $payload = RBACMiddleware::requirePermission('parents.view');
         
-        $page = isset($params['page']) ? (int)$params['page'] : 1;
-        $limit = isset($params['limit']) ? min((int)$params['limit'], 100) : 20;
+        $page = max(1, isset($params['page']) ? (int)$params['page'] : 1);
+        $limit = max(1, isset($params['limit']) ? min((int)$params['limit'], 100) : 20);
         $offset = ($page - 1) * $limit;
         $search = isset($params['search']) ? trim($params['search']) : '';
         $schoolId = $payload['school_id'];
 
         $where = ["p.school_id = ?"];
+        if($payload['role']==='parent')$where[]="p.user_id = ".(int)$payload['user_id'];
         $bindParams = [$schoolId];
 
         if ($search) {
@@ -51,7 +54,7 @@ class ParentController {
             FROM parents p
             LEFT JOIN schools s ON p.school_id = s.id
             WHERE {$whereClause}
-            ORDER BY p.last_name, p.first_name
+            ORDER BY p.last_name, p.first_name, p.id
             LIMIT {$limit} OFFSET {$offset}
         ");
         $stmt->execute($bindParams);
@@ -124,6 +127,8 @@ class ParentController {
             return $this->error('Invalid phone number format', 422);
         }
 
+        $this->db->beginTransaction();
+        try {
         // Generate parent ID
         $parentId = 'PAR' . date('Y') . str_pad(rand(1, 99999), 5, '0', STR_PAD_LEFT);
 
@@ -154,9 +159,13 @@ class ParentController {
         ]);
 
         $id = $this->db->lastInsertId();
+        $accountId=CoreAccount::link($this->db,$data,$payload,'parent');
+        $this->db->prepare('UPDATE parents SET user_id=? WHERE id=?')->execute([$accountId,$id]);
         $this->logAudit($payload['user_id'], 'parent_create', "Created parent: {$parentId}");
         
+        $this->db->commit();
         return ApiResponse::wrap(['id' => $id, 'parent_id' => $parentId], 'Parent created successfully', 201);
+        } finally { if($this->db->inTransaction())$this->db->rollBack(); }
     }
 
     /**
@@ -182,6 +191,7 @@ class ParentController {
             return $this->error('Invalid phone number format', 422);
         }
 
+        $account=$this->db->prepare('SELECT user_id FROM parents WHERE id=?');$account->execute([$id]);CoreAccount::sync($this->db,(int)$account->fetchColumn(),$data);
         $fields = [];
         $values = [];
 

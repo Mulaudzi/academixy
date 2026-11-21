@@ -17,7 +17,7 @@ class RateLimitMiddleware {
     
     public function __construct() {
         // Use session-based storage for rate limiting (simple but not production-scalable)
-        $this->storeDir = sys_get_temp_dir() . '/academixy_ratelimit/';
+        $this->storeDir = getenv('APP_ENV')==='local' ? dirname(__DIR__,2).'/storage/local/rate-limit/' : sys_get_temp_dir() . '/academixy_ratelimit/';
         if (!is_dir($this->storeDir)) {
             @mkdir($this->storeDir, 0755, true);
         }

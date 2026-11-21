@@ -1,3 +1,6 @@
+import { useAuth } from '@/contexts/AuthContext';
+import { rowsFrom, type Row } from '@/components/core/ResourcePage';
+import { PrivateDocuments } from '@/components/core/PrivateDocuments';
 import { useState, useEffect } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -61,6 +64,7 @@ interface StudentData {
   enrollmentDate: string;
   grade: string;
   class: string;
+  classId: string;
   status: string;
   admissionNumber: string;
   nationalId: string;
@@ -79,21 +83,53 @@ interface StudentData {
   attendance: { present: number; absent: number; late: number; percentage: number };
   fees: { total: number; paid: number; balance: number; status: string };
 }
+interface StudentWire {
+  id?: string | number;
+  first_name?: StudentData["firstName"];
+  last_name?: StudentData["lastName"];
+  date_of_birth?: StudentData["dateOfBirth"];
+  gender?: StudentData["gender"];
+  email?: StudentData["email"];
+  phone?: StudentData["phone"];
+  address?: StudentData["address"];
+  enrollment_date?: StudentData["enrollmentDate"];
+  created_at?: string;
+  grade?: StudentData["grade"];
+  class_id?: string | number;
+  class_name?: string;
+  class?: StudentData["class"];
+  status?: StudentData["status"];
+  admission_number?: StudentData["admissionNumber"];
+  national_id?: StudentData["nationalId"];
+  photo?: StudentData["photo"];
+  blood_type?: StudentData["bloodType"];
+  allergies?: StudentData["allergies"] | string;
+  medical_conditions?: StudentData["medicalConditions"] | string;
+  emergency_contact?: StudentData["emergencyContact"];
+  previous_school?: StudentData["previousSchool"];
+  previous_grade?: StudentData["previousGrade"];
+  transfer_date?: StudentData["transferDate"];
+  extracurriculars?: StudentData["extracurriculars"] | string;
+  notes?: StudentData["notes"];
+  parents?: {id: number; parent_code?: string; first_name: string; last_name: string; relation?: string; phone: string; email: string}[];
+  academic_history?: StudentData["academicHistory"];
+  attendance?: StudentData["attendance"];
+  fees?: StudentData["fees"];
+}
+
 
 const StudentProfile = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const canEdit = ["admin","master","owner","developer"].includes(user?.role ?? "");
+  const [classes,setClasses] = useState<Row[]>([]);
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [student, setStudent] = useState<StudentData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isLinkClassOpen, setIsLinkClassOpen] = useState(false);
-  const [isLinkGradeOpen, setIsLinkGradeOpen] = useState(false);
-  const [isLinkPhoneOpen, setIsLinkPhoneOpen] = useState(false);
-  const [tempValue, setTempValue] = useState("");
-
   useEffect(() => {
     const fetchData = async () => {
       if (!id) {
@@ -107,9 +143,9 @@ const StudentProfile = () => {
       try {
         const response = await api.getStudent(String(id));
         if (response && response.success && response.data) {
-          const data = (response.data as any).student || response.data;
+          const data = ((response.data as { student?: StudentWire }).student || response.data) as StudentWire;
           const studentData: StudentData = {
-            id: String(data.entity_code || id),
+            id: String(data.id || id),
             firstName: data.first_name || "",
             lastName: data.last_name || "",
             dateOfBirth: data.date_of_birth || "",
@@ -119,6 +155,7 @@ const StudentProfile = () => {
             address: data.address || "",
             enrollmentDate: data.enrollment_date || data.created_at || "",
             grade: data.grade || "",
+            classId: String(data.class_id ?? ""),
             class: data.class_name || data.class || "",
             status: data.status || "Active",
             admissionNumber: data.admission_number || `ADM${id}`,
@@ -145,7 +182,7 @@ const StudentProfile = () => {
                 : data.extracurriculars
               : [],
             notes: data.notes || "",
-            parents: data.parents || [],
+            parents: (data.parents || []).map((p: {id:number;parent_code?:string;first_name:string;last_name:string;relation?:string;phone:string;email:string})=>({entity_code:p.parent_code || String(p.id),name:p.first_name+" "+p.last_name,relation:p.relation || "guardian",phone:p.phone,email:p.email})),
             academicHistory: data.academic_history || [],
             attendance: data.attendance || { present: 0, absent: 0, late: 0, percentage: 0 },
             fees: data.fees || { total: 0, paid: 0, balance: 0, status: "Pending" },
@@ -163,7 +200,8 @@ const StudentProfile = () => {
     };
 
     fetchData();
-  }, [id]);
+    if(canEdit) api.get("/classes?limit=100").then(r=>setClasses(rowsFrom(r))).catch(()=>toast.error("Unable to load class choices"));
+  }, [id,canEdit]);
 
   const handleSave = async () => {
     if (!student) return;
@@ -175,10 +213,10 @@ const StudentProfile = () => {
         email: student.email,
         phone: student.phone,
         address: student.address,
-        date_of_birth: student.dateOfBirth,
-        gender: student.gender,
+        date_of_birth: student.dateOfBirth || undefined,
+        gender: student.gender || undefined,
         grade: student.grade,
-        class: student.class,
+        class_id: student.classId ? Number(student.classId) : undefined,
         status: student.status,
       });
       
@@ -191,42 +229,6 @@ const StudentProfile = () => {
     } catch (err) {
       console.error("Error updating student:", err);
       toast.error("Failed to update profile");
-    }
-  };
-
-  const handleLinkClass = async () => {
-    if (!student || !tempValue) return;
-    try {
-      setStudent({ ...student, class: tempValue });
-      setIsLinkClassOpen(false);
-      setTempValue("");
-      toast.success(`Class linked to ${tempValue}`);
-    } catch (err) {
-      toast.error("Failed to link class");
-    }
-  };
-
-  const handleLinkGrade = async () => {
-    if (!student || !tempValue) return;
-    try {
-      setStudent({ ...student, grade: tempValue });
-      setIsLinkGradeOpen(false);
-      setTempValue("");
-      toast.success(`Grade set to ${tempValue}`);
-    } catch (err) {
-      toast.error("Failed to set grade");
-    }
-  };
-
-  const handleLinkPhone = async () => {
-    if (!student || !tempValue) return;
-    try {
-      setStudent({ ...student, phone: tempValue });
-      setIsLinkPhoneOpen(false);
-      setTempValue("");
-      toast.success("Phone number updated");
-    } catch (err) {
-      toast.error("Failed to update phone number");
     }
   };
 
@@ -327,7 +329,7 @@ const StudentProfile = () => {
             </div>
           </div>
           <div className="flex gap-2">
-            {isEditing ? (
+            {canEdit && (isEditing ? (
               <Button onClick={handleSave}>
                 <Save className="w-4 h-4 mr-2" />
                 Save Changes
@@ -343,7 +345,7 @@ const StudentProfile = () => {
                   Delete
                 </Button>
               </>
-            )}
+            ))}
           </div>
         </div>
 
@@ -408,11 +410,11 @@ const StudentProfile = () => {
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="text-sm text-muted-foreground">First Name</label>
-                    <Input value={student.firstName} disabled={!isEditing} />
+                    <Input value={student.firstName} disabled={!isEditing} onChange={e=>setStudent({...student,firstName:e.target.value})} />
                   </div>
                   <div>
                     <label className="text-sm text-muted-foreground">Last Name</label>
-                    <Input value={student.lastName} disabled={!isEditing} />
+                    <Input value={student.lastName} disabled={!isEditing} onChange={e=>setStudent({...student,lastName:e.target.value})} />
                   </div>
                 </div>
               </CardContent>
@@ -427,11 +429,11 @@ const StudentProfile = () => {
               <CardContent className="space-y-4">
                 <div>
                   <label className="text-sm text-muted-foreground">Grade</label>
-                  <Input value={student.grade || "Not Set"} disabled />
+                  <Input value={student.grade} disabled={!isEditing} onChange={e=>setStudent({...student,grade:e.target.value})} />
                 </div>
                 <div>
                   <label className="text-sm text-muted-foreground">Class</label>
-                  <Input value={student.class || "Not Set"} disabled />
+                  {isEditing ? <select aria-label="Class" className="w-full border rounded p-2 bg-background" value={student.classId} onChange={e=>setStudent({...student,classId:e.target.value,class:String(classes.find(c=>String(c.id)===e.target.value)?.name??"")})}><option value="">Select class</option>{classes.map(c=><option key={String(c.id)} value={String(c.id)}>{String(c.name)}</option>)}</select> : <Input value={student.class || "Not Set"} disabled />}
                 </div>
               </CardContent>
             </Card>
@@ -473,60 +475,11 @@ const StudentProfile = () => {
             </Card>
           </TabsContent>
 
-          <TabsContent value="documents" className="space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg flex items-center gap-2">
-                  <FileText className="w-5 h-5" />
-                  Uploaded Documents
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {[
-                    { name: "Birth Certificate", icon: FileText },
-                    { name: "ID / Passport", icon: FileText },
-                    { name: "Previous School Report", icon: FileText },
-                    { name: "Transfer Letter", icon: FileText },
-                    { name: "Medical Records", icon: FileText },
-                  ].map((doc) => (
-                    <Card key={doc.name} className="border">
-                      <CardContent className="p-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-start gap-3 flex-1">
-                            <doc.icon className="w-5 h-5 text-blue-500 mt-1 flex-shrink-0" />
-                            <div className="flex-1 min-w-0">
-                              <p className="font-medium text-sm">{doc.name}</p>
-                              <p className="text-xs text-muted-foreground mt-1">No document uploaded</p>
-                            </div>
-                          </div>
-                          {isEditing ? (
-                            <Button variant="outline" size="sm">
-                              <Upload className="w-4 h-4" />
-                            </Button>
-                          ) : (
-                            <Badge variant="outline" className="text-xs">Not Available</Badge>
-                          )}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-                
-                {isEditing && (
-                  <div className="mt-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-                    <p className="text-sm text-blue-800">
-                      <span className="font-medium">Tip:</span> You can upload documents to keep your profile complete and up-to-date.
-                    </p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
+          <TabsContent value="documents"><PrivateDocuments entityType="student" entityId={student.id || ''}/></TabsContent>
         </Tabs>
 
         {/* Delete Confirmation Dialog */}
-        {showDeleteConfirm && !isEditing && (
+        {canEdit && showDeleteConfirm && !isEditing && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
             <div className="bg-white p-6 rounded-lg shadow-lg max-w-sm">
               <h2 className="text-lg font-bold mb-4">Confirm Delete</h2>

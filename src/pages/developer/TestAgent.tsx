@@ -45,9 +45,9 @@ interface TestResult {
   details?: {
     endpoint?: string;
     method?: string;
-    requestPayload?: any;
+    requestPayload?: unknown;
     responseStatus?: number;
-    responseBody?: any;
+    responseBody?: unknown;
     errorMessage?: string;
     stackTrace?: string;
   };
@@ -65,9 +65,9 @@ interface EndpointTest {
   name: string;
   endpoint: string;
   method: "GET" | "POST" | "PUT" | "DELETE";
-  payload?: any;
+  payload?: unknown;
   expectedStatus: number[];
-  validateResponse?: (data: any) => boolean;
+  validateResponse?: (data: Record<string, unknown>) => boolean;
 }
 
 const TestAgent = () => {
@@ -367,6 +367,8 @@ const TestAgent = () => {
     const menuItems = getMenuItemsForRole(role);
     const expectedItems: Record<UserRole, string[]> = {
       developer: ["Dashboard", "People", "Admissions", "Academics", "Finance", "Developer Tools"],
+      owner: ["Dashboard", "School Groups", "Platform Analytics"],
+      driver: ["Dashboard", "My driver profile"],
       master: ["Dashboard", "People", "Schools"],
       admin: ["Dashboard", "People", "Admissions", "Academics", "Finance", "Settings"],
       teacher: ["Dashboard", "My Students", "Academics", "Attendance"],
@@ -459,7 +461,7 @@ const TestAgent = () => {
           errorMessage: !isSuccess ? `Expected status ${test.expectedStatus.join(' or ')}, got ${response?.status}` : undefined,
         }
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       const duration = Date.now() - startTime;
       updateResult(resultId, {
         status: "fail",
@@ -469,8 +471,8 @@ const TestAgent = () => {
           endpoint: test.endpoint,
           method: test.method,
           requestPayload: test.payload,
-          errorMessage: error.message,
-          stackTrace: error.stack,
+          errorMessage: (error instanceof Error ? error.message : String(error)),
+          stackTrace: (error instanceof Error ? error.stack : undefined),
         }
       });
     }
@@ -537,12 +539,12 @@ const TestAgent = () => {
               message: "No refresh token returned from login - cannot test refresh endpoint" 
             });
           }
-        } catch (error: any) {
+        } catch (error: unknown) {
           addResult({ 
             category: "api", 
             name: "Auth Refresh", 
             status: "warning", 
-            message: `Auth Refresh: Could not get refresh token - ${error.message}` 
+            message: `Auth Refresh: Could not get refresh token - ${(error instanceof Error ? error.message : String(error))}`
           });
         }
       }
@@ -734,14 +736,14 @@ const TestAgent = () => {
           });
         }
 
-      } catch (error: any) {
+      } catch (error: unknown) {
         updateResult(createResultId, {
           status: "fail",
           message: `Create ${entity.name}: Network error`,
           duration: Date.now() - startCreate,
           details: {
-            errorMessage: error.message,
-            stackTrace: error.stack,
+            errorMessage: (error instanceof Error ? error.message : String(error)),
+            stackTrace: (error instanceof Error ? error.stack : undefined),
           }
         });
       }
@@ -796,13 +798,13 @@ const TestAgent = () => {
             }
           });
           
-        } catch (error: any) {
+        } catch (error: unknown) {
           updateResult(assocResultId, {
             status: "warning",
             message: `Associations Check ${item.entity}: Endpoint check failed`,
             duration: Date.now() - startAssoc,
             details: {
-              errorMessage: error.message,
+              errorMessage: (error instanceof Error ? error.message : String(error)),
             }
           });
         }
@@ -845,7 +847,7 @@ const TestAgent = () => {
             }
           });
           
-        } catch (error: any) {
+        } catch (error: unknown) {
           updateResult(deleteResultId, {
             status: "warning",
             message: `Delete ${item.entity}: Cleanup failed - network error`,
@@ -853,7 +855,7 @@ const TestAgent = () => {
             details: {
               endpoint: `${item.deleteEndpoint}/${item.id}`,
               method: "DELETE",
-              errorMessage: error.message,
+              errorMessage: (error instanceof Error ? error.message : String(error)),
             }
           });
         }
@@ -911,13 +913,13 @@ const TestAgent = () => {
           }
         });
         
-      } catch (error: any) {
+      } catch (error: unknown) {
         updateResult(refTestId, {
           status: "warning",
           message: `Referential Integrity ${test.entity}: Check unavailable`,
           duration: Date.now() - startRef,
           details: {
-            errorMessage: error.message,
+            errorMessage: (error instanceof Error ? error.message : String(error)),
           }
         });
       }
@@ -1142,7 +1144,7 @@ const TestAgent = () => {
           }
         });
         
-      } catch (error: any) {
+      } catch (error: unknown) {
         updateResult(resultId, {
           status: "fail",
           message: `${test.description}: Network error`,
@@ -1150,7 +1152,7 @@ const TestAgent = () => {
           details: {
             endpoint: test.endpoint,
             method: test.method,
-            errorMessage: error.message,
+            errorMessage: (error instanceof Error ? error.message : String(error)),
           }
         });
       }

@@ -4,6 +4,8 @@
  * MySQL/MariaDB Connection using PDO
  */
 
+require_once __DIR__ . '/environment.php';
+
 class Database {
     private static $instance = null;
     private $conn;
@@ -12,37 +14,25 @@ class Database {
     private $db_name;
     private $username;
     private $password;
+    private $port;
     private $charset = 'utf8mb4';
 
     private function __construct() {
-        // Use environment variables with fallbacks
-        // For local development with XAMPP, use academixy_local
-        // For production, use the production database
-        $isLocal = true; // Default to local for development
-        
-        if (getenv('APP_ENV') === 'production') {
-            $isLocal = false;
-        } elseif (isset($_SERVER['HTTP_HOST'])) {
-            $isLocal = (strpos($_SERVER['HTTP_HOST'], 'localhost') !== false ||
-                       strpos($_SERVER['HTTP_HOST'], '127.0.0.1') !== false);
+        foreach (['DB_HOST', 'DB_NAME', 'DB_USERNAME'] as $key) {
+            if (!getenv($key)) throw new RuntimeException("Missing required configuration: {$key}");
         }
-        
-        $this->host = getenv('DB_HOST') ?: 'localhost';
-        $this->db_name = $isLocal ? 'academixy_local' : (getenv('DB_NAME') ?: 'sxndfomx_academixy');
-        $this->username = $isLocal ? 'root' : (getenv('DB_USERNAME') ?: 'sxndfomx_academixy');
-        $this->password = $isLocal ? '' : (getenv('DB_PASSWORD') ?: 'AcademixyFromIeosuia2026');
+        $this->host = getenv('DB_HOST');
+        $this->db_name = getenv('DB_NAME');
+        $this->username = getenv('DB_USERNAME');
+        $this->password = getenv('DB_PASSWORD') !== false ? getenv('DB_PASSWORD') : '';
+        $this->port = filter_var(getenv('DB_PORT') ?: '3306', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+        if (!$this->port) throw new RuntimeException('Invalid DB_PORT.');
         
         $this->connect();
     }
 
     private function connect() {
-        // For local XAMPP, always use empty password
-        if ($this->host === 'localhost') {
-            $this->password = '';
-        }
-        
-        // Windows requires port - use 3307 for XAMPP MySQL to avoid conflict with system MySQL80 on 3306
-        $dsn = "mysql:host={$this->host};port=3307;dbname={$this->db_name};charset={$this->charset}";
+        $dsn = "mysql:host={$this->host};port={$this->port};dbname={$this->db_name};charset={$this->charset}";
         
         $options = [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
@@ -63,7 +53,7 @@ class Database {
 
         try {
             $this->conn = new PDO($dsn, $this->username, $this->password, $options);
-            error_log("Database connected successfully to {$this->db_name} on port 3307");
+            error_log("Database connection established on configured port {$this->port}");
             
             // Test connection with a simple query
             $this->conn->query("SELECT 1");

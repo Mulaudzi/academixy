@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect } from "react";
+import { useRequestLease } from '@/hooks/useRequestLease';
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -34,11 +35,18 @@ interface UserProfile {
 }
 
 export const UserAccountSettings = () => {
-  const { user } = useAuth();
+  const { user, currentSchoolId } = useAuth();
+  const userId = user?.id;
+  const scope = `${userId ?? 'anonymous'}:${currentSchoolId}`;
+  const begin = useRequestLease(scope);
+  const [profileScope, setProfileScope] = useState('');
+  const [profileError, setProfileError] = useState('');
+  const readerRef = useRef<FileReader | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [photoUncertain, setPhotoUncertain] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -56,39 +64,47 @@ export const UserAccountSettings = () => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isEditing, setIsEditing] = useState(false);
 
-  useEffect(() => {
-    if (user) {
-      fetchUserProfile();
-    }
-  }, [user?.id]);
-
-  const fetchUserProfile = async () => {
-    if (!user?.id) return;
-
-    setLoading(true);
+  const fetchUserProfile = useCallback(async (preserveEdits = false) => {
+    if (!userId) return;
+    const lease = begin();
+    if (!lease.current()) return;
+    // A server reload supersedes any queued local FileReader preview.
+    const previewLease = begin('preview');
+    previewLease.cancel();
+    previewLease.finish();
+    readerRef.current?.abort();
+    readerRef.current = null;
+    setLoading(true); setProfileError('');
     try {
-      // This would need an API endpoint to get full user profile
-      // For now, we'll use the existing user data from auth context
-      setProfile({
-        id: user.id,
-        first_name: user.first_name,
-        last_name: user.last_name,
-        email: user.email,
-        avatar: user.avatar,
-        phone: "",
-        bio: "",
-        title: "",
-      });
-      setPreviewImage(user.avatar || "");
+      const response = await api.getUserProfile<UserProfile>(userId, lease.signal);
+      const loaded = response.data;
+      if (!lease.current()) return;
+      setProfile(current => preserveEdits ? { ...current, avatar: loaded.avatar } : loaded); setProfileScope(scope); setPreviewImage('');
+      if (loaded.avatar) {
+        const url = new URL(loaded.avatar, window.location.origin);
+        if (url.origin !== window.location.origin) throw new Error('External avatar download refused');
+        const image = await fetch(url, {signal: lease.signal, headers:{Authorization:`Bearer ${api.getToken()}`}});
+        if (!image.ok) throw new Error('Avatar download failed');
+        const blob = await image.blob();
+        if (lease.current()) setPreviewImage(URL.createObjectURL(blob));
+      }
+      if (lease.current()) { setPhotoUncertain(false); setSelectedFile(null); }
     } catch (error) {
-      console.error("Failed to fetch user profile:", error);
-      toast.error("Failed to load profile");
+      if (lease.current()) { setProfileScope(scope); setProfileError(error instanceof Error ? error.message : 'Failed to load profile'); }
     } finally {
-      setLoading(false);
+      if (lease.current()) setLoading(false);
+      lease.finish();
     }
-  };
+  }, [userId, begin, scope]);
+  useEffect(() => {
+    setSelectedFile(null); setPreviewImage(''); setIsEditing(false); setUploading(false); setPhotoUncertain(false); setIsSaving(false); setUploadProgress(0);
+    void fetchUserProfile();
+    return () => readerRef.current?.abort();
+  }, [fetchUserProfile]);
+  useEffect(() => () => { if (previewImage.startsWith('blob:')) URL.revokeObjectURL(previewImage); }, [previewImage]);
 
   const handleImageSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+    if (uploading || isSaving || photoUncertain) return;
     const file = event.target.files?.[0];
     if (!file) return;
 
@@ -108,73 +124,75 @@ export const UserAccountSettings = () => {
     setSelectedFile(file);
 
     // Create preview
+    readerRef.current?.abort();
+    const lease = begin('preview');
     const reader = new FileReader();
+    readerRef.current = reader;
     reader.onloadend = () => {
-      setPreviewImage(reader.result as string);
+      if (lease.current() && typeof reader.result === 'string') setPreviewImage(reader.result);
+      lease.finish();
     };
     reader.readAsDataURL(file);
   };
 
   const handleUploadImage = async () => {
-    if (!selectedFile) return;
+    if (!selectedFile || uploading || isSaving || photoUncertain) return;
 
+    const lease = begin('upload');
+    if (!lease.current()) return;
     setUploading(true);
     setUploadProgress(0);
 
     try {
-      // Simulate upload progress
-      const progressInterval = setInterval(() => {
-        setUploadProgress((prev) => Math.min(prev + 10, 90));
-      }, 100);
-
       // Create FormData for file upload
       const formData = new FormData();
       formData.append("file", selectedFile);
-      formData.append("type", "avatar");
+      formData.append("entity_type", "user");
+      formData.append("entity_id", String(user?.id));
+      formData.append("file_category", "profile");
+      formData.append("access_level", "private");
       formData.append("user_id", user?.id?.toString() || "");
 
       // Upload to API
-      const response = await api.post("/api/upload", formData, {
-        headers: {
-          "Content-Type": "multipart/form-data",
-        },
-      });
+      const response = await api.uploadUserAvatar(userId!, formData, lease.signal);
 
-      clearInterval(progressInterval);
+      if (!lease.current()) return;
       setUploadProgress(100);
 
-      if (response.success) {
-        toast.success("Image uploaded successfully");
-        setProfile({ ...profile, avatar: response.data?.url });
+      if (response.success && typeof response.data?.url === 'string' && new RegExp(`^/api/users/${userId}/avatar/[0-9]+$`).test(response.data.url)) {
+        toast.success("Profile photo saved");
+        setProfile(current => ({ ...current, avatar: response.data?.url }));
         setSelectedFile(null);
-        setTimeout(() => {
-          setUploadProgress(0);
-        }, 500);
       } else {
-        toast.error(response.message || "Failed to upload image");
+        setPhotoUncertain(true);
       }
     } catch (error) {
-      console.error("Failed to upload image:", error);
-      toast.error("Failed to upload image");
+      if (lease.current()) setPhotoUncertain(true);
     } finally {
-      setUploading(false);
+      if (lease.current()) setUploading(false);
+      lease.finish();
     }
   };
 
   const handleCancelImageChange = () => {
+    begin('preview').cancel();
+    readerRef.current?.abort();
     setSelectedFile(null);
-    setPreviewImage(profile.avatar || "");
+    void fetchUserProfile();
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
   };
 
   const handleSaveProfile = async () => {
+    if (photoUncertain) return;
     if (!profile.first_name || !profile.last_name || !profile.email) {
       toast.error("First name, last name, and email are required");
       return;
     }
 
+    const lease = begin('save');
+    if (!lease.current()) return;
     setIsSaving(true);
     try {
       const response = await api.updateUserProfile(user?.id || 0, {
@@ -187,6 +205,7 @@ export const UserAccountSettings = () => {
         avatar: profile.avatar,
       });
 
+      if (!lease.current()) return;
       if (response.success) {
         toast.success("Profile updated successfully");
         setIsEditing(false);
@@ -194,10 +213,10 @@ export const UserAccountSettings = () => {
         toast.error(response.message || "Failed to update profile");
       }
     } catch (error) {
-      console.error("Failed to save profile:", error);
-      toast.error("Failed to save profile");
+      if (lease.current()) toast.error("Failed to save profile");
     } finally {
-      setIsSaving(false);
+      if (lease.current()) setIsSaving(false);
+      lease.finish();
     }
   };
 
@@ -205,7 +224,9 @@ export const UserAccountSettings = () => {
     return `${profile.first_name?.[0] || "U"}${profile.last_name?.[0] || "A"}`.toUpperCase();
   };
 
-  if (loading) {
+  if (!userId) return null;
+  if (profileScope === scope && profileError) return <div role="alert">{profileError}<Button onClick={() => void fetchUserProfile(photoUncertain)}>Retry profile</Button></div>;
+  if (loading || profileScope !== scope) {
     return (
       <div className="space-y-6">
         <Card>
@@ -254,6 +275,12 @@ export const UserAccountSettings = () => {
 
             {/* Upload Section */}
             <div className="flex-1 space-y-4">
+              {photoUncertain && (
+                <div role="alert" className="space-y-2">
+                  <p>We could not confirm whether your photo was saved. Reload your current photo before trying again.</p>
+                  <Button variant="outline" onClick={() => void fetchUserProfile(true)}>Reload current photo</Button>
+                </div>
+              )}
               {selectedFile ? (
                 <div className="space-y-4">
                   <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg">
@@ -278,7 +305,7 @@ export const UserAccountSettings = () => {
                   <div className="flex gap-2">
                     <Button
                       onClick={handleUploadImage}
-                      disabled={uploading}
+                      disabled={uploading || isSaving || photoUncertain}
                       className="gap-2"
                     >
                       {uploading ? (
@@ -296,7 +323,7 @@ export const UserAccountSettings = () => {
                     <Button
                       variant="outline"
                       onClick={handleCancelImageChange}
-                      disabled={uploading}
+                      disabled={uploading || isSaving || photoUncertain}
                       className="gap-2"
                     >
                       <X className="w-4 h-4" />
@@ -305,9 +332,10 @@ export const UserAccountSettings = () => {
                   </div>
                 </div>
               ) : (
-                <div
+                <button type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center cursor-pointer hover:border-gray-400 transition"
+                  disabled={uploading || isSaving || photoUncertain}
+                  className="w-full border-2 border-dashed border-gray-300 rounded-lg p-6 text-center cursor-pointer hover:border-gray-400 transition disabled:opacity-50"
                 >
                   <Camera className="w-8 h-8 mx-auto text-gray-400 mb-2" />
                   <p className="text-sm font-medium text-gray-700">
@@ -316,13 +344,16 @@ export const UserAccountSettings = () => {
                   <p className="text-xs text-gray-500 mt-1">
                     JPG, PNG, GIF or WebP (max 5MB)
                   </p>
-                </div>
+                  <p className="text-xs text-gray-500">Up to 4096 x 4096 pixels. Animated images use the first frame.</p>
+                </button>
               )}
 
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/gif,image/webp"
+                aria-label="Choose profile photo"
+                disabled={uploading || isSaving || photoUncertain}
                 onChange={handleImageSelect}
                 className="hidden"
               />
@@ -486,7 +517,7 @@ export const UserAccountSettings = () => {
               <div className="flex gap-2 pt-4 border-t">
                 <Button
                   onClick={handleSaveProfile}
-                  disabled={isSaving}
+                  disabled={isSaving || uploading || photoUncertain}
                   className="gap-2"
                 >
                   {isSaving ? (
@@ -507,7 +538,7 @@ export const UserAccountSettings = () => {
                     setIsEditing(false);
                     fetchUserProfile();
                   }}
-                  disabled={isSaving}
+                  disabled={isSaving || uploading}
                 >
                   Cancel
                 </Button>

@@ -1,11 +1,10 @@
 <?php
 
-namespace App\Controllers;
 
-use App\Config\Database;
-use App\Middleware\RBACMiddleware;
-use PDO;
-use Exception;
+require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../middleware/ModuleScope.php';
 
 class PayrollController
 {
@@ -16,10 +15,11 @@ class PayrollController
 
     public function __construct()
     {
-        $this->db = Database::getInstance();
-        $this->userId = $_SESSION['user_id'] ?? null;
-        $this->schoolId = $_SESSION['school_id'] ?? null;
-        $this->userRole = $_SESSION['role'] ?? null;
+        $user = ModuleScope::current();
+        $this->db = getDB();
+        $this->userId = $user['user_id'];
+        $this->schoolId = $user['school_id'];
+        $this->userRole = $user['role'];
     }
 
     /**
@@ -42,15 +42,15 @@ class PayrollController
 
         $sql = "SELECT pr.*, CONCAT(u.first_name, ' ', u.last_name) as employee_name
                 FROM payroll_records pr
-                LEFT JOIN users u ON pr.employee_id = u.id
+                LEFT JOIN users u ON pr.employee_id = u.id AND u.school_id = pr.school_id
                 {$where}
-                ORDER BY pr.employee_name ASC";
+                ORDER BY employee_name ASC";
 
         $stmt = $this->db->prepare($sql);
         $stmt->execute($bindings);
         $records = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return ApiResponse::wrap($records, 'payroll');
+        return $this->success($records);
     }
 
     /**
@@ -65,7 +65,7 @@ class PayrollController
         $stmt->execute([$schoolId]);
         $periods = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return ApiResponse::wrap($periods, 'payroll');
+        return $this->success($periods);
     }
 
     /**

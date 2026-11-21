@@ -139,7 +139,7 @@ export function EditDisciplineModal({
               <Label>Type</Label>
               <Select
                 value={formData.type}
-                onValueChange={(value: any) => setFormData({ ...formData, type: value })}
+                onValueChange={(value) => setFormData({ ...formData, type: value as typeof formData.type })}
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -201,7 +201,7 @@ export function EditDisciplineModal({
               <Label>Status</Label>
               <Select
                 value={formData.status}
-                onValueChange={(value: any) => setFormData({ ...formData, status: value })}
+                onValueChange={(value) => setFormData({ ...formData, status: value as typeof formData.status })}
               >
                 <SelectTrigger>
                   <SelectValue />

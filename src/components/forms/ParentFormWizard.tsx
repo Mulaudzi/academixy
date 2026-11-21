@@ -144,7 +144,7 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
     toast.success('Form populated with test data');
   };
 
-  const updateField = (field: keyof ParentFormData, value: any) => {
+  const updateField = <K extends keyof ParentFormData>(field: K, value: ParentFormData[K]) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
     if (stepErrors[field]) {
       setStepErrors(prev => ({ ...prev, [field]: null }));
@@ -415,7 +415,7 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
               </Select>
             </FormField>
             <div className="flex items-center gap-2">
-              <Checkbox id="primary" checked={formData.primaryContact} onCheckedChange={(c) => updateField("primaryContact", c)} />
+              <Checkbox id="primary" checked={formData.primaryContact} onCheckedChange={(c) => updateField("primaryContact", c === true)} />
               <Label htmlFor="primary">Primary contact for this student</Label>
             </div>
           </div>
@@ -470,15 +470,15 @@ export function ParentFormWizard({ onSubmit, onCancel, initialData, isEditing = 
             </FormField>
             <div className="space-y-3">
               <div className="flex items-center gap-2">
-                <Checkbox id="academic" checked={formData.receivesAcademicReports} onCheckedChange={(c) => updateField("receivesAcademicReports", c)} />
+                <Checkbox id="academic" checked={formData.receivesAcademicReports} onCheckedChange={(c) => updateField("receivesAcademicReports", c === true)} />
                 <Label htmlFor="academic">Receive academic reports and updates</Label>
               </div>
               <div className="flex items-center gap-2">
-                <Checkbox id="financial" checked={formData.receivesFinancialNotifications} onCheckedChange={(c) => updateField("receivesFinancialNotifications", c)} />
+                <Checkbox id="financial" checked={formData.receivesFinancialNotifications} onCheckedChange={(c) => updateField("receivesFinancialNotifications", c === true)} />
                 <Label htmlFor="financial">Receive financial notifications (invoices, payments)</Label>
               </div>
               <div className="flex items-center gap-2">
-                <Checkbox id="portal" checked={formData.portalEnabled} onCheckedChange={(c) => updateField("portalEnabled", c)} />
+                <Checkbox id="portal" checked={formData.portalEnabled} onCheckedChange={(c) => updateField("portalEnabled", c === true)} />
                 <Label htmlFor="portal">Enable parent portal access</Label>
               </div>
             </div>

@@ -1,0 +1,16 @@
+{
+  "name": "academixy/api",
+  "description": "Academixy PHP API runtime dependencies",
+  "type": "project",
+  "license": "proprietary",
+  "require": {
+    "php": "^8.3",
+    "phpmailer/phpmailer": "^6.10",
+    "tecnickcom/tcpdf": "^6.10"
+  },
+  "config": {
+    "allow-plugins": false,
+    "optimize-autoloader": true,
+    "sort-packages": true
+  }
+}

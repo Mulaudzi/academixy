@@ -1,126 +1,23 @@
-import { Page } from '@playwright/test';
-
-/**
- * Authentication utilities for testing with different user roles
- */
-
-interface UserCredentials {
-  email: string;
-  password: string;
-  role: string;
+import type { Page } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+export interface UserCredentials { email:string;password:string;role:string;id:number;code:string;school:number; }
+export const ROLE_CREDENTIALS:Record<string,UserCredentials>=process.env.ACADEMIXY_CHECKPOINT==='isolated-synthetic-v1'?JSON.parse(readFileSync('/runtime/checkpoint3-accounts.json','utf8')):{};
+export async function loginAs(page:Page,role:string):Promise<string>{
+ const account=ROLE_CREDENTIALS[role];if(!account||!account.email.endsWith('.test'))throw new Error('Synthetic role fixture required');
+ await page.goto('/login');await page.locator('input[type=email]').fill(account.email);await page.locator('input[type=password]').fill(account.password);
+ // A URL change precedes dashboard hydration. Leaving immediately can abort its
+ // initial fetch and surface a WebKit page error, hiding a real readiness gap.
+ const dataPath=['admin','master','developer','owner','teacher'].includes(account.role)?'/api/reports/core':account.role==='staff'?'/api/tasks':account.role==='driver'?'/api/drivers':'/api/students';
+ const ready=page.waitForResponse(r=>new URL(r.url()).pathname===dataPath&&r.request().method()==='GET');
+ await page.locator('button[type=submit]').click();await page.waitForURL('**/dashboard');
+ const response=await ready;expect(response.status()).toBe(200);expect((await response.json()).success).toBe(true);
+ await expect(page.getByRole('heading',{name:'Dashboard',exact:true})).toBeVisible();
+ await expect(page.getByRole('status').filter({hasText:'Loading school data'})).toHaveCount(0);
+ const token=await getAuthToken(page);if(!token)throw new Error('Authenticated session missing');return token;
 }
-
-const ROLE_CREDENTIALS: Record<string, UserCredentials> = {
-  admin: {
-    email: 'admin@academixy.com',
-    password: 'password',
-    role: 'admin',
-  },
-  developer: {
-    email: 'developer@academixy.com',
-    password: 'password',
-    role: 'developer',
-  },
-  teacher: {
-    email: 'teacher@academixy.com',
-    password: 'password',
-    role: 'teacher',
-  },
-  student: {
-    email: 'student@academixy.com',
-    password: 'password',
-    role: 'student',
-  },
-  parent: {
-    email: 'parent@academixy.com',
-    password: 'password',
-    role: 'parent',
-  },
-  staff: {
-    email: 'staff@academixy.com',
-    password: 'password',
-    role: 'staff',
-  },
-};
-
-/**
- * Login with a specific role
- */
-export async function loginAs(page: Page, role: string): Promise<string> {
-  const credentials = ROLE_CREDENTIALS[role.toLowerCase()];
-  
-  if (!credentials) {
-    throw new Error(`Unknown role: ${role}`);
-  }
-
-  // Navigate to login
-  await page.goto('/login');
-  
-  // Fill login form
-  await page.fill('input[type="email"]', credentials.email);
-  await page.fill('input[type="password"]', credentials.password);
-  
-  // Submit
-  await page.click('button[type="submit"]');
-  
-  // Wait for navigation to dashboard
-  await page.waitForNavigation({ waitUntil: 'networkidle' });
-  await page.waitForTimeout(500); // Small delay to ensure auth is processed
-  
-  // Extract and store token from localStorage
-  const token = await page.evaluate(() => {
-    return localStorage.getItem('auth_token') || '';
-  });
-  
-  return token;
-}
-
-/**
- * Logout current user
- */
-export async function logout(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    localStorage.removeItem('auth_token');
-    localStorage.removeItem('user');
-  });
-  
-  await page.goto('/login');
-}
-
-/**
- * Get current auth token
- */
-export async function getAuthToken(page: Page): Promise<string> {
-  return await page.evaluate(() => {
-    return localStorage.getItem('auth_token') || '';
-  });
-}
-
-/**
- * Check if user is authenticated
- */
-export async function isAuthenticated(page: Page): Promise<boolean> {
-  const token = await getAuthToken(page);
-  return !!token;
-}
-
-/**
- * Get current user info
- */
-export async function getCurrentUser(page: Page): Promise<any> {
-  return await page.evaluate(() => {
-    const userStr = localStorage.getItem('user');
-    return userStr ? JSON.parse(userStr) : null;
-  });
-}
-
-/**
- * Set auth token (for API calls)
- */
-export async function setAuthToken(page: Page, token: string): Promise<void> {
-  await page.evaluate((t) => {
-    localStorage.setItem('auth_token', t);
-  }, token);
-}
-
-export { ROLE_CREDENTIALS };
+export async function logout(page:Page){const token=await getAuthToken(page);if(token)await page.request.post('/api/auth/logout',{headers:{Authorization:'Bearer '+token},data:{refresh_token:await page.evaluate(()=>localStorage.getItem('refresh_token'))}});await page.evaluate(()=>{localStorage.clear();});await page.goto('/login');}
+export async function getAuthToken(page:Page){return page.evaluate(()=>localStorage.getItem('auth_token')??'');}
+export async function isAuthenticated(page:Page){return !!await getAuthToken(page);}
+export async function getCurrentUser(page:Page):Promise<unknown>{return page.evaluate(()=>JSON.parse(localStorage.getItem('user')??'null'));}
+export async function setAuthToken(page:Page,token:string){await page.evaluate(t=>localStorage.setItem('auth_token',t),token);}

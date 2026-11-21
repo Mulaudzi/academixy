@@ -1,171 +1,64 @@
 <?php
-
-require_once __DIR__ . '/../config/db.php';
-require_once __DIR__ . '/../middleware/RBACMiddleware.php';
-require_once __DIR__ . '/../services/ApiResponse.php';
-require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__.'/../config/db.php';
+require_once __DIR__.'/../middleware/RBACMiddleware.php';
+require_once __DIR__.'/../services/ApiResponse.php';
 
 class RoomController {
-    private $db;
-
-    public function __construct() {
-        $this->db = getDB();
+    private PDO $db;
+    public function __construct(){ $this->db=getDB(); }
+    private function row($identifier,int $school){
+        $key=ctype_digit((string)$identifier)&&strlen((string)$identifier)!==13?'id':'room_code';
+        $q=$this->db->prepare("SELECT * FROM rooms WHERE `$key`=? AND school_id=?");$q->execute([$identifier,$school]);return $q->fetch(PDO::FETCH_ASSOC);
     }
-
-    public function index($limit = 10, $offset = 0) {
-        $payload = RBACMiddleware::requirePermission('rooms.view');
-
-        $stmt = $this->db->prepare("
-            SELECT SQL_CALC_FOUND_ROWS r.*, 
-                   COALESCE(r.room_code, CONCAT('ROOM', r.id)) as room_code
-            FROM rooms r
-            WHERE r.school_id = ?
-            LIMIT ? OFFSET ?
-        ");
-        $stmt->execute([$payload['school_id'], $limit, $offset]);
-        $rooms = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-        $total = $this->db->query("SELECT FOUND_ROWS() as count")->fetch()['count'];
-
-        return ApiResponse::paginate($rooms, $total, $limit, $offset);
+    private function present(array $row):array{$row['status']=$row['is_available']?'active':'inactive';return $row;}
+    public function index(array $params=[]){
+        $user=RBACMiddleware::requirePermission('rooms.view');
+        foreach(['limit','page','offset']as$key)if(isset($params[$key])&&(!is_scalar($params[$key])||!ctype_digit((string)$params[$key])||(int)$params[$key]>1000000||($key!=='offset'&&(int)$params[$key]<1)))return ApiResponse::error('Invalid pagination',422);
+        $limit=min(100,(int)($params['limit']??10));$offset=isset($params['offset'])?(int)$params['offset']:(max(1,(int)($params['page']??1))-1)*$limit;
+        $where=['school_id=?'];$values=[$user['school_id']];
+        if(!empty($params['search'])){$where[]='(name LIKE ? OR building LIKE ?)';$values[]='%'.$params['search'].'%';$values[]='%'.$params['search'].'%';}
+        if(!empty($params['room_type'])){$where[]='room_type=?';$values[]=$params['room_type'];}
+        $status=$params['status']??'active';if(!in_array($status,['active','inactive','all'],true))return ApiResponse::error('Invalid status',422);
+        if($status!=='all'){$where[]='is_available=?';$values[]=(int)($status==='active');}
+        $condition=implode(' AND ',$where);$q=$this->db->prepare('SELECT COUNT(*) FROM rooms WHERE '.$condition);$q->execute($values);$total=(int)$q->fetchColumn();
+        $q=$this->db->prepare('SELECT * FROM rooms WHERE '.$condition.' ORDER BY id LIMIT '.$limit.' OFFSET '.$offset);$q->execute($values);
+        return ApiResponse::paginated(array_map([$this,'present'],$q->fetchAll(PDO::FETCH_ASSOC)),$total,(int)floor($offset/$limit)+1,$limit,'rooms');
     }
-
-    public function show($id) {
-        $payload = RBACMiddleware::requirePermission('rooms.view');
-
-        $stmt = $this->db->prepare("
-            SELECT r.*, 
-                   COALESCE(r.room_code, CONCAT('ROOM', r.id)) as room_code
-            FROM rooms r
-            WHERE r.id = ? AND r.school_id = ?
-        ");
-        $stmt->execute([$id, $payload['school_id']]);
-        $room = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if (!$room) {
-            return $this->error('Room not found', 404);
-        }
-
-        return ApiResponse::wrap($room);
+    public function show($id){
+        $user=RBACMiddleware::requirePermission('rooms.view');$row=$this->row($id,(int)$user['school_id']);
+        return $row?ApiResponse::wrap($this->present($row)):ApiResponse::error('Room not found',404);
     }
-
-    public function store($data) {
-        $payload = RBACMiddleware::requirePermission('rooms.create');
-
-        $required = ['name'];
-        foreach ($required as $field) {
-            if (empty($data[$field])) {
-                return $this->error("$field is required", 400);
-            }
-        }
-
-        $roomCode = $this->generateCode();
-
-        $stmt = $this->db->prepare("
-            INSERT INTO rooms (
-                school_id, name, room_type, building, floor,
-                capacity, room_code, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
-        ");
-        
-        $stmt->execute([
-            $payload['school_id'],
-            $data['name'],
-            $data['room_type'] ?? 'classroom',
-            $data['building'] ?? null,
-            $data['floor'] ?? null,
-            $data['capacity'] ?? 30,
-            $roomCode
-        ]);
-
-        $roomId = $this->db->lastInsertId();
-
-        $this->logAudit($payload['user_id'], 'room_create', "Created room: {$data['name']}");
-
-        // Fetch and return the created room with code
-        $stmt = $this->db->prepare("SELECT * FROM rooms WHERE id = ? AND school_id = ?");
-        $stmt->execute([$roomId, $payload['school_id']]);
-        $newRoom = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        return ApiResponse::wrap($newRoom, 'Room created successfully', 201);
+    private function validate(array $data,bool $create):?array{
+        if(($create&&!isset($data['name']))||(array_key_exists('name',$data)&&(!is_string($data['name'])||trim($data['name'])===''||strlen($data['name'])>100)))return ApiResponse::error('Name is required, maximum 100 characters',422);
+        if(isset($data['room_type'])&&!in_array($data['room_type'],['classroom','lab','hall','office','library','sports','other'],true))return ApiResponse::error('Invalid room type',422);
+        if(isset($data['capacity'])&&(!is_scalar($data['capacity'])||!ctype_digit((string)$data['capacity'])||(int)$data['capacity']<1||(int)$data['capacity']>10000))return ApiResponse::error('Capacity must be between 1 and 10000',422);
+        if(isset($data['status'])&&!in_array($data['status'],['active','inactive'],true))return ApiResponse::error('Invalid status',422);
+        foreach(['building'=>100,'floor'=>20,'notes'=>10000]as$key=>$max)if(isset($data[$key])&&(!is_string($data[$key])||strlen($data[$key])>$max))return ApiResponse::error('Invalid '.$key,422);
+        return null;
     }
-
-    public function update($id, $data) {
-        $payload = RBACMiddleware::requirePermission('rooms.update');
-
-        $stmt = $this->db->prepare("SELECT id FROM rooms WHERE id = ? AND school_id = ?");
-        $stmt->execute([$id, $payload['school_id']]);
-        if (!$stmt->fetch()) {
-            return $this->error('Room not found', 404);
-        }
-
-        $updateFields = [];
-        $params = [];
-
-        if (isset($data['name'])) {
-            $updateFields[] = "name = ?";
-            $params[] = $data['name'];
-        }
-        if (isset($data['room_type'])) {
-            $updateFields[] = "room_type = ?";
-            $params[] = $data['room_type'];
-        }
-        if (isset($data['capacity'])) {
-            $updateFields[] = "capacity = ?";
-            $params[] = $data['capacity'];
-        }
-        if (isset($data['status'])) {
-            $updateFields[] = "status = ?";
-            $params[] = $data['status'];
-        }
-
-        if (empty($updateFields)) {
-            return $this->error('No fields to update', 400);
-        }
-
-        $params[] = $id;
-        $params[] = $payload['school_id'];
-        $sql = "UPDATE rooms SET " . implode(", ", $updateFields) . " WHERE id = ? AND school_id = ?";
-        
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute($params);
-
-        $this->logAudit($payload['user_id'], 'room_update', "Updated room: $id");
-
-        return ApiResponse::wrap(['id' => $id], 'Room updated successfully');
+    public function store($data){
+        $user=RBACMiddleware::requirePermission('rooms.create');if($error=$this->validate($data,true))return $error;
+        // Codes are always generated by the server and protected by the canonical unique index.
+        for($attempt=0;$attempt<3;$attempt++)try{
+            $q=$this->db->prepare('INSERT INTO rooms(school_id,name,building,floor,room_type,capacity,notes,is_available,room_code) VALUES(?,?,?,?,?,?,?,?,?)');
+            $q->execute([$user['school_id'],trim($data['name']),$data['building']??null,$data['floor']??null,$data['room_type']??'classroom',$data['capacity']??40,$data['notes']??null,(int)(($data['status']??'active')==='active'),'r'.substr(bin2hex(random_bytes(6)),0,12)]);
+            $row=$this->row($this->db->lastInsertId(),(int)$user['school_id']);return ApiResponse::wrap($this->present($row),'Room created successfully',201);
+        }catch(PDOException $e){if(($e->errorInfo[1]??0)!==1062)throw $e;}
+        return ApiResponse::error('Unable to allocate unique room code',503);
     }
-
-    public function delete($id) {
-        $payload = RBACMiddleware::requirePermission('rooms.delete');
-
-        $stmt = $this->db->prepare("SELECT id FROM rooms WHERE id = ? AND school_id = ?");
-        $stmt->execute([$id, $payload['school_id']]);
-        if (!$stmt->fetch()) {
-            return $this->error('Room not found', 404);
-        }
-
-        $stmt = $this->db->prepare("UPDATE rooms SET status = 'inactive' WHERE id = ? AND school_id = ?");
-        $stmt->execute([$id, $payload['school_id']]);
-
-        $this->logAudit($payload['user_id'], 'room_delete', "Deleted room: $id");
-
-        return ApiResponse::wrap(null, 'Room deleted successfully');
+    public function update($id,$data){
+        $user=RBACMiddleware::requirePermission('rooms.update');$row=$this->row($id,(int)$user['school_id']);if(!$row)return ApiResponse::error('Room not found',404);
+        if($error=$this->validate($data,false))return $error;
+        if(array_key_exists('room_code',$data)||array_key_exists('room_id',$data))return ApiResponse::error('Room code is immutable',422);
+        $fields=[];$values=[];foreach(['name','building','floor','room_type','capacity','notes']as$key)if(array_key_exists($key,$data)){$fields[]="`$key`=?";$values[]=$data[$key];}
+        if(isset($data['status'])){$fields[]='is_available=?';$values[]=(int)($data['status']==='active');}
+        if(!$fields)return ApiResponse::error('No fields to update',422);
+        $values[]=$row['id'];$values[]=$user['school_id'];$q=$this->db->prepare('UPDATE rooms SET '.implode(',',$fields).' WHERE id=? AND school_id=?');$q->execute($values);
+        return ApiResponse::wrap($this->present($this->row($row['id'],(int)$user['school_id'])),'Room updated successfully');
     }
-
-    private function generateCode() {
-        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-        $code = '';
-        for ($i = 0; $i < 13; $i++) {
-            $code .= $chars[rand(0, strlen($chars) - 1)];
-        }
-        return $code;
-    }
-
-    private function logAudit($userId, $action, $details) {
-        $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
-    }
-
-    private function error($message, $code = 400) {
-        return ApiResponse::error($message, $code);
+    public function delete($id){
+        $user=RBACMiddleware::requirePermission('rooms.delete');$row=$this->row($id,(int)$user['school_id']);if(!$row)return ApiResponse::error('Room not found',404);
+        $q=$this->db->prepare('UPDATE rooms SET is_available=0 WHERE id=? AND school_id=?');$q->execute([$row['id'],$user['school_id']]);
+        return ApiResponse::wrap($this->present($this->row($row['id'],(int)$user['school_id'])),'Room archived successfully');
     }
 }

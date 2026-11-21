@@ -50,7 +50,8 @@ import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 
 interface FeeStructure {
-  entity_code: string;
+  id: string;
+  entity_code?: string;
   name: string;
   category: "tuition" | "transport" | "boarding" | "meals" | "books" | "activities" | "other";
   amount: number;
@@ -72,7 +73,7 @@ const initialFees: FeeStructure[] = [
   { id: "8", name: "Sports & Activities", category: "activities", amount: 2500, frequency: "annually", grades: [], mandatory: false, vatIncluded: true, status: "active" },
 ];
 
-const categoryIcons: Record<string, any> = {
+const categoryIcons: Record<string, import('lucide-react').LucideIcon> = {
   tuition: BookOpen,
   transport: Bus,
   boarding: Home,
@@ -169,7 +170,7 @@ const FeeStructures = () => {
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <Label>Category</Label>
-                    <Select value={newFee.category} onValueChange={v => setNewFee({ ...newFee, category: v as any })}>
+                    <Select value={newFee.category} onValueChange={v => setNewFee({ ...newFee, category: v as FeeStructure['category'] })}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="tuition">Tuition</SelectItem>
@@ -184,7 +185,7 @@ const FeeStructures = () => {
                   </div>
                   <div>
                     <Label>Frequency</Label>
-                    <Select value={newFee.frequency} onValueChange={v => setNewFee({ ...newFee, frequency: v as any })}>
+                    <Select value={newFee.frequency} onValueChange={v => setNewFee({ ...newFee, frequency: v as FeeStructure['frequency'] })}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="once">Once-off</SelectItem>
@@ -315,7 +316,7 @@ const FeeStructures = () => {
                 <div><Label>Fee Name</Label><Input value={editingFee.name} onChange={e => setEditingFee({ ...editingFee, name: e.target.value })} /></div>
                 <div><Label>Amount (R)</Label><Input type="number" value={editingFee.amount} onChange={e => setEditingFee({ ...editingFee, amount: parseFloat(e.target.value) || 0 })} /></div>
                 <div className="flex items-center justify-between"><Label>Status</Label>
-                  <Select value={editingFee.status} onValueChange={v => setEditingFee({ ...editingFee, status: v as any })}>
+                  <Select value={editingFee.status} onValueChange={v => setEditingFee({ ...editingFee, status: v as FeeStructure['status'] })}>
                     <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
                     <SelectContent><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem></SelectContent>
                   </Select>

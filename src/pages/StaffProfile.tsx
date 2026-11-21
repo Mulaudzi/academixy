@@ -1,5 +1,9 @@
+import { ProfileScope, type ProfileSession } from '@/components/core/ProfileScope';
+import { useProfileMutation } from '@/hooks/useProfileMutation';
+import { useRequestLease } from '@/hooks/useRequestLease';
+import { PrivateDocuments } from '@/components/core/PrivateDocuments';
 import { useState, useEffect } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   User,
   Mail,
@@ -32,7 +36,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 
 interface StaffData {
-  entity_code: string;
+  id: string;
   firstName: string;
   lastName: string;
   dateOfBirth: string;
@@ -57,9 +61,41 @@ interface StaffData {
   leaveBalance: { annual: number; sick: number; used: number };
   notes: string;
 }
+interface StaffWire {
+  id?: string | number;
+  first_name?: StaffData["firstName"];
+  last_name?: StaffData["lastName"];
+  date_of_birth?: StaffData["dateOfBirth"];
+  gender?: StaffData["gender"];
+  email?: StaffData["email"];
+  phone?: StaffData["phone"];
+  address?: StaffData["address"];
+  hire_date?: StaffData["hireDate"];
+  created_at?: string;
+  employee_id?: StaffData["employeeId"];
+  national_id?: StaffData["nationalId"];
+  department?: StaffData["department"];
+  position?: string;
+  reporting_to?: StaffData["reportingTo"];
+  status?: StaffData["status"];
+  photo?: StaffData["photo"];
+  qualifications?: StaffData["qualifications"] | string;
+  certifications?: StaffData["certifications"] | string;
+  responsibilities?: StaffData["responsibilities"] | string;
+  salary?: StaffData["salary"];
+  performance_reviews?: StaffData["performanceReviews"];
+  attendance?: StaffData["attendance"];
+  leave_balance?: StaffData["leaveBalance"];
+  notes?: StaffData["notes"];
+}
 
-const StaffProfile = () => {
-  const { id } = useParams();
+
+const StaffProfile = () => <ProfileScope>{session=><ScopedStaffProfile key={session.key} session={session}/>}</ProfileScope>;
+const ScopedStaffProfile = ({session}:{session:ProfileSession}) => {
+  const {id}=session;
+  const canEdit = ["admin","master","owner","developer"].includes(session.role);
+  const begin=useRequestLease(session.key), mutation=useProfileMutation('staff');
+  const current=(lease:ReturnType<typeof begin>)=>lease.current()&&api.getToken()===session.token;
   const navigate = useNavigate();
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -70,6 +106,7 @@ const StaffProfile = () => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const lease=begin('read');
     const fetchStaff = async () => {
       if (!id) return;
       
@@ -77,11 +114,12 @@ const StaffProfile = () => {
       setError(null);
       
       try {
-        const response = await api.getStaffMember(String(id));
+        const response = await api.get<{staff?:StaffWire} | StaffWire>(`/staff/${id}`,{signal:lease.signal});
+        if(!lease.current()||api.getToken()!==session.token)return;
         if (response.success && response.data) {
-          const data = (response.data as any).staff || response.data;
+          const data = ((response.data as { staff?: StaffWire }).staff || response.data) as StaffWire;
           setStaff({
-            id: String(data.entity_code || id),
+            id: String(data.id || id),
             firstName: data.first_name || '',
             lastName: data.last_name || '',
             dateOfBirth: data.date_of_birth || '',
@@ -93,14 +131,14 @@ const StaffProfile = () => {
             employeeId: data.employee_id || `EMP${id}`,
             nationalId: data.national_id || '',
             department: data.department || '',
-            role: data.role || 'Staff',
+            role: data.position || 'Staff',
             reportingTo: data.reporting_to || '',
             status: data.status || 'Active',
             photo: data.photo || '',
             qualifications: data.qualifications ? (typeof data.qualifications === 'string' ? JSON.parse(data.qualifications) : data.qualifications) : [],
             certifications: data.certifications ? (typeof data.certifications === 'string' ? data.certifications.split(',') : data.certifications) : [],
             responsibilities: data.responsibilities ? (typeof data.responsibilities === 'string' ? data.responsibilities.split(',') : data.responsibilities) : [],
-            salary: data.salary || { basic: 0, allowances: 0, deductions: 0, net: 0 },
+            salary: data.salary && typeof data.salary === 'object' && (['basic','allowances','deductions','net'] as const).every(key=>data.salary[key]!=null) ? data.salary : undefined,
             performanceReviews: data.performance_reviews || [],
             attendance: data.attendance || { present: 0, absent: 0, late: 0, percentage: 0 },
             leaveBalance: data.leave_balance || { annual: 0, sick: 0, used: 0 },
@@ -110,19 +148,22 @@ const StaffProfile = () => {
           setError('Staff member not found');
         }
       } catch (err) {
+        if(!lease.current()||api.getToken()!==session.token)return;
         console.error('Error fetching staff:', err);
         setError('Failed to load staff data');
       } finally {
-        setLoading(false);
+        if(lease.current()&&api.getToken()===session.token)setLoading(false);
       }
     };
 
-    fetchStaff();
-  }, [id]);
+    void fetchStaff();
+    return ()=>lease.cancel();
+  }, [id,begin,session.token]);
 
   const handleSave = async () => {
-    if (!staff) return;
-    
+    if (!staff||!canEdit||mutation.pending()||api.getToken()!==session.token) return;
+    const release=mutation.acquire();if(!release)return;const lease=begin('mutation');
+    if(!current(lease)){release();return;}
     setSaving(true);
     try {
       const response = await api.updateStaff(String(staff?.id || ''), {
@@ -131,13 +172,14 @@ const StaffProfile = () => {
         email: staff?.email,
         phone: staff?.phone,
         address: staff?.address,
-        date_of_birth: staff?.dateOfBirth,
-        gender: staff?.gender,
+        date_of_birth: staff?.dateOfBirth || undefined,
+        gender: staff?.gender || undefined,
         department: staff?.department,
-        role: staff?.role,
+        position: staff?.role,
         status: staff?.status,
       });
       
+      if(!current(lease))return;
       if (response.success) {
         setIsEditing(false);
         toast.success("Staff profile updated successfully");
@@ -145,32 +187,25 @@ const StaffProfile = () => {
         toast.error("Failed to update profile");
       }
     } catch (err) {
+      if(!current(lease))return;
       console.error('Error updating staff:', err);
       toast.error("Failed to update profile");
     } finally {
-      setSaving(false);
+      release();if(current(lease))setSaving(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!staff) return;
-    setIsDeleting(true);
+    if(!staff||!canEdit||isEditing||mutation.pending()||api.getToken()!==session.token)return;
+    const release=mutation.acquire();if(!release)return;const lease=begin('mutation');
+    if(!current(lease)){release();return;}setIsDeleting(true);
     try {
-      const response = await api.deleteStaff(String(staff.id || staff.entity_code));
-      if (response && response.success) {
-        toast.success("Staff member deleted successfully");
-        navigate("/dashboard/staff");
-      } else {
-        toast.error("Failed to delete staff member");
-        setShowDeleteConfirm(false);
-        setIsDeleting(false);
-      }
-    } catch (err) {
-      console.error("Error deleting staff:", err);
-      toast.error("Failed to delete staff member");
-      setShowDeleteConfirm(false);
-      setIsDeleting(false);
-    }
+      const response=await api.deleteStaff(String(staff.id));
+      if(!current(lease))return;
+      if(response?.success){toast.success("Staff member deleted successfully");navigate("/dashboard/staff");}
+      else toast.error("Failed to delete staff member");
+    }catch(err){if(current(lease)){console.error('Error deleting staff:',err);toast.error("Failed to delete staff member");}}
+    finally{release();if(current(lease)){setIsDeleting(false);setShowDeleteConfirm(false);}}
   };
 
   if (loading) {
@@ -250,23 +285,23 @@ const StaffProfile = () => {
             </div>
           </div>
           <div className="flex gap-2">
-            {isEditing ? (
-              <Button onClick={handleSave} disabled={saving}>
+            {canEdit && (isEditing ? (
+              <Button onClick={handleSave} disabled={saving || mutation.busy}>
                 {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
                 Save Changes
               </Button>
             ) : (
               <>
-                <Button variant="outline" onClick={() => setIsEditing(true)}>
+                <Button variant="outline" disabled={saving || isDeleting} onClick={() => {if(!mutation.owns())setIsEditing(true);}}>
                   <Edit className="w-4 h-4 mr-2" />
                   Edit Profile
                 </Button>
-                <Button variant="destructive" onClick={() => setShowDeleteConfirm(true)}>
+                <Button variant="destructive" disabled={mutation.busy} onClick={() => {if(!mutation.pending())setShowDeleteConfirm(true);}}>
                   <Trash2 className="w-4 h-4 mr-2" />
                   Delete
                 </Button>
               </>
-            )}
+            ))}
           </div>
         </div>
 
@@ -339,7 +374,7 @@ const StaffProfile = () => {
           <TabsList className="grid grid-cols-5 w-full max-w-3xl">
             <TabsTrigger value="personal">Personal</TabsTrigger>
             <TabsTrigger value="role">Role</TabsTrigger>
-            <TabsTrigger value="salary">Salary</TabsTrigger>
+            {staff.salary && <TabsTrigger value="salary">Salary</TabsTrigger>}
             <TabsTrigger value="performance">Performance</TabsTrigger>
             <TabsTrigger value="documents">Documents</TabsTrigger>
           </TabsList>
@@ -359,16 +394,16 @@ const StaffProfile = () => {
                       <label className="text-sm text-muted-foreground">First Name</label>
                       <Input 
                         value={staff.firstName} 
-                        disabled={!isEditing}
-                        onChange={(e) => setStaff({ ...staff, firstName: e.target.value })}
+                        disabled={!isEditing || saving || isDeleting}
+                        onChange={(e) => {if(!mutation.owns())setStaff({ ...staff, firstName: e.target.value });}}
                       />
                     </div>
                     <div>
                       <label className="text-sm text-muted-foreground">Last Name</label>
                       <Input 
                         value={staff.lastName} 
-                        disabled={!isEditing}
-                        onChange={(e) => setStaff({ ...staff, lastName: e.target.value })}
+                        disabled={!isEditing || saving || isDeleting}
+                        onChange={(e) => {if(!mutation.owns())setStaff({ ...staff, lastName: e.target.value });}}
                       />
                     </div>
                   </div>
@@ -378,22 +413,22 @@ const StaffProfile = () => {
                       <Input 
                         type="date" 
                         value={staff.dateOfBirth} 
-                        disabled={!isEditing}
-                        onChange={(e) => setStaff({ ...staff, dateOfBirth: e.target.value })}
+                        disabled={!isEditing || saving || isDeleting}
+                        onChange={(e) => {if(!mutation.owns())setStaff({ ...staff, dateOfBirth: e.target.value });}}
                       />
                     </div>
                     <div>
                       <label className="text-sm text-muted-foreground">Gender</label>
                       <Input 
                         value={staff.gender} 
-                        disabled={!isEditing}
-                        onChange={(e) => setStaff({ ...staff, gender: e.target.value })}
+                        disabled={!isEditing || saving || isDeleting}
+                        onChange={(e) => {if(!mutation.owns())setStaff({ ...staff, gender: e.target.value });}}
                       />
                     </div>
                   </div>
                   <div>
                     <label className="text-sm text-muted-foreground">National ID</label>
-                    <Input value={staff.nationalId} disabled={!isEditing} />
+                    <Input value={staff.nationalId} disabled={!isEditing || saving || isDeleting} />
                   </div>
                 </CardContent>
               </Card>
@@ -410,24 +445,24 @@ const StaffProfile = () => {
                     <label className="text-sm text-muted-foreground">Email</label>
                     <Input 
                       value={staff.email} 
-                      disabled={!isEditing}
-                      onChange={(e) => setStaff({ ...staff, email: e.target.value })}
+                      disabled={!isEditing || saving || isDeleting}
+                      onChange={(e) => {if(!mutation.owns())setStaff({ ...staff, email: e.target.value });}}
                     />
                   </div>
                   <div>
                     <label className="text-sm text-muted-foreground">Phone</label>
                     <Input 
                       value={staff.phone} 
-                      disabled={!isEditing}
-                      onChange={(e) => setStaff({ ...staff, phone: e.target.value })}
+                      disabled={!isEditing || saving || isDeleting}
+                      onChange={(e) => {if(!mutation.owns())setStaff({ ...staff, phone: e.target.value });}}
                     />
                   </div>
                   <div>
                     <label className="text-sm text-muted-foreground">Address</label>
                     <Input 
                       value={staff.address} 
-                      disabled={!isEditing}
-                      onChange={(e) => setStaff({ ...staff, address: e.target.value })}
+                      disabled={!isEditing || saving || isDeleting}
+                      onChange={(e) => {if(!mutation.owns())setStaff({ ...staff, address: e.target.value });}}
                     />
                   </div>
                 </CardContent>
@@ -449,21 +484,21 @@ const StaffProfile = () => {
                     <label className="text-sm text-muted-foreground">Department</label>
                     <Input 
                       value={staff.department} 
-                      disabled={!isEditing}
-                      onChange={(e) => setStaff({ ...staff, department: e.target.value })}
+                      disabled={!isEditing || saving || isDeleting}
+                      onChange={(e) => {if(!mutation.owns())setStaff({ ...staff, department: e.target.value });}}
                     />
                   </div>
                   <div>
                     <label className="text-sm text-muted-foreground">Role</label>
                     <Input 
                       value={staff.role} 
-                      disabled={!isEditing}
-                      onChange={(e) => setStaff({ ...staff, role: e.target.value })}
+                      disabled={!isEditing || saving || isDeleting}
+                      onChange={(e) => {if(!mutation.owns())setStaff({ ...staff, role: e.target.value });}}
                     />
                   </div>
                   <div>
                     <label className="text-sm text-muted-foreground">Reporting To</label>
-                    <Input value={staff.reportingTo} disabled={!isEditing} />
+                    <Input value={staff.reportingTo} disabled={!isEditing || saving || isDeleting} />
                   </div>
                   <div>
                     <label className="text-sm text-muted-foreground">Hire Date</label>
@@ -531,6 +566,7 @@ const StaffProfile = () => {
             </div>
           </TabsContent>
 
+          {staff.salary && (
           <TabsContent value="salary" className="space-y-6">
             <Card>
               <CardHeader>
@@ -561,6 +597,7 @@ const StaffProfile = () => {
               </CardContent>
             </Card>
           </TabsContent>
+          )}
 
           <TabsContent value="performance" className="space-y-6">
             <Card>
@@ -606,59 +643,11 @@ const StaffProfile = () => {
             )}
           </TabsContent>
 
-          <TabsContent value="documents" className="space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg flex items-center gap-2">
-                  <FileText className="w-5 h-5" />
-                  Uploaded Documents
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {[
-                    { name: "CV / Resume", icon: FileText },
-                    { name: "ID Document", icon: FileText },
-                    { name: "Police Clearance", icon: FileText },
-                    { name: "Employment Contract", icon: FileText },
-                  ].map((doc) => (
-                    <Card key={doc.name} className="border">
-                      <CardContent className="p-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-start gap-3 flex-1">
-                            <doc.icon className="w-5 h-5 text-blue-500 mt-1 flex-shrink-0" />
-                            <div className="flex-1 min-w-0">
-                              <p className="font-medium text-sm">{doc.name}</p>
-                              <p className="text-xs text-muted-foreground mt-1">No document uploaded</p>
-                            </div>
-                          </div>
-                          {isEditing ? (
-                            <Button variant="outline" size="sm">
-                              <Upload className="w-4 h-4" />
-                            </Button>
-                          ) : (
-                            <Badge variant="outline" className="text-xs">Not Available</Badge>
-                          )}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-                
-                {isEditing && (
-                  <div className="mt-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-                    <p className="text-sm text-blue-800">
-                      <span className="font-medium">Tip:</span> You can upload documents to keep your profile complete and up-to-date.
-                    </p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
+          <TabsContent value="documents"><PrivateDocuments entityType="staff" entityId={staff.id || ''}/></TabsContent>
         </Tabs>
 
         {/* Delete Confirmation Dialog */}
-        {showDeleteConfirm && !isEditing && (
+        {canEdit && showDeleteConfirm && !isEditing && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
             <div className="bg-white p-6 rounded-lg shadow-lg max-w-sm">
               <h2 className="text-lg font-bold mb-4">Confirm Delete</h2>
@@ -669,14 +658,14 @@ const StaffProfile = () => {
                 <Button
                   variant="outline"
                   onClick={() => setShowDeleteConfirm(false)}
-                  disabled={isDeleting}
+                  disabled={isDeleting || mutation.busy}
                 >
                   Cancel
                 </Button>
                 <Button
                   variant="destructive"
                   onClick={handleDelete}
-                  disabled={isDeleting}
+                  disabled={isDeleting || mutation.busy}
                   className="gap-2"
                 >
                   {isDeleting && <Loader2 className="w-4 h-4 animate-spin" />}

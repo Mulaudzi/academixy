@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "@/config/constants";
 import { useState } from "react";
 import { motion } from "framer-motion";
 import {
@@ -53,13 +54,13 @@ const ApiTester = () => {
   const [method, setMethod] = useState("GET");
   const [endpoint, setEndpoint] = useState("/students");
   const [requestBody, setRequestBody] = useState("{}");
-  const [response, setResponse] = useState<any>(null);
+  const [response, setResponse] = useState<unknown>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [responseTime, setResponseTime] = useState<number | null>(null);
   const [history, setHistory] = useState<RequestHistory[]>([]);
   const { toast } = useToast();
 
-  const baseUrl = "https://www.academixy.com/api";
+  const baseUrl = API_BASE_URL;
 
   const handleSendRequest = async () => {
     setIsLoading(true);
@@ -114,12 +115,12 @@ const ApiTester = () => {
         description: `Status: ${res.status} | Time: ${duration}ms`,
         variant: res.ok ? "default" : "destructive",
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       setResponseTime(Date.now() - startTime);
-      setResponse({ error: error.message || "Network error" });
+      setResponse({ error: (error instanceof Error ? error.message : String(error)) || "Network error" });
       toast({
         title: "Request Failed",
-        description: error.message || "Unable to connect to API",
+        description: (error instanceof Error ? error.message : String(error)) || "Unable to connect to API",
         variant: "destructive",
       });
     } finally {

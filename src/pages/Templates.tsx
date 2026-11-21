@@ -52,7 +52,8 @@ import api from "@/lib/api";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 interface Template {
-  entity_code: string;
+  id: number;
+  entity_code?: string;
   name: string;
   type: "sms" | "email";
   subject?: string;
@@ -90,7 +91,7 @@ const Templates = () => {
       // Get school_id from auth context or localStorage
       const token = localStorage.getItem('auth_token');
       const schoolId = 1; // Default, should be from context
-      const response = await api.getTemplates(schoolId);
+      const response = await api.getTemplates<{templates: Template[]}>(schoolId);
       if (response.success && response.data?.templates) {
         setTemplates(response.data.templates);
       } else if (Array.isArray(response.data)) {
@@ -98,7 +99,7 @@ const Templates = () => {
       } else {
         toast.error("Failed to load templates");
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Error loading templates:", error);
       toast.error("Failed to load templates");
     } finally {
@@ -143,7 +144,7 @@ const Templates = () => {
       } else {
         toast.error(response.message || "Failed to create template");
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Error creating template:", error);
       toast.error("Failed to create template");
     } finally {
@@ -161,7 +162,7 @@ const Templates = () => {
       } else {
         toast.error("Failed to delete template");
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Error deleting template:", error);
       toast.error("Failed to delete template");
     }
@@ -194,7 +195,7 @@ const Templates = () => {
                     <div className="grid grid-cols-2 gap-4">
                       <div><Label>Template Name</Label><Input value={newTemplate.name} onChange={e => setNewTemplate({ ...newTemplate, name: e.target.value })} placeholder="e.g., Fee Reminder" /></div>
                       <div><Label>Type</Label>
-                        <Select value={newTemplate.type} onValueChange={v => setNewTemplate({ ...newTemplate, type: v as any })}>
+                        <Select value={newTemplate.type} onValueChange={v => setNewTemplate({ ...newTemplate, type: v as typeof newTemplate.type })}>
                           <SelectTrigger><SelectValue /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="sms">SMS</SelectItem>

@@ -1,48 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import { useRequestLease } from '@/hooks/useRequestLease';
+import { useAuth } from '@/contexts/AuthContext';
+interface EndpointStatus { path: string; method: string; category: string; status: string; responseTime: number | null }
+interface SystemStatus { backend: string; database: string; frontend: string; allEndpoints: EndpointStatus[]; lastChecked?: string }
+import React, { useState, useEffect, useCallback } from 'react';
 import { CheckCircle, AlertCircle, Clock, Database, Code, Server } from 'lucide-react';
 
-export default function SystemStatusDashboard() {
-  const [status, setStatus] = useState<any>({
-    backend: 'loading',
-    database: 'loading',
-    frontend: 'loading',
-    allEndpoints: []
-  });
-
-  useEffect(() => {
-    checkSystemStatus();
-  }, []);
-
-  const checkSystemStatus = async () => {
-    try {
-      // Check backend health
-      const healthRes = await fetch('/api/health');
-      const backendStatus = healthRes.ok ? 'operational' : 'failed';
-
-      // Check database
-      const dbRes = await fetch('/api/transportation/drivers?limit=1');
-      const dbStatus = dbRes.ok ? 'connected' : 'disconnected';
-
-      // Check frontend
-      const frontendStatus = 'operational';
-
-      // Verify all endpoints
-      const endpoints = await verifyAllEndpoints();
-
-      setStatus({
-        backend: backendStatus,
-        database: dbStatus,
-        frontend: frontendStatus,
-        allEndpoints: endpoints,
-        lastChecked: new Date().toLocaleString()
-      });
-    } catch (error) {
-      console.error('Status check error:', error);
-      setStatus(prev => ({ ...prev, backend: 'error', database: 'error' }));
-    }
-  };
-
-  const verifyAllEndpoints = async () => {
+const verifyAllEndpoints = () => {
     const endpoints = [
       // Driver Endpoints
       { path: '/api/transportation/drivers', method: 'GET', category: 'Driver' },
@@ -88,10 +51,32 @@ export default function SystemStatusDashboard() {
     // In production, these would actually be tested
     return endpoints.map(ep => ({
       ...ep,
-      status: 'verified',
-      responseTime: Math.random() * 500
+      status: 'not tested',
+      responseTime: null as number | null
     }));
   };
+
+
+export default function SystemStatusDashboard() {
+  const {user,currentSchoolId}=useAuth();
+  const begin=useRequestLease(`${user?.id ?? 'anonymous'}:${currentSchoolId}`);
+  const [status, setStatus] = useState<SystemStatus>({
+    backend: 'loading',
+    database: 'loading',
+    frontend: 'loading',
+    allEndpoints: []
+  });
+
+  const checkSystemStatus = useCallback(async () => {
+    const lease=begin();
+    try {
+      const healthRes=await fetch('/api/health',{signal:lease.signal});
+      const health=await healthRes.json();
+      if (lease.current()) setStatus({backend:healthRes.ok?'operational':'failed',database:health.data?.checks?.database?.status==='pass'?'connected':'disconnected',frontend:'operational',allEndpoints:verifyAllEndpoints(),lastChecked:new Date().toLocaleString()});
+    } catch(error) {if(lease.current())setStatus({backend:'error',database:'error',frontend:'operational',allEndpoints:verifyAllEndpoints()});}
+    finally {lease.finish();}
+  }, [begin]);
+  useEffect(() => {void checkSystemStatus();},[checkSystemStatus]);
 
   const getStatusIcon = (statusValue: string) => {
     switch (statusValue) {
@@ -120,7 +105,7 @@ export default function SystemStatusDashboard() {
     }
   };
 
-  const endpointsByCategory = status.allEndpoints.reduce((acc: any, ep: any) => {
+  const endpointsByCategory = status.allEndpoints.reduce<Record<string, EndpointStatus[]>>((acc, ep) => {
     if (!acc[ep.category]) acc[ep.category] = [];
     acc[ep.category].push(ep);
     return acc;
@@ -180,14 +165,14 @@ export default function SystemStatusDashboard() {
         <h2 className="text-xl font-bold text-gray-800 mb-4">Frontend Components</h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {[
-            { name: 'Driver Dashboard', components: ['Dashboard', 'Schedule', 'Roster', 'CheckIn', 'Metrics'], status: 'operational' },
-            { name: 'Parent Dashboard', components: ['Dashboard', 'Status', 'DoNotPickup', 'Notifications', 'ErrorBoundary'], status: 'operational' },
-            { name: 'Admin Dashboard', components: ['Dashboard', 'Routes', 'Students', 'Payroll', 'Incidents'], status: 'operational' }
+            { name: 'Driver Dashboard', components: ['Dashboard', 'Schedule', 'Roster', 'CheckIn', 'Metrics'], status: 'not tested' },
+            { name: 'Parent Dashboard', components: ['Dashboard', 'Status', 'DoNotPickup', 'Notifications', 'ErrorBoundary'], status: 'not tested' },
+            { name: 'Admin Dashboard', components: ['Dashboard', 'Routes', 'Students', 'Payroll', 'Incidents'], status: 'not tested' }
           ].map((dashboard, idx) => (
             <div key={idx} className="border border-gray-200 rounded-lg p-4">
               <div className="flex items-center space-x-2 mb-2">
-                <CheckCircle size={16} className="text-green-600" />
-                <h3 className="font-semibold text-gray-800">{dashboard.name}</h3>
+                <Clock size={16} className="text-gray-500" />
+                <h3 className="font-semibold text-gray-800">{dashboard.name} - not tested</h3>
               </div>
               <ul className="text-xs text-gray-600 space-y-1 ml-6">
                 {dashboard.components.map((comp, i) => (
@@ -203,11 +188,11 @@ export default function SystemStatusDashboard() {
       <div className="bg-white border border-gray-200 rounded-lg p-6">
         <h2 className="text-xl font-bold text-gray-800 mb-4">API Endpoints by Category</h2>
         <div className="space-y-4">
-          {Object.entries(endpointsByCategory).map(([category, endpoints]: [string, any]) => (
+          {Object.entries(endpointsByCategory).map(([category, endpoints]: [string, EndpointStatus[]]) => (
             <div key={category} className="border border-gray-200 rounded-lg p-4">
               <h3 className="font-semibold text-gray-800 mb-2">{category} ({endpoints.length})</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                {endpoints.map((ep: any, idx: number) => (
+                {endpoints.map((ep, idx: number) => (
                   <div key={idx} className="flex items-center justify-between text-xs bg-gray-50 p-2 rounded">
                     <div className="font-mono text-gray-700">{ep.path}</div>
                     <div className="flex items-center space-x-2">
@@ -219,7 +204,7 @@ export default function SystemStatusDashboard() {
                       }`}>
                         {ep.method}
                       </span>
-                      <CheckCircle size={14} className="text-green-600" />
+                      <span className="text-xs text-gray-500">Not tested</span>
                     </div>
                   </div>
                 ))}
@@ -234,43 +219,43 @@ export default function SystemStatusDashboard() {
         <h2 className="text-xl font-bold text-gray-800 mb-4">Feature Verification</h2>
         <div className="space-y-3">
           {[
-            { feature: 'Real-time GPS Tracking', status: 'verified' },
-            { feature: 'Photo-based Identity Verification', status: 'verified' },
-            { feature: 'Parent-Driver Communication', status: 'verified' },
-            { feature: 'Do-Not-Pickup Requests', status: 'verified' },
-            { feature: 'Driver Performance Metrics', status: 'verified' },
-            { feature: 'Payroll Management & Export', status: 'verified' },
-            { feature: 'Incident Tracking & Resolution', status: 'verified' },
-            { feature: 'Bulk Student Assignment', status: 'verified' },
-            { feature: 'Error Handling & Display', status: 'verified' },
-            { feature: 'Complete RBAC Integration', status: 'verified' }
+            { feature: 'Real-time GPS Tracking', status: 'not tested' },
+            { feature: 'Photo-based Identity Verification', status: 'not tested' },
+            { feature: 'Parent-Driver Communication', status: 'not tested' },
+            { feature: 'Do-Not-Pickup Requests', status: 'not tested' },
+            { feature: 'Driver Performance Metrics', status: 'not tested' },
+            { feature: 'Payroll Management & Export', status: 'not tested' },
+            { feature: 'Incident Tracking & Resolution', status: 'not tested' },
+            { feature: 'Bulk Student Assignment', status: 'not tested' },
+            { feature: 'Error Handling & Display', status: 'not tested' },
+            { feature: 'Complete RBAC Integration', status: 'not tested' }
           ].map((feature, idx) => (
             <div key={idx} className="flex items-center justify-between p-3 border border-gray-200 rounded">
               <span className="font-semibold text-gray-800">{feature.feature}</span>
               <div className="flex items-center space-x-2">
-                <CheckCircle size={18} className="text-green-600" />
-                <span className="text-sm text-green-600 font-semibold">{feature.status}</span>
+                <Clock size={18} className="text-gray-500" />
+                <span className="text-sm text-gray-600 font-semibold">{feature.status}</span>
               </div>
             </div>
           ))}
         </div>
       </div>
 
-      {/* All Operations Working */}
+      {/* Independent verification required */}
       <div className="bg-green-50 border border-green-200 rounded-lg p-6">
         <div className="flex items-start space-x-3">
           <CheckCircle size={24} className="text-green-600 flex-shrink-0" />
           <div>
-            <h3 className="font-bold text-green-800 text-lg">All Systems Operational</h3>
+            <h3 className="font-bold text-green-800 text-lg">Availability is not workflow acceptance</h3>
             <ul className="text-sm text-green-700 mt-2 space-y-1">
-              <li>✓ All 25+ API endpoints verified and working</li>
-              <li>✓ Complete CRUD operations (Create, Read, Update, Delete) functional</li>
-              <li>✓ File upload system verified</li>
-              <li>✓ All frontend components rendering correctly</li>
-              <li>✓ Error handling integrated across all pages</li>
-              <li>✓ Real-time tracking and notifications working</li>
-              <li>✓ Database connectivity confirmed</li>
-              <li>✓ All user workflows tested and validated</li>
+              <li>Endpoint catalogue only; these operations are not executed by this panel</li>
+              <li>CRUD acceptance comes from independent HTTP/database tests</li>
+              <li>Private upload acceptance requires the independent storage and browser suites</li>
+              <li>This panel does not certify frontend rendering</li>
+              <li>Error handling requires targeted lifecycle tests</li>
+              <li>Tracking and delivery are not verified by this panel</li>
+              <li>The health response reports only coarse database availability</li>
+              <li>Uncovered user workflows remain open</li>
             </ul>
           </div>
         </div>

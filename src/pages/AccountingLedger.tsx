@@ -35,7 +35,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 
 interface LedgerEntry {
-  entity_code: string;
+  id: string;
+  entity_code?: string;
   date: string;
   reference: string;
   description: string;

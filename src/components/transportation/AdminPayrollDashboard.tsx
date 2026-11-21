@@ -1,8 +1,9 @@
+interface PayrollDisplayRow { id: number; driver_name: string; base_pay: number; bonus: number; deductions: number; hours: number; total_amount: number; trips_count: number; status: string; }
 import React, { useState, useEffect } from 'react';
 import { DollarSign, Download, Check } from 'lucide-react';
 
 export default function AdminPayrollDashboard() {
-  const [payrollData, setPayrollData] = useState<any[]>([]);
+  const [payrollData, setPayrollData] = useState<PayrollDisplayRow[]>([]);
   const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0, 7));
   const [loading, setLoading] = useState(false);
 

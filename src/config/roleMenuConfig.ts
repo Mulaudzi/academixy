@@ -32,6 +32,7 @@ import {
   Send,
 } from "lucide-react";
 import { UserRole } from "@/contexts/AuthContext";
+import { isOptionalModulePathAvailable } from "@/config/moduleAvailability";
 
 export interface MenuItem {
   icon: LucideIcon;
@@ -42,11 +43,12 @@ export interface MenuItem {
 }
 
 export const menuItems: MenuItem[] = [
+  {icon:Bus,label:'My driver profile',href:'/dashboard/driver-profile',roles:['driver']},
   { 
     icon: LayoutDashboard, 
     label: "Dashboard", 
     href: "/dashboard",
-    roles: ["developer", "owner", "master", "admin", "teacher", "student", "parent", "staff"],
+    roles: ["developer", "owner", "master", "admin", "teacher", "student", "parent", "staff", "driver"],
   },
   // Owner-specific: Platform Management
   {
@@ -120,8 +122,7 @@ export const menuItems: MenuItem[] = [
     label: "Audit",
     roles: ["master"],
     children: [
-      { label: "User Audit", href: "/dashboard/notification-logs" },
-      { label: "Activity Logs", href: "/dashboard/notification-logs" },
+      { label: "Activity Logs", href: "/dashboard/activity/full" },
     ],
   },
   {
@@ -153,7 +154,6 @@ export const menuItems: MenuItem[] = [
     roles: ["teacher"],
     children: [
       { label: "Class Students", href: "/dashboard/students" },
-      { label: "Parent Contacts", href: "/dashboard/parents" },
     ],
   },
   { 
@@ -309,7 +309,6 @@ export const menuItems: MenuItem[] = [
       { label: "Library", href: "/dashboard/library" },
       { label: "Transport", href: "/dashboard/transport" },
       { label: "Events", href: "/dashboard/events" },
-      { label: "Health Records", href: "/dashboard/health" },
       { label: "Discipline", href: "/dashboard/discipline" },
     ],
   },
@@ -373,7 +372,6 @@ export const menuItems: MenuItem[] = [
       { label: "My Tasks", href: "/dashboard/tasks" },
       { label: "Collaborate Hub", href: "/dashboard/tasks" },
       { label: "Resource Inventory", href: "/dashboard/library" },
-      { label: "Health Records", href: "/dashboard/health" },
     ],
   },
   {
@@ -394,14 +392,6 @@ export const menuItems: MenuItem[] = [
       { label: "Alumni", href: "/dashboard/alumni" },
       { label: "Reports", href: "/dashboard/reports" },
       { label: "Analytics", href: "/dashboard/analytics" },
-    ],
-  },
-  {
-    icon: TrendingUp,
-    label: "Reports",
-    roles: ["staff"],
-    children: [
-      { label: "View Reports", href: "/dashboard/reports" },
     ],
   },
   // My Profile for all personal roles
@@ -433,7 +423,7 @@ export const menuItems: MenuItem[] = [
   {
     icon: HelpCircle,
     label: "Help Center",
-    href: "/dashboard/help",
+    href: "/help-center",
     roles: ["student"],
   },
   // Settings - role specific
@@ -483,5 +473,11 @@ export const menuItems: MenuItem[] = [
 ];
 
 export const getMenuItemsForRole = (role: UserRole): MenuItem[] => {
-  return menuItems.filter(item => item.roles.includes(role));
+  return menuItems
+    .filter(item => item.roles.includes(role))
+    .map(item => ({
+      ...item,
+      children: item.children?.filter(child => isOptionalModulePathAvailable(child.href)),
+    }))
+    .filter(item => (!item.href || isOptionalModulePathAvailable(item.href)) && (item.href || (item.children?.length ?? 0) > 0));
 };

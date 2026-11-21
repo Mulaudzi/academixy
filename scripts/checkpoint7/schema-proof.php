@@ -1,0 +1,3 @@
+<?php
+require '/opt/academixy/api/config/db.php';$d=getDB();
+echo json_encode(['manifest_sha256'=>hash_file('sha256','/opt/academixy/api/database/canonical-manifest.json'),'migrations'=>$d->query('SELECT version,sha256 FROM schema_migrations ORDER BY version')->fetchAll(PDO::FETCH_KEY_PAIR),'index'=>$d->query("SELECT COLUMN_NAME,NON_UNIQUE FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='grades' AND INDEX_NAME='uq_grades_school_exam_student' ORDER BY SEQ_IN_INDEX")->fetchAll(PDO::FETCH_ASSOC),'duplicate_groups'=>(int)$d->query('SELECT COUNT(*) FROM (SELECT 1 FROM grades WHERE exam_id IS NOT NULL GROUP BY school_id,exam_id,student_id HAVING COUNT(*)>1) x')->fetchColumn()],JSON_THROW_ON_ERROR);

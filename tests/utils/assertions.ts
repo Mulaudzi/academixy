@@ -6,8 +6,8 @@
 export interface AssertionResult {
   passed: boolean;
   message: string;
-  expected?: any;
-  actual?: any;
+  expected?: unknown;
+  actual?: unknown;
   timestamp: Date;
 }
 
@@ -66,10 +66,10 @@ export function assertError(statusCode: number): AssertionResult {
  * Assert that an object has a property
  */
 export function assertHasProperty(
-  obj: any,
+  obj: unknown,
   property: string
 ): AssertionResult {
-  const passed = obj && property in obj;
+  const passed = typeof obj === 'object' && obj !== null && property in obj;
   return {
     passed,
     message: passed
@@ -85,8 +85,8 @@ export function assertHasProperty(
  * Assert that an object property equals a value
  */
 export function assertEqual(
-  actual: any,
-  expected: any,
+  actual: unknown,
+  expected: unknown,
   path: string = 'value'
 ): AssertionResult {
   const passed = actual === expected;
@@ -104,7 +104,7 @@ export function assertEqual(
 /**
  * Assert that a value is truthy
  */
-export function assertTrue(value: any, label: string = 'value'): AssertionResult {
+export function assertTrue(value: unknown, label: string = 'value'): AssertionResult {
   const passed = !!value;
   return {
     passed,
@@ -118,7 +118,7 @@ export function assertTrue(value: any, label: string = 'value'): AssertionResult
 /**
  * Assert that a value is falsy
  */
-export function assertFalse(value: any, label: string = 'value'): AssertionResult {
+export function assertFalse(value: unknown, label: string = 'value'): AssertionResult {
   const passed = !value;
   return {
     passed,
@@ -133,8 +133,8 @@ export function assertFalse(value: any, label: string = 'value'): AssertionResul
  * Assert that an array contains an element
  */
 export function assertContains(
-  array: any[],
-  element: any,
+  array: unknown[],
+  element: unknown,
   label: string = 'array'
 ): AssertionResult {
   const passed = Array.isArray(array) && array.includes(element);
@@ -153,7 +153,7 @@ export function assertContains(
  * Assert that an array has a minimum length
  */
 export function assertMinLength(
-  array: any[],
+  array: unknown[],
   minLength: number,
   label: string = 'array'
 ): AssertionResult {

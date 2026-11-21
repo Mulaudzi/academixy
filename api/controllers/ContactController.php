@@ -5,6 +5,7 @@
  */
 
 require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/../middleware/ModuleScope.php';
 
 class ContactController {
     private $db;
@@ -13,6 +14,7 @@ class ContactController {
     private $group_members_table = 'contact_group_members';
 
     public function __construct() {
+        ModuleScope::current();
         $this->db = Database::getInstance()->getConnection();
     }
 
@@ -69,7 +71,7 @@ class ContactController {
             $data['phone'],
             $data['contact_type'] ?? 'parent',
             $data['relationship'] ?? null,
-            $data['created_by'] ?? null
+            ModuleScope::current()['user_id']
         ]);
 
         return $this->apiResponse([
@@ -135,7 +137,7 @@ class ContactController {
             $data['name'],
             $data['description'] ?? null,
             $data['group_type'] ?? 'custom',
-            $data['created_by'] ?? null
+            ModuleScope::current()['user_id']
         ]);
 
         return $this->apiResponse([
@@ -204,6 +206,22 @@ class ContactController {
      * Bulk import contacts from CSV
      * POST /api/contacts/import
      */
+    public function importUpload($params) {
+        $file = $_FILES['file'] ?? null;
+        if (!$file || $file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) return $this->apiError('CSV upload required',400);
+        if ($file['size'] > 1048576) return $this->apiError('CSV exceeds 1MB limit',413);
+        $handle = fopen($file['tmp_name'], 'r');
+        $header = fgetcsv($handle);
+        if (!$header || !in_array('first_name',$header,true) || !in_array('phone',$header,true)) { fclose($handle); return $this->apiError('Required CSV columns missing',422); }
+        $schoolColumn = array_search('school_id',$header,true);
+        while (($row=fgetcsv($handle)) !== false) {
+            if (count($row) !== count($header)) { fclose($handle); return $this->apiError('Invalid CSV row',422); }
+            if ($schoolColumn !== false && (string)$row[$schoolColumn] !== (string)$params['school_id']) { fclose($handle); return $this->apiError('School access denied',403); }
+        }
+        fclose($handle);
+        return $this->importContacts($params['school_id'],$file['tmp_name'],$params['group_id'] ?? null);
+    }
+
     public function importContacts($school_id, $file_path, $group_id = null) {
         if (!file_exists($file_path)) {
             return $this->apiError('File not found', 404);
@@ -245,7 +263,7 @@ class ContactController {
                             $data['email'] ?? null,
                             $data['phone'],
                             $data['contact_type'] ?? 'parent',
-                            $data['created_by'] ?? null
+                            ModuleScope::current()['user_id']
                         ]);
 
                         $contact_id = $this->db->lastInsertId();
@@ -259,9 +277,9 @@ class ContactController {
                         }
 
                         $imported++;
-                    } catch (Exception $e) {
+                    } catch (Throwable $e) {
                         $skipped++;
-                        $errors[] = "Row $row_num: " . $e->getMessage();
+                        $errors[] = "Row $row_num: Invalid contact data";
                     }
 
                     $row_num++;
@@ -269,9 +287,7 @@ class ContactController {
                 fclose($handle);
             }
 
-            $this->db->commit();
-
-            // Log import
+            // Log import in the same transaction as its rows.
             $log_stmt = $this->db->prepare("
                 INSERT INTO contact_import_logs 
                 (school_id, filename, total_records, imported_count, skipped_count, error_count, errors, imported_by, created_at)
@@ -286,16 +302,17 @@ class ContactController {
                 $skipped,
                 count($errors),
                 json_encode($errors),
-                $_SESSION['user_id'] ?? null
+                ModuleScope::current()['user_id']
             ]);
 
+            $this->db->commit();
             return $this->apiResponse([
                 'imported' => $imported,
                 'skipped' => $skipped,
                 'errors' => $errors,
                 'message' => "Import completed: $imported imported, $skipped skipped"
             ]);
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             $this->db->rollBack();
             return $this->apiError('Import failed: ' . $e->getMessage(), 500);
         }
@@ -320,11 +337,12 @@ class ContactController {
     // Helper methods
     private function apiResponse($data, $status = 200) {
         http_response_code($status);
-        return json_encode($data);
+        return ['success'=>true,'message'=>'Success','data'=>$data];
     }
 
     private function apiError($message, $status = 400) {
+        if ($this->db->inTransaction()) $this->db->rollBack();
         http_response_code($status);
-        return json_encode(['error' => $message, 'status' => $status]);
+        return ['success'=>false,'message'=>$status>=500?'Unable to complete this request':$message,'data'=>null];
     }
 }

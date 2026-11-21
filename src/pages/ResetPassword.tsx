@@ -5,6 +5,7 @@ import { GraduationCap, Lock, Eye, EyeOff, CheckCircle, AlertCircle } from "luci
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
+import { API_BASE_URL } from '@/config/constants';
 
 const ResetPassword = () => {
   const [searchParams] = useSearchParams();
@@ -29,7 +30,7 @@ const ResetPassword = () => {
       }
 
       try {
-        const response = await fetch("https://www.academixy.com/api/auth/verify-reset-token", {
+        const response = await fetch(`${API_BASE_URL}/auth/verify-reset-token`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ token }),
@@ -74,7 +75,7 @@ const ResetPassword = () => {
     setIsLoading(true);
 
     try {
-      const response = await fetch("https://www.academixy.com/api/auth/reset-password", {
+      const response = await fetch(`${API_BASE_URL}/auth/reset-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token, password }),

@@ -41,14 +41,15 @@ import { useNavigate } from "react-router-dom";
 import api from "@/lib/api";
 
 interface RecipientOption {
-  entity_code: string;
+  entity_code?: string;
   name: string;
   count: number;
   type: "everyone" | "grade" | "class" | "specific" | "custom";
 }
 
 interface Template {
-  entity_code: string;
+  id: number;
+  entity_code?: string;
   name: string;
   type: "sms" | "email";
   subject?: string;
@@ -56,7 +57,8 @@ interface Template {
 }
 
 interface Recipient {
-  entity_code: string;
+  id: number;
+  entity_code?: string;
   name: string;
   email?: string;
   phone?: string;
@@ -84,8 +86,8 @@ const BulkMessaging = () => {
   const [customGroup, setCustomGroup] = useState<string>("");
   
   // Data from API
-  const [grades, setGrades] = useState<{ id: string; name: string; count: number }[]>([]);
-  const [classes, setClasses] = useState<{ id: string; name: string; grade: string; count: number }[]>([]);
+  const [grades, setGrades] = useState<{ id: string; entity_code?: string; name: string; count: number }[]>([]);
+  const [classes, setClasses] = useState<{ id: string; entity_code?: string; name: string; grade: string; count: number }[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [allRecipients, setAllRecipients] = useState<Recipient[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -113,7 +115,7 @@ const BulkMessaging = () => {
         // Load classes
         const classesRes = await api.getClasses();
         if (classesRes.success && Array.isArray(classesRes.data)) {
-          const classData = classesRes.data.map((c: any) => ({
+          const classData = classesRes.data.map((c: { id: number; name: string; grade: string; student_count?: number }) => ({
             id: String(c.id),
             name: c.name,
             grade: c.grade || '',
@@ -123,7 +125,7 @@ const BulkMessaging = () => {
           
           // Extract unique grades
           const gradeSet = new Map<string, number>();
-          classData.forEach((c: any) => {
+          classData.forEach((c) => {
             const current = gradeSet.get(c.grade) || 0;
             gradeSet.set(c.grade, current + c.count);
           });
@@ -137,7 +139,7 @@ const BulkMessaging = () => {
         // Load templates
         const templatesRes = await api.getTemplates(1);
         if (templatesRes.success && Array.isArray(templatesRes.data)) {
-          setTemplates(templatesRes.data.map((t: any) => ({
+          setTemplates(templatesRes.data.map((t: { id: number; name: string; type: "sms" | "email"; subject?: string; content: string }) => ({
             id: t.id,
             name: t.name,
             type: t.type,
@@ -155,7 +157,7 @@ const BulkMessaging = () => {
         const recipients: Recipient[] = [];
         
         if (studentsRes.success && Array.isArray(studentsRes.data)) {
-          studentsRes.data.forEach((s: any) => {
+          studentsRes.data.forEach((s: { id: number; first_name: string; last_name: string; email?: string; phone?: string }) => {
             recipients.push({
               id: s.id,
               name: `${s.first_name} ${s.last_name}`,
@@ -167,7 +169,7 @@ const BulkMessaging = () => {
         }
         
         if (parentsRes.success && Array.isArray(parentsRes.data)) {
-          parentsRes.data.forEach((p: any) => {
+          parentsRes.data.forEach((p: { id: number; first_name: string; last_name: string; email?: string; phone?: string }) => {
             recipients.push({
               id: p.id,
               name: `${p.first_name} ${p.last_name}`,
@@ -386,10 +388,10 @@ const BulkMessaging = () => {
       } else {
         throw new Error(response.message || "Failed to send messages");
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         title: "Send Failed",
-        description: error.message || "Failed to send messages. Please try again.",
+        description: (error instanceof Error ? error.message : String(error)) || "Failed to send messages. Please try again.",
         variant: "destructive",
       });
     } finally {
@@ -553,7 +555,7 @@ const BulkMessaging = () => {
             animate={{ opacity: 1, x: 0 }}
             className="space-y-6"
           >
-            <Tabs value={recipientType} onValueChange={(v) => setRecipientType(v as any)}>
+            <Tabs value={recipientType} onValueChange={(v) => setRecipientType(v as typeof recipientType)}>
               <TabsList className="grid w-full grid-cols-5">
                 <TabsTrigger value="everyone">Everyone</TabsTrigger>
                 <TabsTrigger value="grade">By Grade</TabsTrigger>
@@ -733,11 +735,11 @@ const BulkMessaging = () => {
                   </CardHeader>
                   <CardContent>
                     <div className="grid gap-3">
-                      {[
+                      {([
                         { id: "overdue_fees", name: "Parents with Overdue Fees", icon: AlertTriangle, count: Math.floor(allRecipients.length * 0.1) },
                         { id: "at_risk", name: "At-Risk Students (Low Attendance)", icon: AlertCircle, count: Math.floor(allRecipients.length * 0.05) },
                         { id: "new_admissions", name: "New Admissions (This Term)", icon: UserCheck, count: Math.floor(allRecipients.length * 0.08) },
-                      ].map((group) => (
+                      ] as {id: string; entity_code?: string; name: string; icon: import('lucide-react').LucideIcon; count: number}[]).map((group) => (
                         <div
                           key={group.entity_code}
                           onClick={() => setCustomGroup(group.id)}

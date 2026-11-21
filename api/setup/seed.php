@@ -1,4 +1,6 @@
 <?php
+require_once dirname(__DIR__).'/database/LegacyMigrationGuard.php';
+rejectLegacyMigrationEntryPoint();
 /**
  * Database Seeder - Developer Only
  * Populates database with realistic test data using random generation

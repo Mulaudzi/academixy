@@ -1,0 +1,20 @@
+<?php
+if(PHP_SAPI!=='cli')exit(1);putenv('APP_ENV=local');$root=dirname(__DIR__,2);require $root.'/api/config/db.php';$db=getDB();
+function ensureFixture(PDO $db,string $table,string $key,string $value,array $fields): int {$q=$db->prepare("SELECT id FROM `{$table}` WHERE `{$key}`=?");$q->execute([$value]);$id=$q->fetchColumn();if($id)return(int)$id;$fields=[$key=>$value]+$fields;$cols=array_keys($fields);$db->prepare("INSERT INTO `{$table}` (`".implode('`,`',$cols).'`) VALUES('.implode(',',array_fill(0,count($cols),'?')).')')->execute(array_values($fields));return(int)$db->lastInsertId();}
+$accounts=json_decode(file_get_contents($root.'/storage/local/test-accounts.json'),true);$password=bin2hex(random_bytes(18));$school2=ensureFixture($db,'schools','code','CORESEC2',['name'=>'Security Fixture School Two','school_code'=>'secschool0002']);
+$otherAdmin=ensureFixture($db,'users','email','core-admin-two@academixy.local.test',['password'=>password_hash($password,PASSWORD_DEFAULT),'first_name'=>'Security','last_name'=>'Admin Two','school_id'=>$school2,'status'=>'active','user_code'=>'secadmin00002']);
+$db->prepare('UPDATE users SET password=? WHERE id=?')->execute([password_hash($password,PASSWORD_DEFAULT),$otherAdmin]);$db->prepare("INSERT IGNORE INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE role_name='admin'")->execute([$otherAdmin]);
+$byRole=[];foreach($accounts as$a){$q=$db->prepare('SELECT id FROM users WHERE email=?');$q->execute([$a['email']]);$byRole[$a['role']]=(int)$q->fetchColumn();}
+$class=ensureFixture($db,'classes','class_code','secclass00001',['school_id'=>1,'name'=>'Security Class One','grade'=>'8','academic_year'=>2026]);
+$foreignClass=ensureFixture($db,'classes','class_code','secclass00002',['school_id'=>$school2,'name'=>'Security Class Two','grade'=>'8','academic_year'=>2026]);
+$student=ensureFixture($db,'students','student_code','secstudent001',['school_id'=>1,'student_id'=>'SEC-STUDENT-1','user_id'=>$byRole['student'],'first_name'=>'Own Child','last_name'=>'Security','class_id'=>$class,'status'=>'active']);
+$unrelated=ensureFixture($db,'students','student_code','secstudent002',['school_id'=>1,'student_id'=>'SEC-STUDENT-2','first_name'=>'Unrelated Child','last_name'=>'Security','class_id'=>$class,'status'=>'active']);
+$foreign=ensureFixture($db,'students','student_code','secstudent003',['school_id'=>$school2,'student_id'=>'SEC-STUDENT-3','first_name'=>'Foreign Child','last_name'=>'Security','class_id'=>$foreignClass,'status'=>'active']);
+$parent=ensureFixture($db,'parents','parent_code','secparent0001',['school_id'=>1,'parent_id'=>'SEC-PARENT-1','user_id'=>$byRole['parent'],'first_name'=>'Own Parent','last_name'=>'Security','status'=>'active']);
+$db->prepare("INSERT IGNORE INTO student_parents(student_id,parent_id,relation) VALUES(?,?,'guardian')")->execute([$student,$parent]);
+$teacher=ensureFixture($db,'teachers','teacher_code','secteacher001',['school_id'=>1,'employee_id'=>'SEC-TEACHER-1','user_id'=>$byRole['teacher'],'first_name'=>'Own Teacher','last_name'=>'Security','status'=>'active']);
+$db->prepare('INSERT IGNORE INTO teacher_classes(teacher_id,class_id) VALUES(?,?)')->execute([$teacher,$class]);
+foreach([$student,$unrelated]as$id){$q=$db->prepare("SELECT id FROM health_records WHERE student_id=? AND notes='core-security'");$q->execute([$id]);if(!$q->fetch())$db->prepare("INSERT INTO health_records(school_id,student_id,record_type,record_date,notes) VALUES(1,?,'checkup',CURDATE(),'core-security')")->execute([$id]);}
+$roleIds=$db->query('SELECT role_name,id FROM roles')->fetchAll(PDO::FETCH_KEY_PAIR);
+$data=['roles'=>$roleIds,'school2'=>$school2,'class'=>$class,'foreignClass'=>$foreignClass,'student'=>$student,'unrelated'=>$unrelated,'foreign'=>$foreign,'parent'=>$parent,'teacher'=>$teacher,'otherAdmin'=>['id'=>$otherAdmin,'email'=>'core-admin-two@academixy.local.test','password'=>$password]];
+file_put_contents($root.'/storage/local/security-fixtures.json',json_encode($data,JSON_PRETTY_PRINT));echo "Synthetic two-school and family-scope fixtures ready.\n";

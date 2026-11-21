@@ -94,7 +94,7 @@ class SubjectController {
             $this->generateCode(),
             $data['description'] ?? null,
             $data['credits'] ?? 1,
-            $data['is_elective'] ?? false,
+            (int)($data['is_elective'] ?? false),
             $data['status'] ?? 'active'
         ]);
 

@@ -34,7 +34,8 @@ class ApiResponse {
      * Static wrap method - wraps data in a success response
      * Can be used as: ApiResponse::wrap($data) or ApiResponse::wrap($data, $message)
      */
-    public static function wrap($data, $messageOrTableName = null) {
+    public static function wrap($data, $messageOrTableName = null, $status = null) {
+        if(is_int($status)&&$status>=200&&$status<300)http_response_code($status);
         // If second param looks like a message (starts with capital letter or contains spaces), treat as message
         $isMessage = is_string($messageOrTableName) && (ctype_upper($messageOrTableName[0]) || strpos($messageOrTableName, ' ') !== false);
         
@@ -150,6 +151,14 @@ class ApiResponse {
             'exams' => 'exam_code',
             'grades' => 'grade_code',
             'admissions' => 'admission_code',
+            'health_records' => 'health_code',
+            'tasks' => 'task_code',
+            'timetables' => 'timetable_code',
+            'library_books' => 'book_code',
+            'discipline_records' => 'discipline_code',
+            'alumni' => 'alumni_code',
+            'transport_routes' => 'route_code',
+            'transport_vehicles' => 'vehicle_code',
         ];
 
         return $mapping[$tableName] ?? $tableName . '_code';
@@ -167,6 +176,7 @@ class ApiResponse {
      * Success response with optional pagination
      */
     public static function success($data = [], $message = 'Success', $meta = null) {
+        if(is_int($meta)&&$meta>=200&&$meta<300){http_response_code($meta);$meta=null;}
         $response = [
             'success' => true,
             'message' => $message,
@@ -184,6 +194,7 @@ class ApiResponse {
      * Error response
      */
     public static function error($message = 'Error', $code = null, $data = null) {
+        if (is_numeric($code) && (int)$code >= 400 && (int)$code <= 599) http_response_code((int)$code);
         $response = [
             'success' => false,
             'message' => $message,
@@ -205,7 +216,8 @@ class ApiResponse {
      */
     public static function paginated($items, $total, $page, $limit, $tableName = null) {
         // Wrap items to convert IDs to codes
-        $items = self::wrap($items, $tableName);
+        if (isset($items['success'], $items['data'])) $items = $items['data'];
+        $items = self::getInstance()->wrapData($items, $tableName);
 
         return self::success(
             $items,

@@ -1,0 +1,7 @@
+import{defineConfig}from'vite';
+import react from'@vitejs/plugin-react-swc';
+import path from'node:path';
+import{fileURLToPath}from'node:url';
+const here=path.dirname(fileURLToPath(import.meta.url)),workspace='/workspace';
+const source=process.env.DASHBOARD_SOURCE_PATH||workspace+'/src/pages/developer/AutomatedTestDashboard.tsx';
+export default defineConfig({root:here,publicDir:false,plugins:[react(),{name:'forbid-real-test-runner',generateBundle(_options,bundle){const moduleIds=Object.values(bundle).flatMap(item=>item.type==='chunk'?Object.keys(item.modules):[]);if(moduleIds.some(id=>id.split('\\').join('/').endsWith('/src/lib/testRunner.ts')))throw Error('Actual testRunner module must never enter controlled bundle');if(!moduleIds.some(id=>id.endsWith('/runner-control.ts')))throw Error('Controlled callbacks alias missing');this.emitFile({type:'asset',fileName:'controlled-module-graph.json',source:JSON.stringify({scope:'Controlled React evidence only',actual_runner_bundled:false,source,moduleIds},null,2)});}}],resolve:{alias:[{find:'@test-dashboard-source',replacement:source},{find:'@/lib/testRunner',replacement:path.join(here,'runner-control.ts')},{find:'@/hooks/use-toast',replacement:path.join(here,'toast-control.ts')},{find:'@/components/dashboard/DashboardLayout',replacement:workspace+'/tests/resources/layout.tsx'},{find:'@',replacement:workspace+'/src'}]},build:{outDir:process.env.CHECKPOINT_ARTIFACT_DIR+'/dashboard-app',emptyOutDir:false}});

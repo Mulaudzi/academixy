@@ -23,25 +23,7 @@ import { useChat } from "@/hooks/useApi";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 
-interface ChatThread {
-  id: number;
-  name: string;
-  type: "class" | "staff" | "parent-teacher" | "announcement" | "direct";
-  unread_count: number;
-  last_message?: string;
-  participants_count?: number;
-}
-
-interface ChatMessage {
-  id: number;
-  sender_id: number;
-  sender_name: string;
-  sender_role: string;
-  content: string;
-  created_at: string;
-  read: boolean;
-  thread_id: number;
-}
+import type { ChatThread, ChatMessage } from "@/lib/chat-types";
 
 // Fallback mock data when backend is unavailable
 const mockThreads: ChatThread[] = [
@@ -235,7 +217,7 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
                       )}
                     >
                       <div className="text-lg mb-1">{getThreadIcon(thread.name)}</div>
-                      <p className="text-xs font-medium truncate">{thread.name.replace(/[📢👔📚👨‍👩‍👧💬]\s?/, '')}</p>
+                      <p className="text-xs font-medium truncate">{thread.name.replace(/(?:📢|👔|📚|👨‍👩‍👧|💬)\s?/u, '')}</p>
                       {thread.unread_count > 0 && (
                         <Badge className="absolute top-1 right-1 h-5 w-5 p-0 flex items-center justify-center text-xs bg-destructive">
                           {thread.unread_count}
@@ -255,7 +237,7 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
                   <div className="flex items-center gap-2">
                     <span className="text-xl">{getThreadIcon(activeThread.name)}</span>
                     <div>
-                      <p className="font-medium text-sm">{activeThread.name.replace(/[📢👔📚👨‍👩‍👧💬]\s?/, '')}</p>
+                      <p className="font-medium text-sm">{activeThread.name.replace(/(?:📢|👔|📚|👨‍👩‍👧|💬)\s?/u, '')}</p>
                       <p className="text-xs text-muted-foreground">{activeThread.participants_count || 0} members</p>
                     </div>
                   </div>

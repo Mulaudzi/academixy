@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';
+import {waitForFixtureLoginBudget} from '../checkpoint5/login-budget.mjs';
+if(process.env.APP_ENV!=='local'||process.env.ACADEMIXY_CHECKPOINT!=='isolated-synthetic-v1')throw Error('Isolated synthetic runner required');
+const out=process.env.CHECKPOINT_ARTIFACT_DIR,base='http://127.0.0.1:8095';if(!out)throw Error('Artifact directory required');await mkdir(out,{recursive:true});
+const accounts=JSON.parse(await readFile('/runtime/checkpoint3-accounts.json','utf8')),a=accounts.admin;await waitForFixtureLoginBudget(a.email);
+const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:a.email,password:a.password})});assert.equal(login.status,200);const session=(await login.json()).data;
+const sql=spawnSync('php',['scripts/checkpoint3/db-read.php'],{input:JSON.stringify({query:'SELECT id,first_name FROM students WHERE school_id=? AND first_name LIKE ? ORDER BY id LIMIT 1',params:[session.user.school_id,'ADB-'+process.env.CHECKPOINT_RUN+'-%']}),encoding:'utf8'});assert.equal(sql.status,0,sql.stderr);const row=JSON.parse(sql.stdout).data[0];assert.ok(row,'Own existing workflow student required');
+const path='/students?search='+encodeURIComponent(row.first_name)+'&limit=100',r=await fetch(base+'/api'+path,{headers:{Authorization:'Bearer '+session.token}}),body=await r.json();
+await writeFile(out+'/student-search-probe.json',JSON.stringify({scope:'One actual authorized admin collection search; existing synthetic learner SQL witness; no student/class writes',target_student_id:row.id,path,status:r.status,body},null,2),{flag:'wx'});
+assert.equal(r.status,200,'Existing name search must succeed');assert.equal(body.success,true);

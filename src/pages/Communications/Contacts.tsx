@@ -4,6 +4,7 @@ import { api } from '@/lib/api';
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import {
   Table,
@@ -47,7 +48,7 @@ export default function ContactsPage() {
     last_name: '',
     email: '',
     phone: '',
-    contact_type: 'parent' as const,
+    contact_type: 'parent' as Contact['contact_type'],
     relationship: '',
   });
 
@@ -60,11 +61,11 @@ export default function ContactsPage() {
     setLoading(true);
     try {
       // Get contacts
-      const contactsRes = await api.get(`/contacts?school_id=${localStorage.getItem('school_id')}&group_id=${selectedGroup || ''}`);
+      const contactsRes = await api.get<{contacts: Contact[]}>(`/contacts?group_id=${selectedGroup || ''}`);
       setContacts(contactsRes.data?.contacts || []);
 
       // Get groups
-      const groupsRes = await api.get(`/contact-groups?school_id=${localStorage.getItem('school_id')}`);
+      const groupsRes = await api.get<{groups: ContactGroup[]}>('/contact-groups');
       setGroups(groupsRes.data?.groups || []);
     } catch (error) {
       console.error('Error fetching data:', error);
@@ -77,9 +78,7 @@ export default function ContactsPage() {
     e.preventDefault();
     try {
       await api.post('/contacts', {
-        school_id: localStorage.getItem('school_id'),
         ...formData,
-        created_by: localStorage.getItem('user_id'),
       });
       setFormData({ first_name: '', last_name: '', email: '', phone: '', contact_type: 'parent', relationship: '' });
       setShowModal(false);
@@ -103,11 +102,10 @@ export default function ContactsPage() {
   const handleImportCSV = async (file: File) => {
     const formData = new FormData();
     formData.append('file', file);
-    formData.append('school_id', localStorage.getItem('school_id') || '');
     formData.append('group_id', selectedGroup?.toString() || '');
 
     try {
-      const response = await api.post('/contacts/import', formData, {
+      const response = await api.post<{imported: number; skipped: number}>('/contacts/import', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       alert(`Import completed: ${response.data?.imported} imported, ${response.data?.skipped} skipped`);
@@ -327,7 +325,7 @@ export default function ContactsPage() {
               />
               <select
                 value={formData.contact_type}
-                onChange={(e) => setFormData({...formData, contact_type: e.target.value as any})}
+                onChange={(e) => setFormData({...formData, contact_type: e.target.value as typeof formData.contact_type})}
                 className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
               >
                 <option value="parent">Parent</option>

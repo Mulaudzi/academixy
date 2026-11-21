@@ -131,18 +131,6 @@ const Login = () => {
             </Button>
           </form>
 
-          <div className="mt-8 p-4 rounded-lg bg-muted/50 border border-border">
-            <p className="text-xs text-muted-foreground font-body mb-2">Demo Credentials:</p>
-            <div className="space-y-1 text-xs font-mono text-muted-foreground">
-              <p>Developer: developer@academixy.com / Test@123</p>
-              <p>Admin: admin@academixy.com / Test@123</p>
-              <p>Teacher: teacher@academixy.com / Test@123</p>
-              <p>Student: student@academixy.com / Test@123</p>
-              <p>Parent: parent@academixy.com / Test@123</p>
-              <p>Staff: staff@academixy.com / Test@123</p>
-            </div>
-          </div>
-
           <div className="mt-8 pt-8 border-t border-border space-y-4">
             <p className="text-center text-sm text-muted-foreground font-body">
               Don't have an account?{" "}

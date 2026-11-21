@@ -35,6 +35,8 @@
  *           └── resources/
  */
 
+class PrivateStorageUnavailable extends RuntimeException {}
+
 class UploadPathService {
     private $baseUploadPath;
     private $db;
@@ -58,13 +60,56 @@ class UploadPathService {
 
     public function __construct($db) {
         $this->db = $db;
-        $this->baseUploadPath = __DIR__ . '/../../public/uploads';
+        $configured = getenv('PRIVATE_UPLOAD_PATH');
+        $candidate = $configured ?: dirname(__DIR__, 2) . '/storage/private-uploads';
+        if (!$configured && !is_dir($candidate) && !mkdir($candidate, 0700, true)) {
+            throw new PrivateStorageUnavailable('Private storage unavailable');
+        }
+        $base = realpath($candidate);
+        if (!$base || !is_dir($base) || !is_readable($base) || !is_writable($base)) {
+            throw new PrivateStorageUnavailable('Private storage unavailable');
+        }
+        foreach ([dirname(__DIR__), $_SERVER['DOCUMENT_ROOT'] ?? '', getenv('PUBLIC_MEDIA_ROOT') ?: ''] as $public) {
+            $public = $public ? realpath($public) : false;
+            if ($public && self::within($base, $public)) {
+                throw new PrivateStorageUnavailable('Private storage unavailable');
+            }
+        }
+        $this->baseUploadPath = $base;
+    }
+
+    public function getPrivateRoot() { return $this->baseUploadPath; }
+
+    private static function within($path, $root) {
+        if (PHP_OS_FAMILY === 'Windows') { $path = strtolower($path); $root = strtolower($root); }
+        return $path === $root || str_starts_with($path, rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR);
+    }
+
+    public function resolveStoredFile($path) {
+        $this->assertPrivatePath($path);
+        $resolved = realpath($path);
+        if ($resolved === false || !is_file($resolved)) return false;
+        if (!self::within($resolved, $this->baseUploadPath)) throw new DomainException('Invalid private file location');
+        return $resolved;
+    }
+
+    private function assertPrivatePath($path) {
+        if (strpos($path, chr(0)) !== false || preg_match('#(^|[\\\\/])\.\.([\\\\/]|$)#', $path) || !self::within($path, $this->baseUploadPath)) {
+            throw new DomainException('Invalid private file location');
+        }
+        $ancestor = $path;
+        while (!file_exists($ancestor) && !is_link($ancestor) && dirname($ancestor) !== $ancestor) $ancestor = dirname($ancestor);
+        $resolved = realpath($ancestor);
+        if (!$resolved || !self::within($resolved, $this->baseUploadPath)) throw new DomainException('Invalid private file location');
     }
 
     /**
      * Get the complete path for uploading a file
      */
     public function getUploadPath($schoolId, $entityType, $entityId, $fileCategory, $schoolGroupId = null) {
+        foreach ([$schoolId,$entityId,$schoolGroupId] as $segment) {
+            if ($segment !== null && (!is_scalar($segment) || !preg_match('/^[A-Za-z0-9_-]+$/', (string)$segment))) throw new DomainException('Invalid storage identifier');
+        }
         // Get or create school group designation
         if (!$schoolGroupId) {
             $schoolGroupId = $this->getSchoolGroupId($schoolId);
@@ -73,6 +118,10 @@ class UploadPathService {
         $path = $this->baseUploadPath . DIRECTORY_SEPARATOR . $schoolGroupId . DIRECTORY_SEPARATOR . $schoolId;
 
         switch ($entityType) {
+            case 'user':
+                if (!is_string($fileCategory) || !preg_match('/^[A-Za-z0-9_-]+$/', $fileCategory)) throw new DomainException('Invalid storage category');
+                $path .= DIRECTORY_SEPARATOR . 'users' . DIRECTORY_SEPARATOR . $entityId . DIRECTORY_SEPARATOR . $fileCategory;
+                break;
             case 'student':
                 $path .= DIRECTORY_SEPARATOR . 'students' . DIRECTORY_SEPARATOR . $entityId;
                 if ($fileCategory === 'assignment') {
@@ -144,48 +193,38 @@ class UploadPathService {
      */
     public function getRelativePath($uploadPath, $filename) {
         $fullPath = $uploadPath . DIRECTORY_SEPARATOR . $filename;
-        return str_replace($this->baseUploadPath . DIRECTORY_SEPARATOR, '', $fullPath);
+        $this->assertPrivatePath($fullPath);
+        return substr($fullPath, strlen($this->baseUploadPath) + 1);
     }
 
     /**
      * Create nested directories if they don't exist
      */
     public function ensureDirectoryExists($path) {
+        $this->assertPrivatePath($path);
         if (!is_dir($path)) {
-            if (!mkdir($path, 0755, true)) {
-                throw new Exception("Failed to create directory: $path");
+            if (!mkdir($path, 0700, true)) {
+                throw new PrivateStorageUnavailable('Private storage unavailable');
             }
         }
+        $this->assertPrivatePath($path);
         return $path;
     }
 
     /**
      * Get school group ID (Primary, Secondary, JHS, etc.)
      */
-    private function getSchoolGroupId($schoolId) {
-        // Try to get from settings
-        $query = "SELECT school_group_id FROM school_group_settings WHERE school_id = ?";
-        $result = $this->db->prepare($query);
-        $result->execute([$schoolId]);
-        $row = $result->fetch(PDO::FETCH_ASSOC);
-
-        if ($row && $row['school_group_id']) {
-            return $row['school_group_id'];
-        }
-
-        // Get from schools table metadata or use a default
-        // For now, use school type if available, otherwise 'default'
-        return 'school_group_' . $schoolId;
-    }
+    private function getSchoolGroupId($schoolId) { return 'school_group_'.(int)$schoolId; }
 
     /**
      * Generate unique filename
      */
     public function generateFilename($originalFilename) {
         $info = pathinfo($originalFilename);
-        $extension = strtolower($info['extension']);
-        $name = preg_replace('/[^A-Za-z0-9_-]/', '_', $info['filename']);
-        return $name . '_' . uniqid() . '.' . $extension;
+        $extension = substr(preg_replace('/[^A-Za-z0-9]/', '_', strtolower($info['extension'] ?? '')), 0, 30);
+        $name = substr(preg_replace('/[^A-Za-z0-9_-]/', '_', $info['filename'] ?? 'document'), 0, 100);
+        if ($name === '') $name = 'document';
+        return $name . '_' . bin2hex(random_bytes(16)) . ($extension !== '' ? '.' . $extension : '');
     }
 
     /**
@@ -227,6 +266,7 @@ class UploadPathService {
 
         $stmt = $this->db->prepare($query);
         $fullPath = $this->baseUploadPath . DIRECTORY_SEPARATOR . $relativePath;
+        $this->assertPrivatePath($fullPath);
         
         return $stmt->execute([
             $schoolId,
@@ -292,59 +332,36 @@ class UploadPathService {
     /**
      * Soft delete file
      */
-    public function deleteFile($fileId, $userId) {
-        $query = "UPDATE uploaded_files SET deleted_at = NOW() WHERE id = ? AND uploaded_by = ?";
+    public function deleteFile($fileId, $schoolId) {
+        $query = "UPDATE uploaded_files SET deleted_at = NOW() WHERE id = ? AND school_id = ? AND deleted_at IS NULL";
         $stmt = $this->db->prepare($query);
-        return $stmt->execute([$fileId, $userId]);
+        $stmt->execute([$fileId, $schoolId]);
+        return $stmt->rowCount() === 1;
     }
 
     /**
      * Log file access
      */
-    public function logFileAccess($fileId, $userId, $schoolId, $action, $ipAddress = null, $userAgent = null) {
-        $query = "INSERT INTO file_access_logs (file_id, user_id, school_id, action, ip_address, user_agent, accessed_at)
-                  VALUES (?, ?, ?, ?, ?, ?, NOW())";
-        $stmt = $this->db->prepare($query);
-        return $stmt->execute([$fileId, $userId, $schoolId, $action, $ipAddress, $userAgent]);
+    public function logFileAccess($fileId,$userId,$schoolId,$action,$ipAddress=null,$userAgent=null) {
+        $q=$this->db->prepare("INSERT INTO audit_logs(user_id,school_id,action,entity_type,entity_id,ip_address,user_agent) VALUES(?,?,?,'uploaded_file',?,?,?)");return $q->execute([$userId,$schoolId,$action,$fileId,$ipAddress,$userAgent]);
     }
 
     /**
      * Get upload quota for user
      */
-    public function getUploadQuota($userId, $entityType = null, $entityId = null) {
-        $query = "SELECT upload_limit_mb, total_uploaded_mb FROM user_entity_uploads WHERE user_id = ?";
-        $params = [$userId];
-
-        if ($entityType && $entityId) {
-            $query .= " AND entity_type = ? AND entity_id = ?";
-            $params[] = $entityType;
-            $params[] = $entityId;
-        }
-
-        $stmt = $this->db->prepare($query);
-        $stmt->execute($params);
-        return $stmt->fetch(PDO::FETCH_ASSOC);
+    public function getUploadQuota($userId,$entityType=null,$entityId=null) {
+        $q=$this->db->prepare('SELECT COALESCE(SUM(file_size),0) FROM uploaded_files WHERE user_id=? AND deleted_at IS NULL');$q->execute([$userId]);return ['upload_limit_mb'=>500,'total_uploaded_mb'=>(float)$q->fetchColumn()/1048576];
     }
 
     /**
      * Update upload quota
      */
-    public function updateUploadQuota($userId, $addedMb, $entityType = null, $entityId = null) {
-        if ($entityType && $entityId) {
-            $query = "UPDATE user_entity_uploads 
-                      SET total_uploaded_mb = total_uploaded_mb + ?
-                      WHERE user_id = ? AND entity_type = ? AND entity_id = ?";
-            $stmt = $this->db->prepare($query);
-            return $stmt->execute([$addedMb, $userId, $entityType, $entityId]);
-        }
-        return false;
-    }
+    public function updateUploadQuota($userId,$addedMb,$entityType=null,$entityId=null) { return true; }
 
     /**
      * Get base upload URL (for constructing download links)
      */
     public function getFileUrl($relativePath) {
-        return '/uploads/' . str_replace(DIRECTORY_SEPARATOR, '/', $relativePath);
+        $q=$this->db->prepare('SELECT id FROM uploaded_files WHERE relative_path=? AND deleted_at IS NULL');$q->execute([$relativePath]);return '/api/uploads/download/'.(int)$q->fetchColumn();
     }
 }
-?>

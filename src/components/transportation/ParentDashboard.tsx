@@ -1,4 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import { useAuth } from '@/contexts/AuthContext';
+import { useRequestLease } from '@/hooks/useRequestLease';
+import api from '@/lib/api';
+import React, { useState, useEffect, useCallback } from 'react';
 import { MapPin, Clock, AlertCircle, CheckCircle, Phone, Bell, LogOut } from 'lucide-react';
 import ChildTransportStatus from './ChildTransportStatus';
 import DoNotPickUpModal from './DoNotPickUpModal';
@@ -6,87 +9,57 @@ import NotificationCenter from './NotificationCenter';
 import ParentErrorBoundary from '../errors/ParentErrorBoundary';
 
 export default function ParentDashboard() {
+  const {user,currentSchoolId}=useAuth();
+  const scope=`${user?.id ?? 'anonymous'}:${currentSchoolId}`;
+  const begin=useRequestLease(scope);
+  const [loadedScope,setLoadedScope]=useState('');
   const [children, setChildren] = useState([]);
   const [selectedChild, setSelectedChild] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [showDoNotPickUp, setShowDoNotPickUp] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [showNotifications, setShowNotifications] = useState(false);
-  const [error, setError] = useState<any>(null);
+  const [error, setError] = useState<{ title: string; message: string; code?: string; timestamp?: string; endpoint?: string; expected?: string; suggestion?: string }>(null);
 
-  useEffect(() => {
-    fetchChildrenTransportInfo();
-    subscribeToNotifications();
-  }, []);
-
-  const fetchChildrenTransportInfo = async () => {
-    try {
-      setError(null);
-      setLoading(true);
-      const parentId = localStorage.getItem('parent_id') || 1;
-      const schoolId = localStorage.getItem('school_id') || 1;
-
-      const response = await fetch(
-        `/api/transportation/parent/children-transport?parent_id=${parentId}&school_id=${schoolId}`
-      );
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: Failed to fetch children's transport info`);
-      }
-
-      const data = await response.json();
-      if (data.data && Array.isArray(data.data)) {
-        setChildren(data.data);
-        if (data.data.length > 0 && !selectedChild) {
-          setSelectedChild(data.data[0].student_id);
-        }
-      } else {
-        throw new Error('Invalid response format: expected array in data.data');
-      }
-      setLoading(false);
-    } catch (err: any) {
-      setError({
-        title: 'Failed to Load Transport Information',
-        message: err.message || 'Unable to fetch children transport details',
-        code: 'FETCH_ERROR',
-        timestamp: new Date().toISOString(),
-        endpoint: '/api/transportation/parent/children-transport',
-        expected: 'Array of child transport assignments with current status',
-        suggestion: 'Check your internet connection or contact support if this persists'
-      });
-      setLoading(false);
-    }
-  };
-
-  const subscribeToNotifications = () => {
-    // This would connect to WebSocket or Server-Sent Events in production
-    // For now, polling every 30 seconds
-    const interval = setInterval(async () => {
-      try {
-        const parentId = localStorage.getItem('parent_id') || 1;
-        const response = await fetch(
-          `/api/transportation/notifications?parent_id=${parentId}&unread=true`
-        );
-        if (response.ok) {
-          const data = await response.json();
-          setNotifications(data.data || []);
-        }
-      } catch (err) {
-        console.error('Notification fetch error:', err);
-      }
-    }, 30000);
-
-    return () => clearInterval(interval);
-  };
+  const fetchChildrenTransportInfo=useCallback(async()=>{
+    if(!user?.id)return;
+    const lease=begin();if(!lease.current())return;setError(null);setLoading(true);
+    try{
+      const parentId=localStorage.getItem('parent_id')||1;
+      const response=await fetch(`/api/transportation/parent/children-transport?parent_id=${parentId}&school_id=${currentSchoolId}`,{signal:lease.signal,headers:{Authorization:`Bearer ${api.getToken()}`}});
+      if(!response.ok)throw new Error(`HTTP ${response.status}: Failed to fetch children's transport info`);
+      const data=await response.json();if(!Array.isArray(data.data))throw new Error('Invalid children transport response');
+      if(lease.current()){setChildren(data.data);setLoadedScope(scope);setSelectedChild(current=>data.data.some((child:{student_id:number})=>child.student_id===current)?current:data.data[0]?.student_id??null);}
+    }catch(error){if(lease.current())setError({title:'Failed to Load Transport Information',message:error instanceof Error?error.message:'Transport read failed'});}
+    finally{if(lease.current())setLoading(false);lease.finish();}
+  },[user?.id,currentSchoolId,begin,scope]);
+  useEffect(()=>{setChildren([]);setSelectedChild(null);setNotifications([]);setShowDoNotPickUp(false);setShowNotifications(false);setError(null);void fetchChildrenTransportInfo();},[fetchChildrenTransportInfo]);
+  useEffect(()=>{
+    if(!user?.id)return;
+    const lease=begin('notifications');let timer:ReturnType<typeof setTimeout>;
+    const poll=async()=>{
+      try{
+        const parentId=localStorage.getItem('parent_id')||1;
+        const response=await fetch(`/api/transportation/notifications?parent_id=${parentId}&unread=true`,{signal:lease.signal,headers:{Authorization:`Bearer ${api.getToken()}`}});
+        if(!response.ok)throw new Error(`Notification read failed (${response.status})`);
+        const data=await response.json();if(lease.current())setNotifications(data.data||[]);
+      }catch(error){if(lease.current())setError({title:'Notification read failed',message:error instanceof Error?error.message:'Read failed'});}
+      finally{if(lease.current())timer=setTimeout(poll,30000);}
+    };
+    timer=setTimeout(poll,30000);
+    return()=>{clearTimeout(timer);lease.cancel();lease.finish();};
+  },[user?.id,begin]);
 
   const handleDoNotPickUp = async (childId: number, reason: string, recurring: boolean) => {
+    const lease=begin('action');
+    if(!lease.current())return;
     try {
       const parentId = localStorage.getItem('parent_id') || 1;
-      const schoolId = localStorage.getItem('school_id') || 1;
+      const schoolId = currentSchoolId;
 
       const response = await fetch('/api/transportation/parent/do-not-pickup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', signal: lease.signal,
+        headers: { 'Content-Type': 'application/json', Authorization:`Bearer ${api.getToken()}` },
         body: JSON.stringify({
           student_id: childId,
           parent_id: parentId,
@@ -101,23 +74,25 @@ export default function ParentDashboard() {
         throw new Error(`Failed to submit request: ${response.status}`);
       }
 
+      if (!lease.current()) return;
       setShowDoNotPickUp(false);
       fetchChildrenTransportInfo();
       alert('Request submitted successfully. The driver has been notified.');
-    } catch (err: any) {
+    } catch (err: unknown) {
+      if(!lease.current())return;
       setError({
         title: 'Failed to Submit Do Not Pick Up Request',
-        message: err.message,
+        message: (err instanceof Error ? err.message : String(err)),
         code: 'SUBMIT_REQUEST_ERROR',
         timestamp: new Date().toISOString(),
         endpoint: '/api/transportation/parent/do-not-pickup',
         expected: 'Successful request submission with confirmation',
         suggestion: 'Try again or contact the school if this continues'
       });
-    }
+    } finally {lease.finish();}
   };
 
-  if (loading) {
+  if (loading || (loadedScope!==scope && !error)) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-gradient-to-br from-purple-50 to-pink-100">
         <div className="text-center">

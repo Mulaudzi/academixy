@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "@/config/constants";
 import { useState, useRef, useCallback } from "react";
 import { motion } from "framer-motion";
 import {
@@ -65,7 +66,7 @@ interface PageTestSuite {
 interface FormTestCase {
   name: string;
   description: string;
-  fields: Record<string, any>;
+  fields: Record<string, unknown>;
   shouldSucceed: boolean;
 }
 
@@ -74,7 +75,7 @@ interface WorkflowStep {
   description: string;
   endpoint: string;
   method: string;
-  payload?: any;
+  payload?: unknown;
 }
 
 // Test configuration constants
@@ -366,15 +367,7 @@ const UltimateTestDashboard = () => {
   const abortControllerRef = useRef<AbortController | null>(null);
 
   // Helper function
-  const getApiUrl = () => {
-    if (typeof window !== "undefined") {
-      const hostname = window.location.hostname;
-      if (hostname === "localhost" || hostname === "127.0.0.1") {
-        return "http://localhost/api";
-      }
-    }
-    return "https://www.academixy.com/api";
-  };
+  const getApiUrl = () => API_BASE_URL;
 
   // Add test result helper
   const addTestResult = (
@@ -670,7 +663,7 @@ const UltimateTestDashboard = () => {
       let hasSchoolId = false;
       if (res.ok) {
         const data = await res.json();
-        hasSchoolId = Array.isArray(data.data) && data.data.every((d: any) => d.school_id !== undefined);
+        hasSchoolId = Array.isArray(data.data) && data.data.every((d: Record<string, unknown>) => d.school_id !== undefined);
       }
 
       newResults[newResults.length - 1] = {
@@ -1058,9 +1051,9 @@ const UltimateTestDashboard = () => {
 
         try {
           const pageStart = Date.now();
-          let componentsMissing = 0;
-          let crudErrors: string[] = [];
-          let apiErrors: string[] = [];
+          const componentsMissing = 0;
+          const crudErrors: string[] = [];
+          const apiErrors: string[] = [];
 
           // Simulate page load test
           const pageLoadRes = await fetch(route.path, {

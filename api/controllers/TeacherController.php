@@ -8,6 +8,7 @@ require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 
+require_once __DIR__.'/../services/CoreAccount.php';
 class TeacherController {
     private $db;
 
@@ -51,6 +52,7 @@ class TeacherController {
         $countStmt = $this->db->prepare("
             SELECT COUNT(*) as total 
             FROM teachers t
+            LEFT JOIN users u ON t.user_id = u.id
             WHERE {$whereClause}
         ");
         $countStmt->execute($bindings);
@@ -62,7 +64,7 @@ class TeacherController {
             FROM teachers t
             LEFT JOIN users u ON t.user_id = u.id
             WHERE {$whereClause}
-            ORDER BY t.last_name, t.first_name
+            ORDER BY t.last_name, t.first_name, t.id
             LIMIT {$limit} OFFSET {$offset}
         ");
         $stmt->execute($bindings);
@@ -137,15 +139,10 @@ class TeacherController {
             }
         }
 
-        // Generate employee ID
-        $year = date('Y');
-        $stmt = $this->db->prepare("
-            SELECT COUNT(*) as count FROM teachers 
-            WHERE school_id = ? AND YEAR(hire_date) = ?
-        ");
-        $stmt->execute([$payload['school_id'], $year]);
-        $count = $stmt->fetch()['count'] + 1;
-        $employeeId = "TCH{$year}" . str_pad($count, 4, '0', STR_PAD_LEFT);
+        $this->db->beginTransaction();
+        try {
+        // Stable unique identifier independent of mutable dates and row counts.
+        $employeeId = 'TCH' . date('Y') . strtoupper(bin2hex(random_bytes(5)));
 
         // Create user account only if email provided
         $userId = null;
@@ -161,7 +158,7 @@ class TeacherController {
                 INSERT INTO users (email, password, first_name, last_name, phone, user_code, school_id, status, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, 'active', NOW())
             ");
-            $defaultPassword = password_hash('teacher123', PASSWORD_ARGON2ID);
+            $defaultPassword = password_hash($data['password'] ?? bin2hex(random_bytes(64)), PASSWORD_DEFAULT);
             $stmt->execute([
                 $data['email'],
                 $defaultPassword,
@@ -247,7 +244,9 @@ class TeacherController {
         $stmt->execute([$teacherId, $payload['school_id']]);
         $newTeacher = $stmt->fetch(PDO::FETCH_ASSOC);
 
+        $this->db->commit();
         return ApiResponse::wrap($newTeacher, 'Teacher created successfully', 201);
+        } finally { if ($this->db->inTransaction()) $this->db->rollBack(); }
     }
 
     public function update($id, $data) {
@@ -269,11 +268,12 @@ class TeacherController {
             return $this->error('Teacher not found', 404);
         }
 
+        $account=$this->db->prepare('SELECT user_id FROM teachers WHERE id=?');$account->execute([$id]);CoreAccount::sync($this->db,(int)$account->fetchColumn(),$data);
         $fields = [];
         $values = [];
         $updatable = [
             'first_name', 'last_name', 'qualification', 'specialization',
-            'experience_years', 'salary', 'status'
+            'email', 'phone', 'id_number', 'date_of_birth', 'gender', 'address', 'experience_years', 'hire_date', 'salary', 'status'
         ];
 
         foreach ($updatable as $field) {

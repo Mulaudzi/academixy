@@ -18,15 +18,18 @@ class TimetableController {
     }
 
     public function index($params = []) {
-        RBACMiddleware::requirePermission('timetable.view');
+        $payload=RBACMiddleware::requirePermission('timetable.view');
         
         $classId = isset($params['class_id']) ? (int)$params['class_id'] : null;
         $teacherId = isset($params['teacher_id']) ? (int)$params['teacher_id'] : null;
         $day = isset($params['day']) ? trim($params['day']) : '';
 
-        $where = "WHERE 1=1";
-        $bindParams = [];
+        $where = "WHERE t.school_id = ?";
+        $bindParams = [$payload['school_id']];
 
+        if($payload['role']==='teacher'){$where.=' AND t.teacher_id IN (SELECT id FROM teachers WHERE user_id=?)';$bindParams[]=$payload['user_id'];}
+        elseif($payload['role']==='student'){$where.=' AND t.class_id IN (SELECT class_id FROM students WHERE user_id=?)';$bindParams[]=$payload['user_id'];}
+        elseif($payload['role']==='parent'){$where.=' AND t.class_id IN (SELECT s.class_id FROM students s JOIN student_parents sp ON sp.student_id=s.id JOIN parents p ON p.id=sp.parent_id WHERE p.user_id=?)';$bindParams[]=$payload['user_id'];}
         if ($classId) {
             $where .= " AND t.class_id = ?";
             $bindParams[] = $classId;
@@ -68,6 +71,8 @@ class TimetableController {
             }
         }
 
+        $this->lockSchool((int)$data['school_id']);
+        if (!$this->validTimeRange($data)) return $this->error('Invalid timetable day or time range',400);
         // Check for conflicts
         $conflict = $this->checkConflict($data);
         if ($conflict) {
@@ -95,13 +100,20 @@ class TimetableController {
         return ApiResponse::wrap(['id' => $this->db->lastInsertId()], 'Timetable entry created');
     }
 
+    public function show($id) {
+        $user=RBACMiddleware::requirePermission('timetable.view');$q=$this->db->prepare('SELECT * FROM timetables WHERE id=? AND school_id=?');$q->execute([$id,$user['school_id']]);$row=$q->fetch();return $row?ApiResponse::success($row):ApiResponse::error('Entry not found',404);
+    }
     public function update($id, $data) {
-        RBACMiddleware::requirePermission('timetable.update');
+        $user=RBACMiddleware::requirePermission('timetable.update');
+        $this->lockSchool((int)$user['school_id']);
+        $q=$this->db->prepare('SELECT * FROM timetables WHERE id=? FOR UPDATE');$q->execute([$id]);$existing=$q->fetch();if(!$existing)return ApiResponse::error('Entry not found',404);
+        if (!$this->validTimeRange(array_merge($existing,$data))) return $this->error('Invalid timetable day or time range',400);
+        $conflict=$this->checkConflict(array_merge($existing,$data),$id);if($conflict)return ApiResponse::error($conflict,409);
         
         $fields = [];
         $values = [];
 
-        $allowedFields = ['day_of_week', 'start_time', 'end_time', 'room', 'subject_id', 'teacher_id'];
+        $allowedFields = ['class_id', 'day_of_week', 'start_time', 'end_time', 'room', 'subject_id', 'teacher_id'];
 
         foreach ($allowedFields as $field) {
             if (isset($data[$field])) {
@@ -124,7 +136,8 @@ class TimetableController {
     }
 
     public function destroy($id) {
-        RBACMiddleware::requirePermission('timetable.delete');
+        $user=RBACMiddleware::requirePermission('timetable.delete');
+        $this->lockSchool((int)$user['school_id']);
         
         $stmt = $this->db->prepare("DELETE FROM timetables WHERE id = ?");
         $stmt->execute([$id]);
@@ -140,65 +153,25 @@ class TimetableController {
         return $this->index(['teacher_id' => $teacherId]);
     }
 
-    private function checkConflict($data) {
-        // Check teacher conflict
-        $sql = "SELECT id FROM timetables WHERE teacher_id = ? AND day_of_week = ? AND 
-                ((start_time <= ? AND end_time > ?) OR (start_time < ? AND end_time >= ?))";
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute([
-            $data['teacher_id'], 
-            $data['day_of_week'], 
-            $data['start_time'], 
-            $data['start_time'], 
-            $data['end_time'], 
-            $data['end_time']
-        ]);
-        if ($stmt->fetch(\PDO::FETCH_ASSOC)) {
-            return 'Teacher has a conflicting class at this time';
+    private function lockSchool(int $school): void {
+        if (!$this->db->inTransaction()) throw new RuntimeException('Timetable writes require a transaction');
+        $q=$this->db->prepare('SELECT id FROM schools WHERE id=? FOR UPDATE');$q->execute([$school]);
+    }
+    private function validTimeRange(array $data): bool {
+        if (!in_array($data['day_of_week']??'', ['monday','tuesday','wednesday','thursday','friday','saturday','sunday'],true)) return false;
+        foreach (['start_time','end_time'] as $field) if (!is_string($data[$field]??null) || !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/',$data[$field])) return false;
+        return strtotime($data['end_time'])>strtotime($data['start_time']);
+    }
+    private function checkConflict($data,$exclude=0) {
+        foreach(['teacher_id','class_id','room'] as$field){
+            if(empty($data[$field]))continue;
+            $q=$this->db->prepare("SELECT id FROM timetables WHERE school_id=? AND `{$field}`=? AND day_of_week=? AND id<>? AND start_time<? AND end_time>? LIMIT 1 FOR UPDATE");
+            $q->execute([$data['school_id'],$data[$field],$data['day_of_week'],$exclude,$data['end_time'],$data['start_time']]);
+            if($q->fetch())return 'Conflicting timetable entry for '.$field;
         }
-
-        // Check class conflict
-        $sql = "SELECT id FROM timetables WHERE class_id = ? AND day_of_week = ? AND 
-                ((start_time <= ? AND end_time > ?) OR (start_time < ? AND end_time >= ?))";
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute([
-            $data['class_id'], 
-            $data['day_of_week'],
-            $data['start_time'], 
-            $data['start_time'], 
-            $data['end_time'], 
-            $data['end_time']
-        ]);
-        if ($stmt->fetch(\PDO::FETCH_ASSOC)) {
-            return 'Class already has a lesson at this time';
-        }
-
-        // Check room conflict (if room specified)
-        if (!empty($data['room'])) {
-            $sql = "SELECT id FROM timetables WHERE room = ? AND day_of_week = ? AND 
-                    ((start_time <= ? AND end_time > ?) OR (start_time < ? AND end_time >= ?))";
-            $stmt = $this->db->prepare($sql);
-            $stmt->execute([
-                $data['room'],
-                $data['day_of_week'],
-                $data['start_time'],
-                $data['start_time'],
-                $data['end_time'],
-                $data['end_time']
-            ]);
-            if ($stmt->fetch(\PDO::FETCH_ASSOC)) {
-                return 'Room already booked at this time';
-            }
-        }
-
         return null;
     }
-
-    private function generateCode() {
-        $timestamp = microtime(true) * 10000;
-        $random = mt_rand(1000, 9999);
-        return 'TT' . substr((int)$timestamp, -8) . $random;
-    }
+    private function generateCode() { return substr(bin2hex(random_bytes(7)),0,13); }
 
     private function success($data, $message = 'Success') {
         http_response_code(200);

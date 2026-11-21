@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__.'/LegacyMigrationGuard.php';
+rejectLegacyMigrationEntryPoint();
 /**
  * Direct Database Migration Script
  * Execute this file directly via browser or command line
@@ -10,7 +12,7 @@ $config = [
     'host' => 'localhost',
     'db_name' => 'sxndfomx_academixy',
     'username' => 'sxndfomx_academixy',
-    'password' => 'AcademixyFromIeosuia2026',
+    'password' => getenv('DB_PASSWORD') ?: '',
 ];
 
 // Allow environment overrides

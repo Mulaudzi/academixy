@@ -10,6 +10,8 @@ import { PageErrorBoundary } from '@/components/errors/PageErrorBoundary';
 import { PageLoadingFallback } from '@/components/errors/PageLoadingFallback';
 
 interface CreditBalance {
+  last_purchase_date?: string;
+  last_usage_date?: string;
   school_id: number;
   sms_balance: number;
   email_balance: number;
@@ -52,7 +54,7 @@ export default function CreditsPage() {
 
   const fetchBalance = async () => {
     try {
-      const response = await api.get(`/credits/balance?school_id=${localStorage.getItem('school_id')}`);
+      const response = await api.get<{balance: CreditBalance}>('/credits/balance');
       setBalance(response.data?.balance);
     } catch (error) {
       console.error('Error fetching balance:', error);
@@ -62,7 +64,7 @@ export default function CreditsPage() {
   const fetchTransactions = async () => {
     setLoading(true);
     try {
-      const response = await api.get(`/credits/transactions?school_id=${localStorage.getItem('school_id')}&limit=10`);
+      const response = await api.get<{transactions: Transaction[]}>('/credits/transactions?limit=10');
       setTransactions(response.data?.transactions || []);
     } catch (error) {
       console.error('Error fetching transactions:', error);
@@ -83,7 +85,6 @@ export default function CreditsPage() {
       
       // In production, this would integrate with payment gateway
       const response = await api.post('/credits/purchase', {
-        school_id: localStorage.getItem('school_id'),
         sms_credits: purchaseForm.sms_credits,
         email_credits: purchaseForm.email_credits,
         payment_method: purchaseForm.payment_method,
@@ -135,7 +136,7 @@ export default function CreditsPage() {
               <div className="flex justify-between items-start mb-4">
                 <div>
                   <p className="text-primary-foreground/80 text-sm mb-1">Total Balance Value</p>
-                  <p className="text-4xl font-bold">R{balance?.total_balance_value.toFixed(2) || '0.00'}</p>
+                  <p className="text-4xl font-bold">R{Number(balance?.total_balance_value ?? 0).toFixed(2)}</p>
                 </div>
                 <CreditCard className="w-8 h-8 text-primary-foreground/80" />
               </div>
@@ -162,7 +163,7 @@ export default function CreditsPage() {
               </div>
               <div className="flex justify-between">
                 <span>Value:</span>
-                <span className="font-medium">R{(balance?.sms_value || 0).toFixed(2)}</span>
+                <span className="font-medium">R{Number(balance?.sms_value ?? 0).toFixed(2)}</span>
               </div>
             </div>
             <div className="text-xs text-muted-foreground mt-3 pt-3 border-t border-border">
@@ -190,7 +191,7 @@ export default function CreditsPage() {
                 </div>
                 <div className="flex justify-between">
                   <span>Value:</span>
-                  <span className="font-medium">R{(balance?.email_value || 0).toFixed(2)}</span>
+                  <span className="font-medium">R{Number(balance?.email_value ?? 0).toFixed(2)}</span>
                 </div>
               </div>
               <div className="text-xs text-muted-foreground mt-3 pt-3 border-t border-border">
@@ -208,7 +209,7 @@ export default function CreditsPage() {
                 <TrendingUp className="w-4 h-4 text-warning" />
                 <p className="text-muted-foreground text-sm">Total Spent</p>
               </div>
-              <p className="text-2xl font-bold text-foreground">R{balance?.total_spent.toFixed(2) || '0.00'}</p>
+              <p className="text-2xl font-bold text-foreground">R{Number(balance?.total_spent ?? 0).toFixed(2)}</p>
             </CardContent>
           </Card>
           <Card className="border-border">
@@ -310,7 +311,7 @@ export default function CreditsPage() {
                       </div>
                     </td>
                     <td className="px-6 py-4 font-medium text-slate-900">
-                      {txn.transaction_type === 'purchase' ? '+' : '-'}R{txn.cost.toFixed(2)}
+                      {txn.transaction_type === 'purchase' ? '+' : '-'}R{Number(txn.cost).toFixed(2)}
                     </td>
                     <td className="px-6 py-4 text-slate-600">
                       {new Date(txn.created_at).toLocaleDateString()}
@@ -374,7 +375,7 @@ export default function CreditsPage() {
                 <label className="block text-sm font-medium text-slate-700 mb-2">Payment Method</label>
                 <select
                   value={purchaseForm.payment_method}
-                  onChange={(e) => setPurchaseForm({...purchaseForm, payment_method: e.target.value as any})}
+                  onChange={(e) => setPurchaseForm({...purchaseForm, payment_method: e.target.value as typeof purchaseForm.payment_method})}
                   className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
                 >
                   <option value="paystack">Paystack</option>

@@ -1,3 +1,4 @@
+interface ActivityRow { id: number; action?: string; message?: string; first_name?: string; last_name?: string; created_at: string }
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '@/lib/api';
 
@@ -14,7 +15,7 @@ interface UnreadMessages {
 
 interface RealtimeData {
   unreadMessages: UnreadMessages | null;
-  recentActivity: any[];
+  recentActivity: ActivityRow[];
   lastUpdated: Date | null;
   isPolling: boolean;
   error: string | null;
@@ -43,7 +44,7 @@ export function useRealtimeUpdates(intervalMs: number = 10000) {
           ? messagesRes.value.data as UnreadMessages
           : prev.unreadMessages;
         const activityData = activityRes.status === 'fulfilled' && activityRes.value.success
-          ? activityRes.value.data as any[]
+          ? activityRes.value.data as ActivityRow[]
           : prev.recentActivity;
 
         return {
@@ -96,7 +97,7 @@ export function useRealtimeUpdates(intervalMs: number = 10000) {
 // Hook for message-specific polling
 export function useUnreadMessages(intervalMs: number = 10000) {
   const [unreadCount, setUnreadCount] = useState(0);
-  const [recentMessages, setRecentMessages] = useState<any[]>([]);
+  const [recentMessages, setRecentMessages] = useState<UnreadMessages['recent_messages']>([]);
   const [loading, setLoading] = useState(true);
 
   const fetchMessages = useCallback(async () => {
@@ -125,7 +126,7 @@ export function useUnreadMessages(intervalMs: number = 10000) {
 
 // Hook for activity feed polling
 export function useActivityFeed(limit: number = 10, intervalMs: number = 15000) {
-  const [activities, setActivities] = useState<any[]>([]);
+  const [activities, setActivities] = useState<ActivityRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   const fetchActivities = useCallback(async () => {

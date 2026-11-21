@@ -280,7 +280,7 @@ export function generateReportHTML(results: TestExecutionSummary): string {
           <h2 class="section-title">📊 Results by Role</h2>
           ${Object.entries(results.byRole)
             .map(
-              ([role, data]: any) => `
+              ([role, data]) => `
             <div class="progress-item">
               <div class="progress-label">
                 <span><strong>${role}</strong></span>
@@ -299,7 +299,7 @@ export function generateReportHTML(results: TestExecutionSummary): string {
           <h2 class="section-title">🔄 Results by Operation</h2>
           ${Object.entries(results.byOperation)
             .map(
-              ([op, data]: any) => `
+              ([op, data]) => `
             <div class="progress-item">
               <div class="progress-label">
                 <span><strong>${op}</strong></span>

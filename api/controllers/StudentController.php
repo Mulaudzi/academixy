@@ -7,7 +7,9 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/JsonTextField.php';
 
+require_once __DIR__.'/../services/CoreAccount.php';
 class StudentController {
     private $db;
 
@@ -32,10 +34,10 @@ class StudentController {
 
         // Non-admin users can only see students in their scope
         if ($payload['role'] === ROLE_TEACHER) {
-            $where[] = "s.class_id IN (SELECT class_id FROM teacher_classes WHERE teacher_id = ?)";
+            $where[] = "s.class_id IN (SELECT class_id FROM teacher_classes WHERE teacher_id IN (SELECT id FROM teachers WHERE user_id = ?))";
             $bindings[] = $payload['user_id'];
         } elseif ($payload['role'] === ROLE_PARENT) {
-            $where[] = "s.id IN (SELECT student_id FROM student_parents WHERE parent_id = ?)";
+            $where[] = "s.id IN (SELECT student_id FROM student_parents WHERE parent_id IN (SELECT id FROM parents WHERE user_id = ?))";
             $bindings[] = $payload['user_id'];
         } elseif ($payload['role'] === ROLE_STUDENT) {
             $where[] = "s.user_id = ?";
@@ -43,7 +45,7 @@ class StudentController {
         }
 
         if (!empty($search)) {
-            $where[] = "(s.first_name LIKE ? OR s.last_name LIKE ? OR s.student_id LIKE ? OR s.email LIKE ?)";
+            $where[] = "(s.first_name LIKE ? OR s.last_name LIKE ? OR s.student_id LIKE ? OR EXISTS (SELECT 1 FROM users search_user WHERE search_user.id=s.user_id AND search_user.school_id=s.school_id AND search_user.email LIKE ?))";
             $searchTerm = "%{$search}%";
             $bindings = array_merge($bindings, [$searchTerm, $searchTerm, $searchTerm, $searchTerm]);
         }
@@ -76,14 +78,17 @@ class StudentController {
 
         // Get students
         $stmt = $this->db->prepare("
-            SELECT s.*
+            SELECT s.*, u.email, u.phone, c.name AS class_name
             FROM students s
+            LEFT JOIN users u ON u.id=s.user_id AND u.school_id=s.school_id
+            LEFT JOIN classes c ON c.id=s.class_id AND c.school_id=s.school_id
             {$whereClause}
-            ORDER BY s.last_name, s.first_name
+            ORDER BY s.last_name, s.first_name, s.id
             LIMIT {$limit} OFFSET {$offset}
         ");
         $stmt->execute($bindings);
         $students = $stmt->fetchAll();
+        $students = array_map([$this, 'normalizeMedicalInfoForResponse'], $students);
 
         return ApiResponse::paginated(
             ApiResponse::wrap($students, 'students'),
@@ -119,10 +124,10 @@ class StudentController {
 
         // Get parent info (with school_id filter for multi-tenant safety)
         $stmt = $this->db->prepare("
-            SELECT p.*, u.email, u.phone
+            SELECT p.*, ps.relation, u.email, u.phone
             FROM parents p
             JOIN student_parents ps ON p.id = ps.parent_id
-            JOIN users u ON p.user_id = u.id
+            LEFT JOIN users u ON p.user_id = u.id
             WHERE ps.student_id = ? AND p.school_id = ?
         ");
         $stmt->execute([$studentId, $payload['school_id']]);
@@ -156,6 +161,8 @@ class StudentController {
         $stmt->execute([$studentId]);
         $student['recent_grades'] = $stmt->fetchAll();
 
+        $student = $this->normalizeMedicalInfoForResponse($student);
+
         return ApiResponse::wrap($student, 'students');
     }
 
@@ -180,7 +187,7 @@ class StudentController {
                 p.id, p.user_id, u.first_name, u.last_name, u.email, u.phone,
                 sp.relation, sp.is_primary, sp.is_emergency_contact, sp.financial_responsible
             FROM parents p
-            JOIN users u ON p.user_id = u.id
+            LEFT JOIN users u ON p.user_id = u.id
             JOIN student_parents sp ON p.id = sp.parent_id
             WHERE sp.student_id = ? AND p.school_id = ?
             ORDER BY sp.is_primary DESC, p.id ASC
@@ -216,15 +223,10 @@ class StudentController {
             }
         }
 
-        // Generate student ID
-        $year = date('Y');
-        $stmt = $this->db->prepare("
-            SELECT COUNT(*) as count FROM students 
-            WHERE school_id = ? AND YEAR(admission_date) = ?
-        ");
-        $stmt->execute([$payload['school_id'], $year]);
-        $count = $stmt->fetch()['count'] + 1;
-        $studentId = "STU{$year}" . str_pad($count, 4, '0', STR_PAD_LEFT);
+        $this->db->beginTransaction();
+        try {
+        // Stable unique identifier independent of mutable dates and row counts.
+        $studentId = 'STU' . date('Y') . strtoupper(bin2hex(random_bytes(5)));
 
         // Create user account if email provided
         $userId = null;
@@ -240,7 +242,7 @@ class StudentController {
                 INSERT INTO users (email, password, first_name, last_name, phone, user_code, school_id, status, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, 'active', NOW())
             ");
-            $defaultPassword = password_hash('student123', PASSWORD_ARGON2ID);
+            $defaultPassword = password_hash($data['password'] ?? bin2hex(random_bytes(64)), PASSWORD_DEFAULT);
             $stmt->execute([
                 $data['email'],
                 $defaultPassword,
@@ -282,7 +284,7 @@ class StudentController {
             $data['grade'] ?? 'Grade 1',
             $data['class_id'] ?? null,
             $data['address'] ?? null,
-            $data['medical_info'] ?? null,
+            JsonTextField::encodeNullable($data['medical_info'] ?? null),
             $data['emergency_contact'] ?? null,
             $studentCode
         ]);
@@ -292,15 +294,17 @@ class StudentController {
         // Link to parent if provided
         if (!empty($data['parent_id'])) {
             $stmt = $this->db->prepare("
-                INSERT INTO student_parents (parent_id, student_id, relationship)
+                INSERT INTO student_parents (parent_id, student_id, relation)
                 VALUES (?, ?, ?)
             ");
-            $stmt->execute([$data['parent_id'], $id, $data['relationship'] ?? 'parent']);
+            $stmt->execute([$data['parent_id'], $id, $data['relationship'] ?? 'guardian']);
         }
 
         $this->logAudit($payload['user_id'], 'student_create', "Created student: {$studentId}");
 
+        $this->db->commit();
         return $this->success(['id' => $id, 'student_id' => $studentId], 'Student created successfully', 201);
+        } finally { if ($this->db->inTransaction()) $this->db->rollBack(); }
     }
 
     public function update($id, $data) {
@@ -335,6 +339,7 @@ class StudentController {
             return $this->error('Student not found', 404);
         }
 
+        $account=$this->db->prepare('SELECT user_id FROM students WHERE id=?');$account->execute([$id]);CoreAccount::sync($this->db,(int)$account->fetchColumn(),$data);
         $fields = [];
         $values = [];
         $updatable = [
@@ -346,7 +351,9 @@ class StudentController {
         foreach ($updatable as $field) {
             if (isset($data[$field])) {
                 $fields[] = "{$field} = ?";
-                $values[] = $data[$field];
+                $values[] = $field === 'medical_info'
+                    ? JsonTextField::encodeNullable($data[$field])
+                    : $data[$field];
             }
         }
 
@@ -580,6 +587,13 @@ class StudentController {
     private function error($message, $code = 400) {
         http_response_code($code);
         return ['success' => false, 'data' => null, 'message' => $message];
+    }
+
+    private function normalizeMedicalInfoForResponse(array $student): array {
+        if (array_key_exists('medical_info', $student)) {
+            $student['medical_info'] = JsonTextField::decodeText($student['medical_info']);
+        }
+        return $student;
     }
     
     private function generateCode() {
