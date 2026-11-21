@@ -5,7 +5,7 @@ const fields: Field[] = [
   {key:'category',label:'Category',options:['internal','competition','application','job','workshop','scholarship','volunteer','other'],default:'other',required:true},
   {key:'description',label:'Description',type:'textarea',required:true},
   {key:'eligibility',label:'Eligibility',type:'textarea'},
-  {key:'audience_roles',label:'Audience roles (comma separated)',required:true,default:'student,parent,teacher,staff'},
+  {key:'audience_roles',label:'Audience roles',options:['student','parent','teacher','staff','driver','admin','master'],multiple:true,required:true,default:'student,parent,teacher,staff'},
   {key:'opens_at',label:'Opens',type:'date'},
   {key:'closes_at',label:'Closes',type:'date'},
   {key:'application_url',label:'Application URL'},

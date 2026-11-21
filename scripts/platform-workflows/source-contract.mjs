@@ -10,6 +10,7 @@ const controller=read('api/controllers/OpportunityController.php');
 const rbac=read('api/middleware/RBACMiddleware.php');
 const routes=read('api/routes/api.php');
 const page=read('src/pages/Opportunities.tsx');
+const resourcePage=read('src/components/core/ResourcePage.tsx');
 const student=read('api/controllers/StudentController.php');
 const admission=read('api/controllers/AdmissionController.php');
 const peopleImport=read('api/controllers/PeopleImportController.php');
@@ -37,7 +38,7 @@ const checks=[
   ['leadership manages and all roles view',rbac.includes("'opportunities.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER]")&&rbac.includes("'opportunities.view' => [ROLE_DRIVER")],
   ['routes expose scoped lifecycle',routes.includes("'GET:opportunities'")&&routes.includes("'POST:opportunities'")&&routes.includes("'PUT:opportunities/{id}'")&&routes.includes("'DELETE:opportunities/{id}'")],
   ['UI supports draft publication lifecycle',page.includes("options:['draft','published','archived']")&&page.includes('Audience roles')],
-  ['opportunity inputs are bounded and role controls match the API',controller.includes('valid http or https URL')&&controller.includes('must be at most 10000 characters')&&!page.includes("'owner'")],
+  ['opportunity inputs are bounded and role controls match the API',controller.includes('valid http or https URL')&&controller.includes('must be at most 10000 characters')&&!page.includes("'owner'")&&page.includes('multiple:true')&&resourcePage.includes('toggleOption')&&resourcePage.includes('aria-labelledby')],
   ['authoritative workflows emit durable events',student.includes("'student.created'")&&admission.includes("'admission.enrolled'")&&peopleImport.includes("'people_import.committed'")&&classes.includes("'class.created'")],
   ['admission lifecycle is actor scoped and interoperable',['admission.created','admission.status_changed','admission.interview_scheduled','admission.enrolled','admission.deleted'].every(event=>admission.includes(`'${event}'`))&&['admissions.view','admissions.create','admissions.update','admissions.delete','admissions.enroll'].every(permission=>admission.includes(`'${permission}'`))&&admission.includes("WHERE a.id = ? AND a.school_id=?")&&admission.includes("DELETE FROM admissions WHERE id=? AND school_id=?")&&!admission.includes("$data['school_id']")&&admission.includes("'source'=>'admission'")],
   ['assignment lifecycle is scoped and interoperable',['assignment.created','assignment.updated','assignment.published','assignment.archived','assignment.submitted','assignment.graded'].every(event=>assignments.includes(`'${event}'`))&&assignments.includes('validReferences')&&assignments.includes("WHERE id=? AND school_id=? FOR UPDATE")&&!assignments.includes('DELETE FROM assignments')],
