@@ -8,7 +8,7 @@ final class RegistrationValidator {
         $emails = ['email','school_email','billing_email','group_email'];
         foreach ($data as $field => $value) {
             if (!is_string($value) || $field === 'password') continue;
-            $data[$field] = trim($value);
+            $data[$field] = $field === 'school_registration' ? trim($value," \t\n\r") : trim($value);
             if (in_array($field, $emails, true)) $data[$field] = strtolower($data[$field]);
         }
         return $data;
@@ -40,7 +40,7 @@ final class RegistrationValidator {
             if ($year === false || $year < 1600 || $year > (int)date('Y')) $errors['year_founded'] = 'Enter a valid founding year';
         }
         if (!empty($data['school_type']) && !in_array($data['school_type'], self::SCHOOL_TYPES, true)) $errors['school_type'] = 'Select a valid school type';
-        $schoolRegistration = trim((string)($data['school_registration'] ?? ''));
+        $schoolRegistration = trim((string)($data['school_registration'] ?? '')," \t\n\r");
         if ($schoolRegistration !== '' && (mb_strlen($schoolRegistration) < 2 || preg_match('/[\p{Cc}\p{Cf}]/u', $schoolRegistration))) {
             $errors['school_registration'] = 'Enter a valid school registration number';
         }

@@ -23,6 +23,8 @@ $blankRegistration=$valid;$blankRegistration['school_registration']='   ';
 expect(!isset(RegistrationValidator::validate($blankRegistration)['school_registration']),'Blank optional registration number was rejected');
 $invalidRegistration=$valid;$invalidRegistration['school_registration']="A\x00B";
 expect(isset(RegistrationValidator::validate($invalidRegistration)['school_registration']),'Control characters in registration number were accepted');
+$trailingControl=$valid;$trailingControl['school_registration']="AB\x00";$trailingControl=RegistrationValidator::normalize($trailingControl);
+expect(isset(RegistrationValidator::validate($trailingControl)['school_registration']),'Trailing control character in registration number was silently trimmed');
 $shortRegistration=$valid;$shortRegistration['school_registration']='A';
 expect(isset(RegistrationValidator::validate($shortRegistration)['school_registration']),'Implausibly short registration number was accepted');
 

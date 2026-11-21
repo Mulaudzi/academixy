@@ -6,7 +6,7 @@ final class SchoolSettingsValidator {
 
     public static function validate(array &$data): array {
         $errors=[];
-        foreach(self::LIMITS as$key=>$limit)if(array_key_exists($key,$data)&&is_string($data[$key]))$data[$key]=trim($data[$key]);
+        foreach(self::LIMITS as$key=>$limit)if(array_key_exists($key,$data)&&is_string($data[$key]))$data[$key]=$key==='registration_number'?trim($data[$key]," \t\n\r"):trim($data[$key]);
         if(array_key_exists('email',$data)&&is_string($data['email']))$data['email']=strtolower($data['email']);
         if(array_key_exists('email',$data)&&$data['email']!==''&&!filter_var($data['email'],FILTER_VALIDATE_EMAIL))$errors['email']='Email must be valid';
         if(array_key_exists('phone',$data)&&$data['phone']!==''&&!preg_match('/^\+?[0-9][0-9\s().-]{6,24}$/',trim((string)$data['phone'])))$errors['phone']='Phone must be valid';

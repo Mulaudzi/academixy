@@ -30,7 +30,7 @@ class RegistrationController {
             if ($errors) return ApiResponse::error('Registration details are invalid', 422, ['fields' => $errors]);
 
             $tier = $data['subscription_tier'];
-            $registrationNumber = trim((string)($data['school_registration'] ?? ''));
+            $registrationNumber = trim((string)($data['school_registration'] ?? '')," \t\n\r");
 
             // Check if email exists
             $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ?");

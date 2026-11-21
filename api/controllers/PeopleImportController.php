@@ -6,6 +6,7 @@ require_once __DIR__.'/../services/CoreAccount.php';
 require_once __DIR__.'/../services/JsonTextField.php';
 require_once __DIR__.'/../services/DomainEventService.php';
 require_once __DIR__.'/../services/ContactSyncService.php';
+require_once __DIR__.'/../services/PeopleImportFieldValidator.php';
 
 /** Atomic, replay-safe CSV imports for people and foundational academic records. */
 class PeopleImportController {
@@ -42,7 +43,7 @@ class PeopleImportController {
         foreach($parsed as $offset=>$values){
             $line=$offset+2;
             if(count($values)!==count($headers)){$errors[]=$this->rowError($line,'Column count does not match the header');continue;}
-            $row=array_fill_keys($spec['headers'],'');foreach($headers as $index=>$header)$row[$header]=trim((string)$values[$index]);
+            $row=array_fill_keys($spec['headers'],'');foreach($headers as $index=>$header)$row[$header]=trim((string)$values[$index]," \t\n\r");
             $rowErrors=$this->validateRow($resource,$row,(int)$actor['school_id'],$emails,$identities);
             if($rowErrors)foreach($rowErrors as $message)$errors[]=$this->rowError($line,$message);
             $rows[]=['row'=>$line,'values'=>$row];
@@ -121,14 +122,14 @@ class PeopleImportController {
         return $rows;
     }
     private function validateRow(string $resource,array &$row,int $school,array &$emails,array &$identities): array {
-        $errors=[];$spec=$this->spec($resource);foreach($spec['required'] as $field)if(($row[$field]??'')==='')$errors[]="{$field} is required";
+        $errors=PeopleImportFieldValidator::validate($row);$spec=$this->spec($resource);foreach($spec['required'] as $field)if(($row[$field]??'')==='')$errors[]="{$field} is required";
         $limits=['first_name'=>100,'last_name'=>100,'name'=>255,'email'=>255,'parent_email'=>255,'phone'=>50,'parent_phone'=>50,'grade'=>50,'grade_applying'=>50,'section'=>50,'code'=>50,'class_code'=>13,'teacher_code'=>13,'parent_code'=>13,'student_code'=>13,'relationship'=>20,'emergency_contact'=>255,'qualification'=>255,'specialization'=>255,'alternate_phone'=>50,'occupation'=>100,'city'=>100,'postal_code'=>20,'department'=>100,'position'=>100,'license_number'=>100,'license_class'=>50,'emergency_contact_name'=>255,'emergency_contact_phone'=>20,'blood_type'=>10,'parent_name'=>255,'previous_school'=>255,'address'=>1000,'description'=>2000];
         foreach($limits as $field=>$limit)if(($row[$field]??'')!==''&&$this->length($row[$field])>$limit)$errors[]="{$field} must be {$limit} characters or fewer";
         if(($row['email']??'')!==''){
             $row['email']=strtolower($row['email']);if(!filter_var($row['email'],FILTER_VALIDATE_EMAIL))$errors[]='Email is invalid';
             elseif(isset($emails[$row['email']]))$errors[]='Email is duplicated in this CSV';else{$emails[$row['email']]=true;$q=$this->db->prepare('SELECT id FROM users WHERE email=?');$q->execute([$row['email']]);if($q->fetch())$errors[]='Email already belongs to an account';}
         }
-        if(($row['parent_email']??'')!==''&&!filter_var($row['parent_email'],FILTER_VALIDATE_EMAIL))$errors[]='parent_email is invalid';
+        if(($row['parent_email']??'')!==''){$row['parent_email']=strtolower($row['parent_email']);if(!filter_var($row['parent_email'],FILTER_VALIDATE_EMAIL))$errors[]='parent_email is invalid';}
         foreach(['date_of_birth','hire_date','license_expiry_date','employment_date'] as $field)if(($row[$field]??'')!==''&&!$this->date($row[$field]))$errors[]="{$field} must use YYYY-MM-DD";
         if(($row['date_of_birth']??'')!==''&&$this->date($row['date_of_birth'])&&$row['date_of_birth']>date('Y-m-d'))$errors[]='date_of_birth cannot be in the future';
         if(($row['gender']??'')!==''&&!in_array($row['gender'],['male','female','other'],true))$errors[]='Gender must be male, female or other';

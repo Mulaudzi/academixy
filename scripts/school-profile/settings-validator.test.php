@@ -20,5 +20,6 @@ foreach([
 
 $long=['registration_number'=>str_repeat('x',101)];expect(isset(SchoolSettingsValidator::validate($long)['registration_number']),'Overlong registration number was accepted');
 $unsafe=['registration_number'=>"A\x00B"];expect(isset(SchoolSettingsValidator::validate($unsafe)['registration_number']),'Control characters in registration number were accepted');
+$trailingControl=['registration_number'=>"AB\x00"];expect(isset(SchoolSettingsValidator::validate($trailingControl)['registration_number']),'Trailing control character in registration number was silently trimmed');
 $short=['registration_number'=>'A'];expect(isset(SchoolSettingsValidator::validate($short)['registration_number']),'Implausibly short registration number was accepted');
 echo "school settings validator: PASS\n";

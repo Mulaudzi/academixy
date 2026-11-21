@@ -11,6 +11,7 @@ const checks=[
  ['node','scripts/experience/source-contract.mjs'],
  ['node','scripts/messaging/source-contract.mjs'],
  ['node','scripts/people-import/source-contract.mjs'],
+ ['php','scripts/people-import/field-validator.test.php'],
  ['node','scripts/platform-workflows/source-contract.mjs'],
  ['node','scripts/school-profile/source-contract.mjs'],
  ['node','scripts/academic-imports/structured-document.test.mjs'],
