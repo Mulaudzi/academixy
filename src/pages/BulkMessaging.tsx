@@ -56,6 +56,11 @@ interface Template {
   content: string;
 }
 
+interface Placeholder {
+  name: string;
+  token: string;
+}
+
 interface Recipient {
   id: number;
   entity_code?: string;
@@ -89,6 +94,7 @@ const BulkMessaging = () => {
   const [grades, setGrades] = useState<{ id: string; entity_code?: string; name: string; count: number }[]>([]);
   const [classes, setClasses] = useState<{ id: string; entity_code?: string; name: string; grade: string; count: number }[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
+  const [placeholders, setPlaceholders] = useState<Placeholder[]>([]);
   const [allRecipients, setAllRecipients] = useState<Recipient[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   
@@ -142,15 +148,21 @@ const BulkMessaging = () => {
         }
 
         // Load templates
-        const templatesRes = await api.getTemplates();
+        const [templatesRes, placeholdersRes] = await Promise.all([
+          api.getTemplates<Template[]>(),
+          api.getTemplatePlaceholders<Placeholder[]>(),
+        ]);
         if (templatesRes.success && Array.isArray(templatesRes.data)) {
-          setTemplates(templatesRes.data.map((t: { id: number; name: string; type: "sms" | "email"; subject?: string; content: string }) => ({
+          setTemplates(templatesRes.data.map((t) => ({
             id: t.id,
             name: t.name,
             type: t.type,
             subject: t.subject,
             content: t.content,
           })));
+        }
+        if (placeholdersRes.success && Array.isArray(placeholdersRes.data)) {
+          setPlaceholders(placeholdersRes.data);
         }
 
         // Load all possible recipients (students + parents)
@@ -806,14 +818,14 @@ const BulkMessaging = () => {
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <span className="text-sm text-muted-foreground">Insert placeholder:</span>
-                    {["{student_name}", "{parent_name}", "{name}", "{email}", "{phone}", "{date}", "{time}"].map((p) => (
+                    {placeholders.map(({ token }) => (
                       <Badge
-                        key={p}
+                        key={token}
                         variant="outline"
                         className="cursor-pointer hover:bg-muted"
-                        onClick={() => setMessage((prev) => prev + " " + p)}
+                        onClick={() => setMessage((prev) => `${prev}${prev ? " " : ""}${token}`)}
                       >
-                        {p}
+                        {token}
                       </Badge>
                     ))}
                   </div>

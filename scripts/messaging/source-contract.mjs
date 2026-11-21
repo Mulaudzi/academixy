@@ -42,7 +42,8 @@ assert.doesNotMatch(modules,/messaging:\s*\[[^\]]*['"]\/communications['"]/s);as
 assert.match(hub,/Draft and review only/);assert.match(hub,/getCommunicationDeliveryStatus/);assert.doesNotMatch(hub,/2,450 contacts|R 2,450 balance|89\.3% open rate/);
 assert.match(bulk,/if \(!deliveryChannels\[messageType\]\)/);assert.doesNotMatch(bulk,/school_id:\s*1/);assert.doesNotMatch(bulk,/allRecipients\.slice\(0, totalRecipients\)/);assert.match(bulk,/recipientList = \[\]/);
 assert.match(bulk,/deliveryChannels\[messageType\]/);assert.match(bulk,/if\(progressInterval\)clearInterval\(progressInterval\)/);assert.match(bulk,/data\?\.sent \?\? 0/);
-for(const token of ['student_name','parent_name','name','email','phone','date','time'])assert.ok(bulk.includes(`{${token}}`));
+assert.match(bulk,/getTemplatePlaceholders<Placeholder\[\]>/);assert.match(bulk,/placeholders\.map\(\(\{ token \}\)/);
+for(const token of ['student_name','parent_name','name','email','phone','date','time'])assert.ok(controller.includes(`'${token}'`));
 for(const token of ['{class}','{amount}','{balance}'])assert.ok(!bulk.includes(token));
 assert.match(campaigns,/disabled=\{!deliveryEnabled\|\|sendingCampaignId!==null\|\|deletingCampaignId!==null\}/);assert.match(campaigns,/Campaign drafting and recipient preparation are available/);
 for(const handler of ['handleViewAnalytics','handleDuplicate','handleDelete'])assert.ok(campaigns.includes(handler));
