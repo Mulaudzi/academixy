@@ -32,6 +32,9 @@ for(const file of ['StudentController.php','TeacherController.php','ParentContro
   const source=await read(`api/controllers/${file}`);
   assert.match(source,/ContactSyncService/ ,`${file} does not synchronize contacts`);
 }
+const admission=await read('api/controllers/AdmissionController.php');
+assert.match(admission,/ContactSyncService/,'enrollment does not synchronize the new student contact');
+assert.match(admission,/->sync\([\s\S]{0,240}'student'[\s\S]{0,160}\['first_name'=>\$admission\['first_name'\]/,'enrollment contact does not use the authoritative student identity');
 for(const file of ['StudentController.php','TeacherController.php','ParentController.php','StaffController.php','DriverController.php'])assert.match(await read(`api/controllers/${file}`),/syncSourceRecord|setSourceActive/,`${file} does not synchronize update or archive lifecycle`);
 for(const file of ['StudentController.php','TeacherController.php','ParentController.php','StaffController.php']){
   const source=await read(`api/controllers/${file}`);

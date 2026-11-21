@@ -9,6 +9,7 @@ require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/DomainEventService.php';
+require_once __DIR__ . '/../services/ContactSyncService.php';
 
 class AdmissionController {
     private $db;
@@ -219,7 +220,15 @@ class AdmissionController {
                 $admission['address'],
                 $admission['previous_school']
             ]);
-            $newStudentId = $this->db->lastInsertId();
+            $newStudentId = (int)$this->db->lastInsertId();
+            (new ContactSyncService($this->db))->sync(
+                (int)$admission['school_id'],
+                (int)$actor['user_id'],
+                'student',
+                $newStudentId,
+                null,
+                ['first_name'=>$admission['first_name'],'last_name'=>$admission['last_name']]
+            );
 
             // Update admission status
             $stmt = $this->db->prepare("UPDATE admissions SET status = 'enrolled', updated_at = NOW() WHERE id = ?");
