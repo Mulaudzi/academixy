@@ -43,10 +43,11 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const location = useLocation();
   const navigate = useNavigate();
   
-  const { user, currentViewRole, isDeveloper, logout, switchRole } = useAuth();
+  const { user, currentViewRole, isDeveloper, logout, switchRole, currentSchoolId, availableSchools } = useAuth();
 
   // Get menu items based on current view role
-  const menuItems = getMenuItemsForRole(currentViewRole);
+  const schoolType = availableSchools.find(school => school.id === currentSchoolId)?.school_type ?? user?.school_type;
+  const menuItems = getMenuItemsForRole(currentViewRole, schoolType);
 
   const toggleMenu = (label: string) => {
     setExpandedMenus((prev) =>
@@ -97,6 +98,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
               <div className="w-10 h-10 rounded-lg bg-sidebar-primary flex items-center justify-center flex-shrink-0">
                 <GraduationCap className="w-6 h-6 text-sidebar-primary-foreground" />
               </div>
+              {user?.branding?.logo&&<img src={user.branding.logo} alt="School logo" className="h-9 w-9 rounded object-contain bg-white"/>}
               {sidebarOpen && (
                 <motion.span
                   initial={{ opacity: 0 }}
@@ -237,6 +239,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                   <div className="w-10 h-10 rounded-lg bg-sidebar-primary flex items-center justify-center">
                     <GraduationCap className="w-6 h-6 text-sidebar-primary-foreground" />
                   </div>
+                  {user?.branding?.logo&&<img src={user.branding.logo} alt="School logo" className="h-9 w-9 rounded object-contain bg-white"/>}
                   <span className="text-lg font-medium text-sidebar-foreground">
                     Academixy
                   </span>

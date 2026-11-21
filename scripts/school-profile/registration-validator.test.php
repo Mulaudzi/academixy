@@ -1,0 +1,33 @@
+<?php
+require __DIR__.'/../../api/services/RegistrationValidator.php';
+
+function expect(bool $condition,string $message): void { if(!$condition) throw new RuntimeException($message); }
+
+$valid=[
+    'email'=>'admin@example.edu','password'=>'correct-horse-battery','first_name'=>'Nomsa','last_name'=>'Dlamini',
+    'phone'=>'+27 11 555 0100','subscription_tier'=>'prestige','school_name'=>'Example Academy',
+    'school_type'=>'combined','province'=>'Gauteng','principal_name'=>'Nomsa Dlamini','student_count'=>'301-500',
+    'school_email'=>'info@example.edu','website'=>'https://example.edu','year_founded'=>1998,
+];
+expect(RegistrationValidator::validate($valid)===[],'Valid registration was rejected');
+
+foreach(['primary','high_school','combined','college','university'] as $type){
+    $candidate=$valid;$candidate['school_type']=$type;
+    expect(!isset(RegistrationValidator::validate($candidate)['school_type']),"$type should be accepted");
+}
+
+$invalid=$valid;
+$invalid['school_type']='training_centre';
+$invalid['email']='not-an-email';
+$invalid['phone']='abc';
+$invalid['website']='javascript:alert(1)';
+$invalid['year_founded']=1599;
+$invalid['student_count']='a lot';
+$errors=RegistrationValidator::validate($invalid);
+foreach(['school_type','email','phone','website','year_founded','student_count'] as $field) expect(isset($errors[$field]),"Missing validation error for $field");
+
+$legacy=$valid;$legacy['subscription_tier']='legacy';
+$errors=RegistrationValidator::validate($legacy);
+expect(isset($errors['organization_name'],$errors['number_of_schools']),'Legacy registration requirements were not enforced');
+
+echo "registration validation: PASS\n";

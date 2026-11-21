@@ -6,6 +6,8 @@ import { toast } from "sonner";
 
 export type {User,UserRole} from "./auth-state";
 import {AuthContext,type User,type UserRole} from "./auth-state";
+import type {SchoolType} from "@/lib/schoolProfile";
+import {applyBranding} from '@/lib/branding';
 
 // Role visibility definitions
 export const roleVisibility: Record<UserRole, {
@@ -104,12 +106,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
   const userId = user?.id;
   const beginSchools = useRequestLease(`${userId ?? 'anonymous'}:${currentSchoolId}:${sessionEpoch}`);
-  const [availableSchools,setAvailableSchools] = useState<{id:number;name:string}[]>([]);
+  const [availableSchools,setAvailableSchools] = useState<{id:number;name:string;school_type:SchoolType|null}[]>([]);
   useEffect(() => {
     setAvailableSchools([]);
     if (!userId || isLoading) return;
     const lease = beginSchools();
-    api.get<{id:number;name:string}[]>('/auth/schools', {signal: lease.signal})
+    api.get<{id:number;name:string;school_type:SchoolType|null}[]>('/auth/schools', {signal: lease.signal})
       .then(response => { if (lease.current()) setAvailableSchools(response.data); })
       .catch(() => { if (lease.current()) setAvailableSchools([]); })
       .finally(lease.finish);
@@ -135,11 +137,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (user) {
+      applyBranding(user.branding);
       localStorage.setItem("academixy_user", JSON.stringify(user));
       if (!isDeveloper) {
         setCurrentViewRole(user.role);
       }
     } else {
+      applyBranding(null);
       localStorage.removeItem("academixy_user");
     }
   }, [user, isDeveloper]);
@@ -167,6 +171,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           last_name: response.data.user.last_name,
           role: response.data.user.role as UserRole,
           school_id: response.data.user.school_id,
+          school_name: response.data.user.school_name,
+          school_type: response.data.user.school_type,
+          branding: response.data.user.branding,
         };
         
         // Set auth token if provided

@@ -17,20 +17,15 @@ class CommunicationController {
     }
 
     // Templates
-    public function getTemplates($schoolId) {
-        // SECURITY: school_id is MANDATORY
-        if (!isset($schoolId) || empty($schoolId)) {
-            return $this->error('school_id is required', 400);
-        }
-        
-        $schoolId = (int)$schoolId;
-        $sql = "SELECT * FROM message_templates WHERE school_id = ? ORDER BY name";
+    public function getTemplates() {
+        $actor=RBACMiddleware::requirePermission('templates.view');
+        $sql = "SELECT id,template_code AS entity_code,name,type,subject,content,content AS body,variables AS placeholders,IF(is_active,'active','inactive') AS status,created_at FROM message_templates WHERE school_id = ? ORDER BY name";
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$schoolId]);
+        $stmt->execute([$actor['school_id']]);
         $templates = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         
         foreach ($templates as &$row) {
-            $row['variables'] = json_decode($row['variables'], true);
+            $row['placeholders'] = json_decode($row['placeholders'] ?: '[]', true);
         }
 
         return ApiResponse::wrap($templates, 'communications');
@@ -39,24 +34,20 @@ class CommunicationController {
     public function createTemplate($data) {
         RBACMiddleware::requirePermission('templates.create');
         $user = AuthMiddleware::authenticate();
-
-        // SECURITY: school_id is MANDATORY
-        if (!isset($data['school_id']) || empty($data['school_id'])) {
-            return $this->error('school_id is required', 400);
-        }
+        $validated=$this->validateTemplate($data);if(isset($validated['error']))return $this->error($validated['error'],422);
 
         $sql = "INSERT INTO message_templates (school_id, name, type, subject, content, variables, created_by, template_code)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
-        $variables = json_encode($data['variables'] ?? []);
+        $variables = json_encode($validated['variables'],JSON_THROW_ON_ERROR);
         $templateCode = $this->generateCode();
         $stmt->execute([
-            $data['school_id'],
-            $data['name'],
-            $data['type'],
-            $data['subject'] ?? null,
-            $data['content'],
+            $user['school_id'],
+            $validated['name'],
+            $validated['type'],
+            $validated['subject'],
+            $validated['content'],
             $variables,
             $user['user_id'],
             $templateCode
@@ -65,17 +56,41 @@ class CommunicationController {
         return ApiResponse::wrap(['id' => $this->db->lastInsertId()], 'Template created');
     }
 
+    public function updateTemplate($id,$data) {
+        $actor=RBACMiddleware::requirePermission('templates.update');$validated=$this->validateTemplate($data);if(isset($validated['error']))return $this->error($validated['error'],422);
+        $q=$this->db->prepare('UPDATE message_templates SET name=?,type=?,subject=?,content=?,variables=?,is_active=?,updated_at=NOW() WHERE id=? AND school_id=?');
+        $q->execute([$validated['name'],$validated['type'],$validated['subject'],$validated['content'],json_encode($validated['variables'],JSON_THROW_ON_ERROR),$validated['status']==='active'?1:0,$id,$actor['school_id']]);
+        return $q->rowCount()?ApiResponse::success(['id'=>(int)$id],'Template updated'):$this->error('Template not found',404);
+    }
+
+    public function deleteTemplate($id) {
+        $actor=RBACMiddleware::requirePermission('templates.delete');$q=$this->db->prepare('DELETE FROM message_templates WHERE id=? AND school_id=?');$q->execute([$id,$actor['school_id']]);
+        return $q->rowCount()?ApiResponse::success(null,'Template deleted'):$this->error('Template not found',404);
+    }
+
+    public function placeholderCatalog() {RBACMiddleware::requirePermission('templates.view');return ApiResponse::success(array_map(fn($name)=>['name'=>$name,'token'=>'{'.$name.'}'],$this->placeholderNames()));}
+
+    private function placeholderNames(): array {return ['student_name','parent_name','name','email','phone','date','time'];}
+
+    private function validateTemplate(array $data): array {
+        $name=trim((string)($data['name']??''));$type=$data['type']??'';$subject=trim((string)($data['subject']??''));$content=trim((string)($data['content']??$data['body']??''));$status=$data['status']??'active';
+        if($name===''||mb_strlen($name)>100)return ['error'=>'Template name is required and must not exceed 100 characters'];
+        if(!in_array($type,['sms','email'],true))return ['error'=>'Template type must be sms or email'];
+        if($content===''||mb_strlen($content)>10000)return ['error'=>'Template content is required and must not exceed 10000 characters'];
+        if($type==='email'&&($subject===''||mb_strlen($subject)>255))return ['error'=>'Email subject is required and must not exceed 255 characters'];
+        if($type==='sms'&&mb_strlen($subject)>255)return ['error'=>'Subject must not exceed 255 characters'];
+        if(!in_array($status,['active','inactive'],true))return ['error'=>'Invalid template status'];
+        preg_match_all('/\{([a-z_]+)\}/',$subject.' '.$content,$matches);$variables=array_values(array_unique($matches[1]??[]));$unsupported=array_values(array_diff($variables,$this->placeholderNames()));
+        if($unsupported)return ['error'=>'Unsupported placeholders: '.implode(', ',$unsupported)];
+        return compact('name','type','subject','content','status','variables');
+    }
+
     // Get recipient options (grades, classes, custom groups)
     public function getRecipientOptions($params = []) {
         $user = AuthMiddleware::authenticate();
         if (!$user) return;
         
-        // SECURITY: school_id is MANDATORY - no fallback to default school 1
-        if (!isset($params['school_id']) || empty($params['school_id'])) {
-            return $this->error('school_id is required', 400);
-        }
-        
-        $schoolId = (int)$params['school_id'];
+        $schoolId = (int)$user['school_id'];
         
         // Get grades
         $gradesSql = "SELECT DISTINCT grade, COUNT(*) as count FROM classes WHERE school_id = ? GROUP BY grade ORDER BY grade";
@@ -118,15 +133,10 @@ class CommunicationController {
             return $this->error('Access denied. Only administrators can send bulk messages.', 403);
         }
 
-        // SECURITY: school_id is MANDATORY - no fallback to default school 1
-        if (!isset($data['school_id']) || empty($data['school_id'])) {
-            return $this->error('school_id is required', 400);
-        }
-
         $this->db->beginTransaction();
 
         try {
-            $schoolId = (int)$data['school_id'];
+            $schoolId = (int)$user['school_id'];
             $recipients = $data['recipients'] ?? [];
             
             // Handle recipients that might be a string (like "teachers")
@@ -492,8 +502,8 @@ class CommunicationController {
         ]);
     }
     
-    private function processMessagePlaceholders($message, $recipient) {
-        $placeholders = [
+    private function placeholderValues($recipient) {
+        return [
             '{student_name}' => $recipient['name'] ?? '',
             '{parent_name}' => $recipient['name'] ?? '',
             '{name}' => $recipient['name'] ?? '',
@@ -502,7 +512,10 @@ class CommunicationController {
             '{date}' => date('Y-m-d'),
             '{time}' => date('H:i'),
         ];
-        
+    }
+
+    private function processMessagePlaceholders($message, $recipient) {
+        $placeholders = $this->placeholderValues($recipient);
         return str_replace(array_keys($placeholders), array_values($placeholders), $message);
     }
 
@@ -514,15 +527,13 @@ class CommunicationController {
         $page = isset($params['page']) ? (int)$params['page'] : 1;
         $limit = isset($params['limit']) ? min((int)$params['limit'], 100) : 50;
         $offset = ($page - 1) * $limit;
-        $schoolId = isset($params['school_id']) ? (int)$params['school_id'] : null;
+        $schoolId = (int)$user['school_id'];
 
         $where = "WHERE 1=1";
         $bindParams = [];
 
-        if ($schoolId) {
-            $where .= " AND school_id = ?";
-            $bindParams[] = $schoolId;
-        }
+        $where .= " AND school_id = ?";
+        $bindParams[] = $schoolId;
 
         $sql = "SELECT * FROM sms_logs {$where} ORDER BY created_at DESC LIMIT ? OFFSET ?";
         $bindParams[] = $limit;
@@ -542,15 +553,13 @@ class CommunicationController {
         $page = isset($params['page']) ? (int)$params['page'] : 1;
         $limit = isset($params['limit']) ? min((int)$params['limit'], 100) : 50;
         $offset = ($page - 1) * $limit;
-        $schoolId = isset($params['school_id']) ? (int)$params['school_id'] : null;
+        $schoolId = (int)$user['school_id'];
 
         $where = "WHERE 1=1";
         $bindParams = [];
 
-        if ($schoolId) {
-            $where .= " AND school_id = ?";
-            $bindParams[] = $schoolId;
-        }
+        $where .= " AND school_id = ?";
+        $bindParams[] = $schoolId;
 
         $sql = "SELECT * FROM email_logs {$where} ORDER BY created_at DESC LIMIT ? OFFSET ?";
         $bindParams[] = $limit;

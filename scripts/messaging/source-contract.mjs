@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const controller=await readFile('api/controllers/CommunicationController.php','utf8');
+const routes=await readFile('api/routes/api.php','utf8');
+const page=await readFile('src/pages/Templates.tsx','utf8');
+const guard=await readFile('api/services/ProviderDisableGuard.php','utf8');
+for(const permission of ['templates.view','templates.create','templates.update','templates.delete'])assert.match(controller,new RegExp(permission.replace('.','\\.')));
+assert.match(controller,/WHERE school_id = \?/);assert.match(controller,/\$user\['school_id'\]/);assert.doesNotMatch(controller,/\$data\['school_id'\]/);
+for(const route of ['GET:templates','GET:templates/placeholders','POST:templates','PUT:templates/{id}','DELETE:templates/{id}'])assert.ok(routes.includes(`'${route}'`));
+assert.match(page,/getTemplatePlaceholders/);assert.match(page,/content: newTemplate\.body/);assert.match(page,/addPlaceholder/);
+assert.match(guard,/'messaging' => 'MESSAGING_MODULE_ENABLED'/);assert.match(guard,/'templates'/);
+console.log('messaging source contract: PASS (template CRUD and placeholder catalog remain fail-closed until messaging acceptance)');

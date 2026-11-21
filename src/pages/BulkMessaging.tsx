@@ -137,7 +137,7 @@ const BulkMessaging = () => {
         }
 
         // Load templates
-        const templatesRes = await api.getTemplates(1);
+        const templatesRes = await api.getTemplates();
         if (templatesRes.success && Array.isArray(templatesRes.data)) {
           setTemplates(templatesRes.data.map((t: { id: number; name: string; type: "sms" | "email"; subject?: string; content: string }) => ({
             id: t.id,

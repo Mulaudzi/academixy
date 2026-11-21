@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Input } from '@/components/ui/input';
 import api from '@/lib/api';
 import type { Field } from './ResourcePage';
+import readXlsxFile from 'read-excel-file/browser';
 
 type ImportResult = { row: number; label: string; status: 'created'|'failed'; message?: string };
 type PreviewError = {row:number;message:string};
@@ -12,6 +13,21 @@ type CommitResponse = {token:string;outcome:'COMMITTED';created:{row:number;code
 type StatusResponse = CommitResponse|{token:string;outcome:'PREVIEWED';retryable:true};
 
 function csvCell(value: string) { return `"${value.replace(/"/g, '""')}"`; }
+function workbookCell(value: unknown) {
+  if (value == null) return '';
+  if (value instanceof Date) return value.toISOString().slice(0,10);
+  return String(value);
+}
+
+async function fileToCsv(file: File, resource: string) {
+  if (file.name.toLowerCase().endsWith('.csv')) return file.text();
+  const sheets=await readXlsxFile(file);
+  const selected=sheets.find(sheet=>sheet.sheet.toLowerCase()===resource.toLowerCase())??sheets[0];
+  if(!selected) throw new Error('The workbook has no worksheets.');
+  const workbookRows=selected.data;
+  if(!workbookRows.length) throw new Error(`Worksheet “${selected.sheet}” is empty.`);
+  return workbookRows.map(row=>row.map(value=>csvCell(workbookCell(value))).join(',')).join('\r\n')+'\r\n';
+}
 
 export function BulkImportDialog({ title, endpoint, fields, onComplete }: { title:string;endpoint:string;fields:Field[];onComplete:()=>Promise<boolean|void> }) {
   const [open,setOpen]=useState(false);
@@ -37,15 +53,15 @@ export function BulkImportDialog({ title, endpoint, fields, onComplete }: { titl
   }
   async function chooseFile(file:File|undefined){
     reset();if(!file)return;
-    if(file.size>1024*1024){setError('The CSV must be 1 MB or smaller.');return;}
+    if(file.size>1024*1024){setError('The CSV or Excel file must be 1 MB or smaller.');return;}
     const epoch=previewEpoch.current;setPreviewing(true);
     try{
-      const response=await api.post<PreviewResponse>(`/imports/${resource}/preview`,{csv:await file.text()});
+      const response=await api.post<PreviewResponse>(`/imports/${resource}/preview`,{csv:await fileToCsv(file,resource)});
       if(epoch!==previewEpoch.current)return;
       setPreviewErrors(response.data.errors);
       if(!response.data.valid){setError('Correct the reported rows and preview the CSV again.');return;}
       setRows(response.data.rows.map(item=>item.values));setImportToken(response.data.token??'');
-    }catch(problem){if(epoch===previewEpoch.current)setError(problem instanceof Error?problem.message:'Unable to read this CSV.');}
+    }catch(problem){if(epoch===previewEpoch.current)setError(problem instanceof Error?problem.message:'Unable to read this CSV or Excel file.');}
     finally{if(epoch===previewEpoch.current)setPreviewing(false);}
   }
   async function finishCommit(data:CommitResponse){
@@ -73,10 +89,10 @@ export function BulkImportDialog({ title, endpoint, fields, onComplete }: { titl
   function downloadFailures(){const lines=['row,message',...previewErrors.map(item=>`${item.row},${csvCell(item.message)}`)];const blob=new Blob(['\uFEFF'+lines.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=`${resource}-import-errors.csv`;link.click();URL.revokeObjectURL(url);}
   const successes=results.filter(result=>result.status==='created').length;
   const failures=results.filter(result=>result.status==='failed').length;
-  return <><Button variant="outline" onClick={()=>setOpen(true)}>Import CSV</Button><Dialog open={open} onOpenChange={next=>{if(!running&&!previewing&&!recovering&&!recoveryRequired){setOpen(next);if(!next)reset();}}}><DialogContent className="max-h-[85vh] max-w-3xl overflow-auto"><DialogHeader><DialogTitle>Import {title}</DialogTitle></DialogHeader>
-    <div className="space-y-4"><p className="text-sm text-muted-foreground">Download the template, add up to 200 records, then review before importing. The server validates the whole file and commits it atomically. Imported accounts receive a protected generated password and can use password recovery; passwords are never accepted in CSV files.</p>
+  return <><Button variant="outline" onClick={()=>setOpen(true)}>Import CSV or Excel</Button><Dialog open={open} onOpenChange={next=>{if(!running&&!previewing&&!recovering&&!recoveryRequired){setOpen(next);if(!next)reset();}}}><DialogContent className="max-h-[85vh] max-w-3xl overflow-auto"><DialogHeader><DialogTitle>Import {title}</DialogTitle></DialogHeader>
+    <div className="space-y-4"><p className="text-sm text-muted-foreground">Upload CSV or XLSX with up to 200 records, then review before importing. Excel workbooks use a worksheet matching this directory name, or the first worksheet. The server validates the whole file and commits it atomically. Imported accounts receive a protected generated password and can use password recovery; passwords are never accepted in import files.</p>
       <Button type="button" variant="outline" onClick={downloadTemplate}>Download CSV template</Button>
-      <Input aria-label={`Choose ${title} CSV`} type="file" accept=".csv,text/csv" disabled={running||previewing||recovering||recoveryRequired} onChange={event=>void chooseFile(event.target.files?.[0])}/>
+      <Input aria-label={`Choose ${title} CSV or Excel file`} type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={running||previewing||recovering||recoveryRequired} onChange={event=>void chooseFile(event.target.files?.[0])}/>
       {error&&<p role="alert" className="text-destructive">{error}</p>}
       {recoveryRequired&&<Button type="button" variant="outline" disabled={recovering||running} onClick={()=>void reconcileImport()}>{recovering?'Checking import status…':'Check this import status'}</Button>}
       {!!previewErrors.length&&<div className="space-y-2"><ul className="list-disc pl-5 text-sm text-destructive">{previewErrors.map((item,index)=><li key={`${item.row}-${index}`}>Row {item.row}: {item.message}</li>)}</ul><Button type="button" variant="outline" onClick={downloadFailures}>Download failure report</Button></div>}

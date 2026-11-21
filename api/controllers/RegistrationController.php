@@ -7,6 +7,7 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/RegistrationValidator.php';
 
 class RegistrationController {
     private $db;
@@ -24,31 +25,10 @@ class RegistrationController {
             // ========================================
             // 1. VALIDATION
             // ========================================
-            $required = [
-                'email', 'password', 'first_name', 'last_name', 'phone',
-                'subscription_tier', 'school_name', 'province',
-                'principal_name', 'student_count',
-            ];
-            foreach ($required as $field) {
-                if (empty($data[$field])) {
-                    return $this->error("$field is required", 400);
-                }
-            }
+            $errors = RegistrationValidator::validate($data);
+            if ($errors) return ApiResponse::error('Registration details are invalid', 422, ['fields' => $errors]);
 
             $tier = $data['subscription_tier'];
-            if (!in_array($tier, ['essential', 'prestige', 'legacy'])) {
-                return $this->error('Invalid subscription tier', 400);
-            }
-
-            // Email validation
-            if (!filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
-                return $this->error('Invalid email format', 400);
-            }
-
-            // Password strength validation (minimum 10 chars)
-            if (strlen($data['password']) < 10) {
-                return $this->error('Password must be at least 10 characters', 400);
-            }
 
             // Check if email exists
             $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ?");
@@ -95,15 +75,16 @@ class RegistrationController {
 
             $stmt = $this->db->prepare("
                 INSERT INTO schools (
-                    school_group_id, name, code, registration_number,
+                    school_group_id, name, school_type, code, registration_number,
                     province, city, address, phone, email, principal_name,
                     student_count, year_founded, website, subscription_tier,
                     is_headquarters, status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
             ");
             $stmt->execute([
                 $schoolGroupId,
                 $data['school_name'],
+                $data['school_type'],
                 $schoolCode,
                 !empty($data['school_registration']) ? $data['school_registration'] : null,
                 $data['province'],
@@ -271,6 +252,7 @@ class RegistrationController {
                 'school_id' => $schoolId,
                 'school_group_id' => $schoolGroupId,
                 'subscription_tier' => $tier,
+                'school_type' => $data['school_type'],
                 'trial_ends_at' => $trialEndsAt,
                 'login_url' => 'https://academixy.com/login',
                 'message' => "Welcome to Academixy! Your $tier plan is now active with a 30-day free trial."
@@ -286,30 +268,6 @@ class RegistrationController {
                 : 'Registration failed: ' . $e->getMessage();
             return $this->error($message, 500);
         }
-    }
-
-    /**
-     * Validate registration data format
-     */
-    private function validateRegistrationData($data, $tier) {
-        $errors = [];
-
-        // Common validations
-        if (empty($data['email'])) $errors['email'] = 'Email is required';
-        if (empty($data['password'])) $errors['password'] = 'Password is required';
-        if (empty($data['first_name'])) $errors['first_name'] = 'First name is required';
-        if (empty($data['last_name'])) $errors['last_name'] = 'Last name is required';
-        if (empty($data['school_name'])) $errors['school_name'] = 'School name is required';
-
-        // Tier-specific validations
-        if ($tier === 'legacy') {
-            if (empty($data['organization_name'])) $errors['organization_name'] = 'Organization name is required';
-            if (empty($data['number_of_schools']) || intval($data['number_of_schools']) < 2) {
-                $errors['number_of_schools'] = 'At least 2 schools expected for legacy tier';
-            }
-        }
-
-        return $errors;
     }
 
     /**

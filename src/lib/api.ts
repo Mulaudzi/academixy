@@ -771,10 +771,14 @@ class ApiService {
     return this.request('/chat/threads', { method: 'POST', body: { participant_ids: participantIds, name } });
   }
 
+  async getChatParticipants<T = unknown>() { return this.request<T>('/chat/participants'); }
+
   // Communication
-  async getTemplates<T = unknown>(schoolId: number) {
-    return this.request<T>(`/templates/${schoolId}`);
+  async getTemplates<T = unknown>() {
+    return this.request<T>('/templates');
   }
+
+  async getTemplatePlaceholders<T = unknown>() { return this.request<T>('/templates/placeholders'); }
 
   async createTemplate(data: unknown) {
     return this.request('/templates', { method: 'POST', body: data });

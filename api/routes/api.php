@@ -333,13 +333,17 @@ function handleRoute($method, $uri, $params) {
         
         // ==================== CHAT ====================
         'GET:chat/threads' => fn($p) => (new ChatController())->getThreads(),
+        'GET:chat/participants' => fn($p) => (new ChatController())->eligibleParticipants(),
         'GET:chat/threads/{id}/messages' => fn($p, $id) => (new ChatController())->getMessages($id, $p),
         'POST:chat/threads' => fn($p) => (new ChatController())->createThread($p),
         'POST:chat/threads/{id}/messages' => fn($p, $id) => (new ChatController())->sendMessage($id, $p),
         
         // ==================== COMMUNICATION ====================
-        'GET:templates/{id}' => fn($p, $id) => (new CommunicationController())->getTemplates($id),
+        'GET:templates' => fn($p) => (new CommunicationController())->getTemplates(),
+        'GET:templates/placeholders' => fn($p) => (new CommunicationController())->placeholderCatalog(),
         'POST:templates' => fn($p) => (new CommunicationController())->createTemplate($p),
+        'PUT:templates/{id}' => fn($p, $id) => (new CommunicationController())->updateTemplate($id,$p),
+        'DELETE:templates/{id}' => fn($p, $id) => (new CommunicationController())->deleteTemplate($id),
         'GET:communication/recipients/options' => fn($p) => (new CommunicationController())->getRecipientOptions($p),
         'POST:messaging/send' => fn($p) => (new CommunicationController())->sendBulkMessage($p),
         'POST:communication/bulk-send' => fn($p) => (new CommunicationController())->sendBulkMessage($p),

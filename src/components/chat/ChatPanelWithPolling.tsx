@@ -12,6 +12,7 @@ import {
   CheckCheck,
   RefreshCw,
   Loader2,
+  Plus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,24 +23,13 @@ import { cn } from "@/lib/utils";
 import { useChat } from "@/hooks/useApi";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
+import api from '@/lib/api';
+import { Dialog,DialogContent,DialogHeader,DialogTitle } from '@/components/ui/dialog';
+import { Select,SelectContent,SelectItem,SelectTrigger,SelectValue } from '@/components/ui/select';
 
 import type { ChatThread, ChatMessage } from "@/lib/chat-types";
 
-// Fallback mock data when backend is unavailable
-const mockThreads: ChatThread[] = [
-  { id: 1, name: "📢 Announcements", type: "announcement", unread_count: 2, last_message: "Term dates confirmed", participants_count: 1247 },
-  { id: 2, name: "👔 Staff Room", type: "staff", unread_count: 0, last_message: "Meeting tomorrow", participants_count: 89 },
-  { id: 3, name: "📚 Grade 10A", type: "class", unread_count: 5, last_message: "Homework reminder", participants_count: 32 },
-  { id: 4, name: "📚 Grade 11A", type: "class", unread_count: 0, last_message: "Exam schedule", participants_count: 30 },
-  { id: 5, name: "👨‍👩‍👧 Parent-Teacher", type: "parent-teacher", unread_count: 1, last_message: "Parent meeting", participants_count: 45 },
-];
-
-const mockMessages: ChatMessage[] = [
-  { id: 1, sender_id: 1, sender_name: "Principal Smith", sender_role: "Admin", content: "Good morning everyone! Just a reminder that the staff meeting is at 2 PM today.", created_at: "09:00", read: true, thread_id: 2 },
-  { id: 2, sender_id: 2, sender_name: "Dr. van der Berg", sender_role: "Teacher", content: "I'll be presenting the new curriculum changes.", created_at: "09:15", read: true, thread_id: 2 },
-  { id: 3, sender_id: 3, sender_name: "Mr. Molefe", sender_role: "Teacher", content: "Looking forward to it. Will the HODs need to prepare anything?", created_at: "09:20", read: true, thread_id: 2 },
-  { id: 4, sender_id: 1, sender_name: "Principal Smith", sender_role: "Admin", content: "Yes, please bring your department reports for Q1.", created_at: "09:25", read: false, thread_id: 2 },
-];
+type ChatParticipant={id:number;first_name:string;last_name:string;role:string};
 
 interface ChatPanelProps {
   isOpen: boolean;
@@ -50,11 +40,14 @@ const POLL_INTERVAL = 5000; // 5 seconds
 
 const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
   const { user } = useAuth();
-  const { threads: apiThreads, messages: apiMessages, loading, fetchThreads, fetchMessages, sendMessage } = useChat();
+  const { threads: apiThreads, messages: apiMessages, loading, fetchThreads, fetchMessages, sendMessage, createThread } = useChat();
   
   const [activeThread, setActiveThread] = useState<ChatThread | null>(null);
-  const [localMessages, setLocalMessages] = useState<ChatMessage[]>(mockMessages);
-  const [localThreads, setLocalThreads] = useState<ChatThread[]>(mockThreads);
+  const [localMessages, setLocalMessages] = useState<ChatMessage[]>([]);
+  const [localThreads, setLocalThreads] = useState<ChatThread[]>([]);
+  const [participants,setParticipants]=useState<ChatParticipant[]>([]);
+  const [newThreadOpen,setNewThreadOpen]=useState(false);
+  const [participantId,setParticipantId]=useState('');
   const [newMessage, setNewMessage] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [isPolling, setIsPolling] = useState(false);
@@ -73,8 +66,9 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
   useEffect(() => {
     if (isOpen) {
       fetchThreads();
+      if(['admin','master','developer','teacher','staff'].includes(user?.role??''))api.getChatParticipants<ChatParticipant[]>().then(response=>setParticipants(response.data)).catch(()=>setParticipants([]));
     }
-  }, [isOpen, fetchThreads]);
+  }, [isOpen, fetchThreads, user?.role]);
 
   // Update local threads when API returns data
   useEffect(() => {
@@ -146,12 +140,14 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
         toast.error("Failed to send message");
       }
     } catch (err) {
-      // Keep the message in local state even if API fails (offline-friendly)
-      console.log("Message sent locally, backend sync pending");
+      setLocalMessages(prev => prev.filter(m => m.id !== optimisticMessage.id));
+      toast.error(err instanceof Error?err.message:'Failed to send message');
     } finally {
       setIsSending(false);
     }
   }, [newMessage, activeThread, user, sendMessage]);
+
+  const handleCreateThread=async()=>{const id=Number(participantId);if(!id)return;const result=await createThread([id]);if(!result.success){toast.error(result.error??'Unable to start conversation');return;}setNewThreadOpen(false);setParticipantId('');toast.success('Conversation started');};
 
   const handleThreadChange = (thread: ChatThread) => {
     setActiveThread(thread);
@@ -187,6 +183,7 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
               <span className="font-display font-semibold">Messages</span>
               {isPolling && <RefreshCw className="w-3 h-3 animate-spin text-muted-foreground" />}
             </div>
+            {['admin','master','developer','teacher','staff'].includes(user?.role??'')&&<Button aria-label="Start conversation" variant="ghost" size="icon" onClick={()=>setNewThreadOpen(true)}><Plus className="h-5 w-5"/></Button>}
             <Button variant="ghost" size="icon" onClick={onClose}>
               <ChevronDown className="w-5 h-5 rotate-90" />
             </Button>
@@ -328,6 +325,7 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
           </div>
         </motion.div>
       )}
+      <Dialog open={newThreadOpen} onOpenChange={setNewThreadOpen}><DialogContent><DialogHeader><DialogTitle>Start a conversation</DialogTitle></DialogHeader><Select value={participantId} onValueChange={setParticipantId}><SelectTrigger><SelectValue placeholder="Choose a student or colleague"/></SelectTrigger><SelectContent>{participants.map(person=><SelectItem key={person.id} value={String(person.id)}>{person.first_name} {person.last_name} · {person.role}</SelectItem>)}</SelectContent></Select><Button disabled={!participantId} onClick={()=>void handleCreateThread()}>Start conversation</Button></DialogContent></Dialog>
     </AnimatePresence>
   );
 };

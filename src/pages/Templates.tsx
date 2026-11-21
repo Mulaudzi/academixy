@@ -63,6 +63,7 @@ interface Template {
   status: "active" | "inactive";
   created_at?: string;
 }
+type Placeholder={name:string;token:string};
 
 const Templates = () => {
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -72,6 +73,7 @@ const Templates = () => {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<Template | null>(null);
+  const [placeholders,setPlaceholders]=useState<Placeholder[]>([]);
   const [newTemplate, setNewTemplate] = useState<Partial<Template>>({
     name: "",
     type: "sms",
@@ -88,17 +90,13 @@ const Templates = () => {
   const loadTemplates = async () => {
     try {
       setLoading(true);
-      // Get school_id from auth context or localStorage
-      const token = localStorage.getItem('auth_token');
-      const schoolId = 1; // Default, should be from context
-      const response = await api.getTemplates<{templates: Template[]}>(schoolId);
-      if (response.success && response.data?.templates) {
-        setTemplates(response.data.templates);
-      } else if (Array.isArray(response.data)) {
+      const [response,catalog] = await Promise.all([api.getTemplates<Template[]>(),api.getTemplatePlaceholders<Placeholder[]>()]);
+      if (Array.isArray(response.data)) {
         setTemplates(response.data);
       } else {
         toast.error("Failed to load templates");
       }
+      setPlaceholders(Array.isArray(catalog.data)?catalog.data:[]);
     } catch (error: unknown) {
       console.error("Error loading templates:", error);
       toast.error("Failed to load templates");
@@ -113,13 +111,10 @@ const Templates = () => {
     return matchesSearch && matchesType;
   });
 
-  const extractPlaceholders = (text: string): string[] => {
-    const matches = text.match(/\{([^}]+)\}/g) || [];
-    return [...new Set(matches.map(m => m.slice(1, -1)))];
-  };
+  const addPlaceholder=(token:string)=>setNewTemplate(current=>({...current,body:`${current.body??''}${current.body?' ':''}${token}`}));
 
   const handleAddTemplate = async () => {
-    if (!newTemplate.name || !newTemplate.body) {
+    if (!newTemplate.name?.trim() || !newTemplate.body?.trim() || (newTemplate.type==='email'&&!newTemplate.subject?.trim())) {
       toast.error("Please fill in all required fields");
       return;
     }
@@ -130,7 +125,7 @@ const Templates = () => {
         name: newTemplate.name,
         type: newTemplate.type,
         subject: newTemplate.subject || undefined,
-        body: newTemplate.body,
+        content: newTemplate.body,
         category: newTemplate.category || "General",
         status: newTemplate.status || "active",
       };
@@ -229,7 +224,9 @@ const Templates = () => {
                         placeholder="Use {placeholders} for dynamic content..."
                         rows={6}
                       />
-                      <p className="text-xs text-muted-foreground mt-1">Available placeholders: {"{student_name}"}, {"{parent_name}"}, {"{amount}"}, {"{date}"}, etc.</p>
+                      <p className="text-xs text-muted-foreground mt-2">Insert a supported placeholder:</p>
+                      <div className="mt-2 flex flex-wrap gap-2">{placeholders.map(placeholder=><Button key={placeholder.name} type="button" size="sm" variant="outline" onClick={()=>addPlaceholder(placeholder.token)}>{placeholder.token}</Button>)}</div>
+                      {!!newTemplate.body&&<p className="mt-2 rounded border bg-muted/40 p-3 text-sm"><strong>Preview:</strong> {newTemplate.body}</p>}
                     </div>
                   </div>
                   <div className="flex justify-end gap-3">
@@ -312,7 +309,7 @@ const Templates = () => {
               </TableHeader>
               <TableBody>
                 {filteredTemplates.map((template, index) => (
-                  <motion.tr key={template.entity_code} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }} className="group">
+                  <motion.tr key={template.entity_code??template.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }} className="group">
                     <TableCell>
                       <div className="flex items-center gap-3">
                         {template.type === "sms" ? <MessageSquare className="w-4 h-4 text-primary" /> : <Mail className="w-4 h-4 text-accent" />}

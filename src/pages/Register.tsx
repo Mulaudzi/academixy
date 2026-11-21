@@ -12,6 +12,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api";
+import { schoolTypeLabels, schoolTypes, type SchoolType } from "@/lib/schoolProfile";
+import { validateRegistrationField } from "@/lib/registrationValidation";
 
 type RegistrationType = "individual" | "group" | null;
 type Step = "type-select" | "account" | "school" | "group-schools" | "review" | "success";
@@ -27,6 +29,7 @@ interface FormData {
 
   // School (Individual)
   schoolName: string;
+  schoolType: SchoolType | "";
   schoolRegistration: string;
   province: string;
   city: string;
@@ -73,6 +76,7 @@ const Register = () => {
     lastName: "",
     phone: "",
     schoolName: "",
+    schoolType: "",
     schoolRegistration: "",
     province: "",
     city: "",
@@ -110,26 +114,33 @@ const Register = () => {
 
     if (step === "account") {
       if (!formData.firstName.trim()) newErrors.firstName = "First name is required";
+      else if (validateRegistrationField("firstName", formData.firstName)) newErrors.firstName = validateRegistrationField("firstName", formData.firstName)!;
       if (!formData.lastName.trim()) newErrors.lastName = "Last name is required";
+      else if (validateRegistrationField("lastName", formData.lastName)) newErrors.lastName = validateRegistrationField("lastName", formData.lastName)!;
       if (!formData.email.trim()) newErrors.email = "Email is required";
-      if (!formData.email.includes("@")) newErrors.email = "Invalid email format";
+      else if (validateRegistrationField("email", formData.email)) newErrors.email = validateRegistrationField("email", formData.email)!;
       if (formData.password.length < 10) newErrors.password = "Password must be at least 10 characters";
       if (formData.password !== formData.confirmPassword) newErrors.confirmPassword = "Passwords do not match";
       if (!formData.phone.trim()) newErrors.phone = "Phone number is required";
+      else if (validateRegistrationField("phone", formData.phone)) newErrors.phone = validateRegistrationField("phone", formData.phone)!;
     }
 
     if (step === "school") {
       if (!formData.schoolName.trim()) newErrors.schoolName = "School name is required";
+      if (!formData.schoolType) newErrors.schoolType = "School type is required";
       if (!formData.province) newErrors.province = "Province is required";
       if (!formData.city.trim()) newErrors.city = "City is required";
       if (!formData.address.trim()) newErrors.address = "Address is required";
       if (!formData.schoolPhone.trim()) newErrors.schoolPhone = "School phone is required";
+      else if (validateRegistrationField("schoolPhone", formData.schoolPhone)) newErrors.schoolPhone = validateRegistrationField("schoolPhone", formData.schoolPhone)!;
+      if (formData.schoolEmail && validateRegistrationField("schoolEmail", formData.schoolEmail)) newErrors.schoolEmail = validateRegistrationField("schoolEmail", formData.schoolEmail)!;
       if (!formData.principalName.trim()) newErrors.principalName = "Principal name is required";
       if (!formData.studentCount) newErrors.studentCount = "Expected student count is required";
     }
 
     if (step === "group-schools" && registrationType === "group") {
       if (!formData.organizationName.trim()) newErrors.organizationName = "Organization name is required";
+      if (!formData.schoolType) newErrors.schoolType = "Primary campus type is required";
       if (!formData.numberOfSchools || parseInt(formData.numberOfSchools) < 2) {
         newErrors.numberOfSchools = "At least 2 schools expected";
       }
@@ -137,6 +148,9 @@ const Register = () => {
       if (!formData.principalName.trim()) newErrors.principalName = "Primary campus principal is required";
       if (!formData.studentCount) newErrors.studentCount = "Expected student count is required";
     }
+
+    if (formData.yearFounded && validateRegistrationField("yearFounded", formData.yearFounded)) newErrors.yearFounded = validateRegistrationField("yearFounded", formData.yearFounded)!;
+    if (formData.website && validateRegistrationField("website", formData.website)) newErrors.website = validateRegistrationField("website", formData.website)!;
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -205,6 +219,7 @@ const Register = () => {
         last_name: formData.lastName,
         phone: formData.phone,
         school_name: registrationType === "individual" ? formData.schoolName : formData.organizationName,
+        school_type: formData.schoolType,
         school_email: registrationType === "individual" ? formData.schoolEmail : formData.groupEmail,
         province: registrationType === "individual" ? formData.province : formData.groupProvince,
         city: registrationType === "individual" ? formData.city : formData.groupCity,
@@ -534,6 +549,14 @@ const Register = () => {
 
               <form className="space-y-5 max-h-96 overflow-y-auto pr-2">
                 <div>
+                  <label className="block text-sm font-medium text-foreground font-body mb-2">School Type *</label>
+                  <Select value={formData.schoolType} onValueChange={(value) => handleInputChange("schoolType", value)}>
+                    <SelectTrigger className={errors.schoolType ? "border-destructive" : ""}><SelectValue placeholder="Select school type" /></SelectTrigger>
+                    <SelectContent>{schoolTypes.map(type => <SelectItem key={type} value={type}>{schoolTypeLabels[type]}</SelectItem>)}</SelectContent>
+                  </Select>
+                  {errors.schoolType && <p className="text-xs text-destructive mt-1">{errors.schoolType}</p>}
+                </div>
+                <div>
                   <label className="block text-sm font-medium text-foreground font-body mb-2">
                     School Name *
                   </label>
@@ -625,7 +648,9 @@ const Register = () => {
                       value={formData.schoolEmail}
                       onChange={(e) => handleInputChange("schoolEmail", e.target.value)}
                       placeholder="info@school.com"
+                      className={errors.schoolEmail ? "border-destructive" : ""}
                     />
+                    {errors.schoolEmail && <p className="text-xs text-destructive mt-1">{errors.schoolEmail}</p>}
                   </div>
                 </div>
 
@@ -672,7 +697,9 @@ const Register = () => {
                       placeholder="1995"
                       min="1900"
                       max={new Date().getFullYear()}
+                      className={errors.yearFounded ? "border-destructive" : ""}
                     />
+                    {errors.yearFounded && <p className="text-xs text-destructive mt-1">{errors.yearFounded}</p>}
                   </div>
                 </div>
 
@@ -685,7 +712,9 @@ const Register = () => {
                     value={formData.website}
                     onChange={(e) => handleInputChange("website", e.target.value)}
                     placeholder="https://school.com"
+                    className={errors.website ? "border-destructive" : ""}
                   />
+                  {errors.website && <p className="text-xs text-destructive mt-1">{errors.website}</p>}
                 </div>
               </form>
 
@@ -711,6 +740,14 @@ const Register = () => {
               </p>
 
               <form className="space-y-5 max-h-96 overflow-y-auto pr-2">
+                <div>
+                  <label className="block text-sm font-medium text-foreground font-body mb-2">Primary Campus Type *</label>
+                  <Select value={formData.schoolType} onValueChange={(value) => handleInputChange("schoolType", value)}>
+                    <SelectTrigger className={errors.schoolType ? "border-destructive" : ""}><SelectValue placeholder="Select campus type" /></SelectTrigger>
+                    <SelectContent>{schoolTypes.map(type => <SelectItem key={type} value={type}>{schoolTypeLabels[type]}</SelectItem>)}</SelectContent>
+                  </Select>
+                  {errors.schoolType && <p className="text-xs text-destructive mt-1">{errors.schoolType}</p>}
+                </div>
                 <div>
                   <label className="block text-sm font-medium text-foreground font-body mb-2">
                     Organization Name *

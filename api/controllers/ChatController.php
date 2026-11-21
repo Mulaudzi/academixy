@@ -53,8 +53,8 @@ class ChatController {
         $user = AuthMiddleware::authenticate();
         
         // Verify user is participant
-        $stmt = $this->db->prepare("SELECT id FROM chat_participants WHERE thread_id = ? AND user_id = ?");
-        $stmt->execute([$threadId, $user['user_id']]);
+        $stmt = $this->db->prepare("SELECT cp.id FROM chat_participants cp JOIN chat_threads ct ON ct.id=cp.thread_id WHERE cp.thread_id = ? AND cp.user_id = ? AND ct.school_id=? AND ct.is_active=TRUE");
+        $stmt->execute([$threadId, $user['user_id'],$user['school_id']]);
         if (!$stmt->fetch()) {
             return $this->error('Access denied', 403);
         }
@@ -92,8 +92,8 @@ class ChatController {
         $user = AuthMiddleware::authenticate();
         
         // Verify user is participant
-        $stmt = $this->db->prepare("SELECT id FROM chat_participants WHERE thread_id = ? AND user_id = ?");
-        $stmt->execute([$threadId, $user['user_id']]);
+        $stmt = $this->db->prepare("SELECT cp.id FROM chat_participants cp JOIN chat_threads ct ON ct.id=cp.thread_id WHERE cp.thread_id = ? AND cp.user_id = ? AND ct.school_id=? AND ct.is_active=TRUE");
+        $stmt->execute([$threadId, $user['user_id'],$user['school_id']]);
         if (!$stmt->fetch()) {
             return $this->error('Access denied', 403);
         }
@@ -134,20 +134,29 @@ class ChatController {
 
     public function createThread($data) {
         $user = AuthMiddleware::authenticate();
+        if(!in_array($user['role']??'', ['admin','master','developer','teacher','staff'],true))return $this->error('Your role cannot start conversations',403);
         
         if (empty($data['participant_ids']) || !is_array($data['participant_ids'])) {
             return $this->error('participant_ids required', 400);
         }
 
+        $participants=array_values(array_unique(array_map('intval',$data['participant_ids'])));
+        $participants=array_values(array_filter($participants,fn($id)=>$id>0&&$id!==(int)$user['user_id']));
+        if(!$participants||count($participants)>50)return $this->error('Choose between 1 and 50 participants',422);
+        $marks=implode(',',array_fill(0,count($participants),'?'));
+        $q=$this->db->prepare("SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.id IN ($marks) AND u.school_id=? AND u.status='active' AND r.role_name IN ('admin','teacher','staff','student')");
+        $q->execute([...$participants,$user['school_id']]);$eligible=array_map('intval',$q->fetchAll(PDO::FETCH_COLUMN));sort($eligible);$expected=$participants;sort($expected);
+        if($eligible!==$expected)return $this->error('One or more participants are not eligible in this school',422);
+
         $this->db->beginTransaction();
 
         try {
-            $type = count($data['participant_ids']) > 1 ? 'group' : 'direct';
+            $type = count($participants) > 1 ? 'group' : 'direct';
             
             $sql = "INSERT INTO chat_threads (school_id, type, name, created_by) VALUES (?, ?, ?, ?)";
             $stmt = $this->db->prepare($sql);
             $stmt->execute([
-                $data['school_id'],
+                $user['school_id'],
                 $type,
                 $data['name'] ?? null,
                 $user['user_id']
@@ -159,7 +168,7 @@ class ChatController {
             $stmt->execute([$threadId, $user['user_id']]);
 
             // Add other participants
-            foreach ($data['participant_ids'] as $participantId) {
+            foreach ($participants as $participantId) {
                 if ($participantId != $user['user_id']) {
                     $stmt = $this->db->prepare("INSERT INTO chat_participants (thread_id, user_id) VALUES (?, ?)");
                     $stmt->execute([$threadId, $participantId]);
@@ -173,6 +182,12 @@ class ChatController {
             $this->db->rollBack();
             return $this->error($e->getMessage(), 500);
         }
+    }
+
+    public function eligibleParticipants() {
+        $user=AuthMiddleware::authenticate();if(!in_array($user['role']??'', ['admin','master','developer','teacher','staff'],true))return $this->error('Your role cannot start conversations',403);
+        $q=$this->db->prepare("SELECT DISTINCT u.id,u.first_name,u.last_name,r.role_name AS role FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.school_id=? AND u.id<>? AND u.status='active' AND r.role_name IN ('admin','teacher','staff','student') ORDER BY u.first_name,u.last_name LIMIT 200");
+        $q->execute([$user['school_id'],$user['user_id']]);return ApiResponse::success($q->fetchAll());
     }
 
     public function deleteMessage($messageId) {

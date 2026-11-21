@@ -80,6 +80,7 @@ import Pricing from "./pages/Pricing";
 import Careers from "./pages/Careers";
 import Pages from "./pages/Pages";
 import Register from "./pages/Register";
+import { TutorialProvider } from '@/contexts/TutorialContext';
 
 const queryClient = new QueryClient();
 
@@ -90,6 +91,7 @@ const App = () => (
         <Toaster />
         <Sonner />
         <BrowserRouter>
+          <TutorialProvider>
           <RouteAccessBoundary>
           <Routes>
             <Route path="/" element={<Index />} />
@@ -184,6 +186,7 @@ const App = () => (
             <Route path="*" element={<NotFound />} />
           </Routes>
           </RouteAccessBoundary>
+          </TutorialProvider>
         </BrowserRouter>
       </TooltipProvider>
     </AuthProvider>

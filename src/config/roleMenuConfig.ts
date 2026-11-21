@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { UserRole } from "@/contexts/AuthContext";
 import { isOptionalModulePathAvailable } from "@/config/moduleAvailability";
+import { schoolTerminology, type SchoolType } from "@/lib/schoolProfile";
 
 export interface MenuItem {
   icon: LucideIcon;
@@ -472,12 +473,23 @@ export const menuItems: MenuItem[] = [
   },
 ];
 
-export const getMenuItemsForRole = (role: UserRole): MenuItem[] => {
+export const getMenuItemsForRole = (role: UserRole, schoolType?: SchoolType | null): MenuItem[] => {
+  const terms = schoolTerminology(schoolType);
+  const labels: Record<string, string> = {
+    Students: terms.learnerPlural,
+    "My Students": `My ${terms.learnerPlural}`,
+    "Class Students": `${terms.classSingular} ${terms.learnerPlural}`,
+    Parents: terms.guardianPlural,
+    Classes: terms.classPlural,
+    "My Classes": `My ${terms.classPlural}`,
+    Subjects: terms.subjectPlural,
+  };
   return menuItems
     .filter(item => item.roles.includes(role))
     .map(item => ({
       ...item,
-      children: item.children?.filter(child => isOptionalModulePathAvailable(child.href)),
+      label: labels[item.label] ?? item.label,
+      children: item.children?.filter(child => isOptionalModulePathAvailable(child.href)).map(child => ({...child,label:labels[child.label]??child.label})),
     }))
     .filter(item => (!item.href || isOptionalModulePathAvailable(item.href)) && (item.href || (item.children?.length ?? 0) > 0));
 };

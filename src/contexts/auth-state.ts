@@ -1,4 +1,6 @@
 import {createContext} from "react";
+import type {SchoolType} from "@/lib/schoolProfile";
+import type {SchoolBranding} from '@/lib/branding';
 export type UserRole = "developer" | "owner" | "master" | "admin" | "teacher" | "student" | "parent" | "staff" | "driver";
 
 export interface User {
@@ -8,6 +10,9 @@ export interface User {
   last_name: string;
   role: UserRole;
   school_id?: number;
+  school_name?: string;
+  school_type?: SchoolType | null;
+  branding?: SchoolBranding;
   avatar?: string;
 }
 
@@ -22,7 +27,7 @@ export interface AuthContextType {
   switchRole: (role: UserRole) => void;
   switchSchool: (schoolId: number) => Promise<void>;
   currentSchoolId: number;
-  availableSchools: { id: number; name: string }[];
+  availableSchools: { id: number; name: string; school_type: SchoolType | null }[];
 }
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);

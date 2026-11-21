@@ -9,6 +9,7 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/RegistrationValidator.php';
 
 class SchoolController {
     private $db;
@@ -149,18 +150,22 @@ class SchoolController {
             'country' => 'required|string',
             'postal_code' => 'required|string',
             'school_group_id' => 'nullable|integer',
+            'school_type' => 'required|string',
         ]);
+
+        if (!in_array($params['school_type'] ?? '', RegistrationValidator::SCHOOL_TYPES, true)) return $this->apiResponse->error('Invalid school type', 422);
 
         try {
             $stmt = $this->db->prepare("
                 INSERT INTO schools (
-                    name, email, phone, address, city, state, 
+                    name, school_type, email, phone, address, city, state,
                     country, postal_code, school_group_id, school_code, status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
             ");
 
             $stmt->execute([
                 $params['name'],
+                $params['school_type'],
                 $params['email'],
                 $params['phone'],
                 $params['address'],
@@ -206,8 +211,10 @@ class SchoolController {
 
             $updateableFields = [
                 'name', 'email', 'phone', 'address', 'city', 'state',
-                'country', 'postal_code', 'status', 'school_group_id'
+                'country', 'postal_code', 'status', 'school_group_id', 'school_type'
             ];
+
+            if (isset($params['school_type']) && !in_array($params['school_type'], RegistrationValidator::SCHOOL_TYPES, true)) return $this->apiResponse->error('Invalid school type', 422);
 
             foreach ($updateableFields as $field) {
                 if (isset($params[$field])) {

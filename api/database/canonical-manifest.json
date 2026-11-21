@@ -114,6 +114,15 @@
         "canonical-pre-driver-import-manifest.json": "f5533a28b3771380167947d0d6c36b16fe938d5736c1b197c91549c36cd814af"
       },
       "kind": "php"
+    },
+    {
+      "file": "migrations/20261121_school_profiles.php",
+      "version": "20261121_school_profiles",
+      "sha256": "b5f6926146f9e93f5bf125186e1a38c3ccce7e7f696aa20763e0776b168ec8c1",
+      "dependencies": {
+        "canonical-pre-school-profile-manifest.json": "64045bfa3f2f8deeb4a7ffc2aea646247c3fa8935a0465906ed9e2c862a6c222"
+      },
+      "kind": "php"
     }
   ]
 }
