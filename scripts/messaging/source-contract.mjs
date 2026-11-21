@@ -28,4 +28,5 @@ assert.match(campaigns,/disabled=\{!deliveryEnabled\}/);assert.match(campaigns,/
 for(const handler of ['handleViewAnalytics','handleDuplicate','handleDelete'])assert.ok(campaigns.includes(handler));
 assert.match(campaigns,/api\.delete\(`\/campaigns\/\$\{campaignId\}`\)/);assert.match(campaigns,/role="dialog" aria-label="Campaign analytics"/);
 assert.match(contacts,/useRequestLease/);assert.match(contacts,/Promise\.all/);assert.match(contacts,/selectedGroup===null\?'\/contacts'/);assert.doesNotMatch(contacts,/group_id=\$\{selectedGroup \|\| ''\}/);assert.match(contacts,/role="alert"/);
+assert.match(contacts,/handleCreateGroup/);assert.match(contacts,/\/contact-groups`?/);assert.match(contacts,/\/contacts\/\$\{created\.data\.id\}/);assert.match(contacts,/aria-label="Add contact to group"/);
 console.log('messaging source contract: PASS (local communication management remains available; provider delivery remains fail-closed)');

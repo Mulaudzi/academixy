@@ -45,10 +45,13 @@ export default function ContactsPage() {
   const [loadError,setLoadError]=useState('');
   const [showModal, setShowModal] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showGroupModal,setShowGroupModal]=useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [contactFilter, setContactFilter] = useState<'all' | Contact['contact_type']>('all');
   const [selectedGroup, setSelectedGroup] = useState<number | null>(null);
+  const [newContactGroup,setNewContactGroup]=useState<number|null>(null);
+  const [groupDraft,setGroupDraft]=useState({name:'',description:''});
   const [searchTerm, setSearchTerm] = useState('');
   const beginLoad=useRequestLease(String(selectedGroup??'all'));
   const [formData, setFormData] = useState({
@@ -88,9 +91,13 @@ export default function ContactsPage() {
     setSaving(true);
     try {
       if (editingId) await api.put(`/contacts/${editingId}`, formData);
-      else await api.post('/contacts', formData);
+      else {
+        const created=await api.post<{id:number}>('/contacts',formData);
+        if(newContactGroup)await api.post(`/contact-groups/${newContactGroup}/contacts/${created.data.id}`,{});
+      }
       setFormData({ first_name: '', last_name: '', email: '', phone: '', contact_type: 'parent', relationship: '' });
       setEditingId(null);
+      setNewContactGroup(null);
       setShowModal(false);
       await fetchData();
       toast.success(editingId ? 'Contact updated' : 'Contact added');
@@ -105,7 +112,15 @@ export default function ContactsPage() {
   const openAddContact = () => {
     setEditingId(null);
     setFormData({ first_name: '', last_name: '', email: '', phone: '', contact_type: 'parent', relationship: '' });
+    setNewContactGroup(selectedGroup);
     setShowModal(true);
+  };
+
+  const handleCreateGroup=async(event:React.FormEvent)=>{
+    event.preventDefault();if(!groupDraft.name.trim()||saving)return;setSaving(true);
+    try{const created=await api.post<{id:number}>('/contact-groups',{name:groupDraft.name.trim(),description:groupDraft.description.trim(),group_type:'custom'});setSelectedGroup(created.data.id);setGroupDraft({name:'',description:''});setShowGroupModal(false);await fetchData();toast.success('Contact group created');}
+    catch(error){toast.error(error instanceof Error?error.message:'Unable to create contact group');}
+    finally{setSaving(false);}
   };
 
   const openEditContact = (contact: Contact) => {
@@ -241,6 +256,7 @@ export default function ContactsPage() {
               {group.name} ({group.member_count})
             </Button>
           ))}
+          <Button variant="outline" onClick={()=>setShowGroupModal(true)} className="whitespace-nowrap"><Plus className="mr-2 h-4 w-4"/>New group</Button>
         </div>
 
         {/* Search & Filter */}
@@ -383,6 +399,7 @@ export default function ContactsPage() {
                 <option value="staff">Staff</option>
                 <option value="external">External</option>
               </select>
+              {!editingId&&<select aria-label="Add contact to group" value={newContactGroup??''} onChange={event=>setNewContactGroup(event.target.value?Number(event.target.value):null)} className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"><option value="">No group</option>{groups.map(group=><option key={group.id} value={group.id}>{group.name}</option>)}</select>}
               <input
                 type="text"
                 placeholder="Relationship (e.g., Father, Mother)"
@@ -411,6 +428,8 @@ export default function ContactsPage() {
           </div>
         </div>
       )}
+
+      {showGroupModal&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"><div role="dialog" aria-label="Create contact group" className="w-full max-w-md rounded-xl bg-white p-6 shadow-lg"><h2 className="mb-4 text-2xl font-bold text-slate-900">Create contact group</h2><form onSubmit={handleCreateGroup} className="space-y-4"><Input required maxLength={100} placeholder="Group name" value={groupDraft.name} onChange={event=>setGroupDraft(current=>({...current,name:event.target.value}))}/><Input maxLength={500} placeholder="Description (optional)" value={groupDraft.description} onChange={event=>setGroupDraft(current=>({...current,description:event.target.value}))}/><div className="flex gap-3"><Button type="submit" disabled={saving} className="flex-1">{saving?'Creating…':'Create group'}</Button><Button type="button" variant="outline" disabled={saving} onClick={()=>setShowGroupModal(false)} className="flex-1">Cancel</Button></div></form></div></div>}
 
       {/* Import CSV Modal */}
       {showImport && (
