@@ -10,6 +10,7 @@ require_once __DIR__ . '/../services/IdentifierService.php';require_once __DIR__
 
 require_once __DIR__.'/../services/CoreAccount.php';
 require_once __DIR__.'/../services/ContactSyncService.php';
+require_once __DIR__.'/../services/DomainEventService.php';
 class StaffController {
     private $db;
     private $auth;
@@ -147,6 +148,10 @@ class StaffController {
         $userId=CoreAccount::link($this->db,$data,$actor,'staff');
         $this->db->prepare('UPDATE staff SET user_id=? WHERE id=?')->execute([$userId,$id]);
         (new ContactSyncService($this->db))->sync((int)$actor['school_id'],(int)$actor['user_id'],'staff',(int)$id,$userId,$data);
+        (new DomainEventService($this->db))->append(
+            (int)$actor['school_id'],(int)$actor['user_id'],'staff',(string)$id,'staff.created',
+            ['staff_id'=>(int)$id,'user_id'=>$userId?(int)$userId:null,'source'=>'manual'],"staff:$id:created"
+        );
         $this->db->commit();
         if ($id) {
             $this->logAudit('staff.created', 'staff', $id);
@@ -201,6 +206,11 @@ class StaffController {
         if ($stmt->execute($values)) {
             (new ContactSyncService($this->db))->syncSourceRecord($schoolId, (int)$actor['user_id'], 'staff', (int)$id);
             $this->logAudit('staff.updated', 'staff', $id);
+            (new DomainEventService($this->db))->append(
+                $schoolId,(int)$actor['user_id'],'staff',(string)$id,'staff.updated',
+                ['staff_id'=>(int)$id,'changed_fields'=>array_values(array_keys($data))],
+                'staff:'.$id.':updated:'.bin2hex(random_bytes(8))
+            );
             if ($ownsTransaction) $this->db->commit();
             return $this->show($id, $schoolId);
         }
@@ -226,6 +236,10 @@ class StaffController {
             $stmt->execute([$id, $schoolId]);
             (new ContactSyncService($this->db))->setSourceActive($schoolId, 'staff', (int)$id, false);
             $this->logAudit('staff.deleted', 'staff', $id);
+            (new DomainEventService($this->db))->append(
+                $schoolId,(int)$actor['user_id'],'staff',(string)$id,'staff.archived',
+                ['staff_id'=>(int)$id],'staff:'.$id.':archived:'.bin2hex(random_bytes(8))
+            );
             if ($ownsTransaction) $this->db->commit();
             return $this->success(null, 'Staff member archived successfully');
         } catch (Throwable $e) {

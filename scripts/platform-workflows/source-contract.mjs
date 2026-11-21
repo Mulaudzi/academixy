@@ -16,6 +16,9 @@ const peopleImport=read('api/controllers/PeopleImportController.php');
 const classes=read('api/controllers/ClassController.php');
 const notifications=read('api/controllers/NotificationController.php');
 const subjects=read('api/controllers/SubjectController.php');
+const teachers=read('api/controllers/TeacherController.php');
+const parents=read('api/controllers/ParentController.php');
+const staff=read('api/controllers/StaffController.php');
 const sha=value=>crypto.createHash('sha256').update(value).digest('hex');
 const workflowEntry=manifest.migrations.find(entry=>entry.version==='20261121_platform_workflows');
 const checks=[
@@ -29,6 +32,9 @@ const checks=[
   ['UI supports draft publication lifecycle',page.includes("options:['draft','published','archived']")&&page.includes('Audience roles')],
   ['authoritative workflows emit durable events',student.includes("'student.created'")&&admission.includes("'admission.enrolled'")&&peopleImport.includes("'people_import.committed'")&&classes.includes("'class.created'")],
   ['subject lifecycle is scoped and interoperable',subjects.includes("'subject.created'")&&subjects.includes("'subject.updated'")&&subjects.includes("'subject.archived'")&&subjects.includes("'subject.teacher_assigned'")&&subjects.includes('AND school_id = ?')&&subjects.includes('sameSchoolPair')&&!subjects.includes('DELETE FROM subjects WHERE id = ?')],
+  ['people lifecycles publish non-sensitive events',[
+    [student,'student'],[teachers,'teacher'],[parents,'parent'],[staff,'staff'],
+  ].every(([source,name])=>['created','updated','archived'].every(action=>source.includes(`'${name}.${action}'`)))&&![student,teachers,parents,staff].some(source=>/DomainEventService[\s\S]{0,500}(password|salary|medical_info)/.test(source))],
   ['published opportunities update related user notifications',controller.includes('notifyAudience')&&controller.includes('INSERT INTO notifications')&&notifications.includes('FROM notifications WHERE user_id=? AND school_id=?')&&!notifications.includes('sample notifications')],
 ];
 for(const [name,ok] of checks)console.log(`${ok?'PASS':'FAIL'} ${name}`);

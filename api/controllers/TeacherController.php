@@ -8,6 +8,7 @@ require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ContactSyncService.php';
+require_once __DIR__ . '/../services/DomainEventService.php';
 
 require_once __DIR__.'/../services/CoreAccount.php';
 class TeacherController {
@@ -240,6 +241,10 @@ class TeacherController {
 
         $this->logAudit($payload['user_id'], 'teacher_create', "Created teacher: {$employeeId}");
         (new ContactSyncService($this->db))->sync((int)$payload['school_id'],(int)$payload['user_id'],'teacher',(int)$teacherId,$userId?(int)$userId:null,$data);
+        (new DomainEventService($this->db))->append(
+            (int)$payload['school_id'],(int)$payload['user_id'],'teacher',(string)$teacherId,'teacher.created',
+            ['teacher_id'=>(int)$teacherId,'user_id'=>$userId?(int)$userId:null,'source'=>'manual'],"teacher:$teacherId:created"
+        );
 
         // Fetch and return the created teacher with code
         $stmt = $this->db->prepare("SELECT * FROM teachers WHERE id = ? AND school_id = ?");
@@ -339,6 +344,11 @@ class TeacherController {
 
         (new ContactSyncService($this->db))->syncSourceRecord((int)$payload['school_id'], (int)$payload['user_id'], 'teacher', (int)$id);
         $this->logAudit($payload['user_id'], 'teacher_update', "Updated teacher: {$teacher['employee_id']}");
+        (new DomainEventService($this->db))->append(
+            (int)$payload['school_id'],(int)$payload['user_id'],'teacher',(string)$id,'teacher.updated',
+            ['teacher_id'=>(int)$id,'changed_fields'=>array_values(array_keys($data))],
+            'teacher:'.$id.':updated:'.bin2hex(random_bytes(8))
+        );
         if ($ownsTransaction) $this->db->commit();
 
         return $this->success(null, 'Teacher updated successfully');
@@ -373,6 +383,10 @@ class TeacherController {
 
         (new ContactSyncService($this->db))->setSourceActive((int)$payload['school_id'], 'teacher', (int)$id, false);
         $this->logAudit($payload['user_id'], 'teacher_delete', "Deleted teacher: {$teacher['employee_id']}");
+        (new DomainEventService($this->db))->append(
+            (int)$payload['school_id'],(int)$payload['user_id'],'teacher',(string)$id,'teacher.archived',
+            ['teacher_id'=>(int)$id],'teacher:'.$id.':archived:'.bin2hex(random_bytes(8))
+        );
         if ($ownsTransaction) $this->db->commit();
 
         return $this->success(null, 'Teacher deleted successfully');

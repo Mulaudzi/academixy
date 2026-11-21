@@ -403,6 +403,11 @@ class StudentController {
 
         (new ContactSyncService($this->db))->syncSourceRecord((int)$payload['school_id'], (int)$payload['user_id'], 'student', (int)$id);
         $this->logAudit($payload['user_id'], 'student_update', "Updated student: {$student['student_id']}");
+        (new DomainEventService($this->db))->append(
+            (int)$payload['school_id'],(int)$payload['user_id'],'student',(string)$id,'student.updated',
+            ['student_id'=>(int)$id,'changed_fields'=>array_values(array_keys($data))],
+            'student:'.$id.':updated:'.bin2hex(random_bytes(8))
+        );
         if ($ownsTransaction) $this->db->commit();
 
         return $this->success(null, 'Student updated successfully');
@@ -439,6 +444,10 @@ class StudentController {
 
         (new ContactSyncService($this->db))->setSourceActive((int)$payload['school_id'], 'student', (int)$student['id'], false);
         $this->logAudit($payload['user_id'], 'student_delete', "Deleted student: {$student['student_id']}");
+        (new DomainEventService($this->db))->append(
+            (int)$payload['school_id'],(int)$payload['user_id'],'student',(string)$student['id'],'student.archived',
+            ['student_id'=>(int)$student['id']],'student:'.$student['id'].':archived:'.bin2hex(random_bytes(8))
+        );
         if ($ownsTransaction) $this->db->commit();
 
         return $this->success(null, 'Student deleted successfully');

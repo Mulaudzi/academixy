@@ -10,6 +10,7 @@ require_once __DIR__ . '/../services/IdentifierService.php';require_once __DIR__
 
 require_once __DIR__.'/../services/CoreAccount.php';
 require_once __DIR__.'/../services/ContactSyncService.php';
+require_once __DIR__.'/../services/DomainEventService.php';
 
 class ParentController {
     private $db;
@@ -164,6 +165,10 @@ class ParentController {
         $this->db->prepare('UPDATE parents SET user_id=? WHERE id=?')->execute([$accountId,$id]);
         (new ContactSyncService($this->db))->sync((int)$payload['school_id'],(int)$payload['user_id'],'parent',(int)$id,$accountId,$data);
         $this->logAudit($payload['user_id'], 'parent_create', "Created parent: {$parentId}");
+        (new DomainEventService($this->db))->append(
+            (int)$payload['school_id'],(int)$payload['user_id'],'parent',(string)$id,'parent.created',
+            ['parent_id'=>(int)$id,'user_id'=>$accountId?(int)$accountId:null,'source'=>'manual'],"parent:$id:created"
+        );
         
         $this->db->commit();
         return ApiResponse::wrap(['id' => $id, 'parent_id' => $parentId], 'Parent created successfully', 201);
@@ -227,6 +232,11 @@ class ParentController {
 
         (new ContactSyncService($this->db))->syncSourceRecord((int)$payload['school_id'], (int)$payload['user_id'], 'parent', (int)$id);
         $this->logAudit($payload['user_id'], 'parent_update', "Updated parent ID: {$id}");
+        (new DomainEventService($this->db))->append(
+            (int)$payload['school_id'],(int)$payload['user_id'],'parent',(string)$id,'parent.updated',
+            ['parent_id'=>(int)$id,'changed_fields'=>array_values(array_keys($data))],
+            'parent:'.$id.':updated:'.bin2hex(random_bytes(8))
+        );
         if ($ownsTransaction) $this->db->commit();
 
         return $this->success(null, 'Parent updated successfully');
@@ -258,6 +268,10 @@ class ParentController {
 
         (new ContactSyncService($this->db))->setSourceActive((int)$payload['school_id'], 'parent', (int)$id, false);
         $this->logAudit($payload['user_id'], 'parent_delete', "Deleted parent: {$parent['parent_id']}");
+        (new DomainEventService($this->db))->append(
+            (int)$payload['school_id'],(int)$payload['user_id'],'parent',(string)$id,'parent.archived',
+            ['parent_id'=>(int)$id],'parent:'.$id.':archived:'.bin2hex(random_bytes(8))
+        );
         if ($ownsTransaction) $this->db->commit();
 
         return $this->success(null, 'Parent deleted successfully');
