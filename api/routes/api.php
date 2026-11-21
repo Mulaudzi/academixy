@@ -26,6 +26,7 @@ require_once __DIR__ . '/../controllers/DriverController.php';
 require_once __DIR__ . '/../controllers/HealthController.php';
 require_once __DIR__ . '/../controllers/DisciplineController.php';
 require_once __DIR__ . '/../controllers/EventController.php';
+require_once __DIR__ . '/../controllers/OpportunityController.php';
 require_once __DIR__ . '/../controllers/AlumniController.php';
 require_once __DIR__ . '/../controllers/ChatController.php';
 require_once __DIR__ . '/../controllers/CommunicationController.php';
@@ -313,6 +314,12 @@ function handleRoute($method, $uri, $params) {
         'DELETE:events/{id}' => fn($p, $id) => (new EventController())->destroy($id),
         'GET:export/events/pdf' => fn($p) => (new ExportController())->exportEventsPdf($p),
         'GET:export/events/csv' => fn($p) => (new ExportController())->exportEventsCsv($p),
+
+        // ==================== OPPORTUNITY HUB ====================
+        'GET:opportunities' => fn($p) => (new OpportunityController())->index($p),
+        'POST:opportunities' => fn($p) => (new OpportunityController())->store($p),
+        'PUT:opportunities/{id}' => fn($p, $id) => (new OpportunityController())->update($id, $p),
+        'DELETE:opportunities/{id}' => fn($p, $id) => (new OpportunityController())->destroy($id),
         
         // ==================== ALUMNI ====================
         'GET:alumni' => fn($p) => (new AlumniController())->index($p),

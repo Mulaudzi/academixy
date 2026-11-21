@@ -1,0 +1,81 @@
+<?php
+require_once __DIR__.'/../config/db.php';
+require_once __DIR__.'/../middleware/RBACMiddleware.php';
+require_once __DIR__.'/../services/ApiResponse.php';
+require_once __DIR__.'/../services/DomainEventService.php';
+
+class OpportunityController {
+    private PDO $db;
+    private const CATEGORIES=['internal','competition','application','job','workshop','scholarship','volunteer','other'];
+    private const ROLES=['student','parent','teacher','staff','driver','admin','master'];
+    public function __construct(){ $this->db=getDB(); }
+
+    public function index(array $params=[]): array {
+        $actor=RBACMiddleware::requirePermission('opportunities.view');
+        $manager=in_array($actor['role'],['admin','master','developer','owner'],true);
+        $where='school_id=?';$values=[(int)$actor['school_id']];
+        if(!$manager){$where.=" AND status='published' AND JSON_CONTAINS(audience_roles, JSON_QUOTE(?)) AND (opens_at IS NULL OR opens_at<=NOW()) AND (closes_at IS NULL OR closes_at>=NOW())";$values[]=$actor['role'];}
+        elseif(isset($params['status'])&&in_array($params['status'],['draft','published','archived'],true)){$where.=' AND status=?';$values[]=$params['status'];}
+        $stmt=$this->db->prepare("SELECT * FROM opportunities WHERE $where ORDER BY status='published' DESC, COALESCE(closes_at,'9999-12-31') ASC, id DESC LIMIT 200");
+        $stmt->execute($values);$rows=$stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach($rows as &$row)$this->present($row);
+        return ApiResponse::wrap($rows,'opportunities');
+    }
+
+    public function store(array $data): array {
+        $actor=RBACMiddleware::requirePermission('opportunities.create');$clean=$this->validate($data);
+        $code=$this->code();$this->db->beginTransaction();
+        try{
+            $stmt=$this->db->prepare('INSERT INTO opportunities(opportunity_code,school_id,title,category,description,eligibility,audience_roles,opens_at,closes_at,application_url,status,created_by,published_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,IF(?=\'published\',NOW(),NULL))');
+            $stmt->execute([$code,$actor['school_id'],$clean['title'],$clean['category'],$clean['description'],$clean['eligibility'],json_encode($clean['audience_roles'],JSON_THROW_ON_ERROR),$clean['opens_at'],$clean['closes_at'],$clean['application_url'],$clean['status'],$actor['user_id'],$clean['status']]);
+            $id=(string)$this->db->lastInsertId();
+            (new DomainEventService($this->db))->append((int)$actor['school_id'],(int)$actor['user_id'],'opportunity',$id,'opportunity.created',['opportunity_id'=>$id,'status'=>$clean['status'],'audience_roles'=>$clean['audience_roles']],"opportunity:$id:created");
+            $this->db->commit();return ApiResponse::wrap($this->find($id,(int)$actor['school_id']),'Opportunity created',201);
+        }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+    }
+
+    public function update($id,array $data): array {
+        $actor=RBACMiddleware::requirePermission('opportunities.update');$existing=$this->find((string)$id,(int)$actor['school_id']);
+        if(!$existing)return $this->error('Opportunity not found',404);
+        $clean=$this->validate(array_merge($existing,$data));$this->db->beginTransaction();
+        try{
+            $publish=$existing['status']!=='published'&&$clean['status']==='published';
+            $stmt=$this->db->prepare('UPDATE opportunities SET title=?,category=?,description=?,eligibility=?,audience_roles=?,opens_at=?,closes_at=?,application_url=?,status=?,published_at=CASE WHEN ? THEN NOW() ELSE published_at END WHERE id=? AND school_id=?');
+            $stmt->execute([$clean['title'],$clean['category'],$clean['description'],$clean['eligibility'],json_encode($clean['audience_roles'],JSON_THROW_ON_ERROR),$clean['opens_at'],$clean['closes_at'],$clean['application_url'],$clean['status'],$publish?1:0,$existing['id'],$actor['school_id']]);
+            $event=$publish?'opportunity.published':'opportunity.updated';$version=(new DateTimeImmutable())->format('YmdHis.u');
+            (new DomainEventService($this->db))->append((int)$actor['school_id'],(int)$actor['user_id'],'opportunity',(string)$existing['id'],$event,['opportunity_id'=>(string)$existing['id'],'status'=>$clean['status'],'audience_roles'=>$clean['audience_roles']],"opportunity:{$existing['id']}:$event:$version");
+            $this->db->commit();return ApiResponse::wrap($this->find((string)$existing['id'],(int)$actor['school_id']),'Opportunity updated');
+        }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+    }
+
+    public function destroy($id): array {
+        $actor=RBACMiddleware::requirePermission('opportunities.delete');$existing=$this->find((string)$id,(int)$actor['school_id']);
+        if(!$existing)return $this->error('Opportunity not found',404);
+        if($existing['status']==='archived')return ApiResponse::wrap(null,'Opportunity already archived');
+        $this->db->beginTransaction();
+        try{$stmt=$this->db->prepare("UPDATE opportunities SET status='archived' WHERE id=? AND school_id=?");$stmt->execute([$existing['id'],$actor['school_id']]);
+            (new DomainEventService($this->db))->append((int)$actor['school_id'],(int)$actor['user_id'],'opportunity',(string)$existing['id'],'opportunity.archived',['opportunity_id'=>(string)$existing['id']],"opportunity:{$existing['id']}:archived");
+            $this->db->commit();return ApiResponse::wrap(null,'Opportunity archived');
+        }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+    }
+
+    private function validate(array $data): array {
+        $title=trim((string)($data['title']??''));$description=trim((string)($data['description']??''));
+        if($title===''||mb_strlen($title)>180)return $this->invalid('Title is required and must be at most 180 characters');
+        if($description==='')return $this->invalid('Description is required');
+        $category=(string)($data['category']??'other');if(!in_array($category,self::CATEGORIES,true))return $this->invalid('Invalid opportunity category');
+        $status=(string)($data['status']??'draft');if(!in_array($status,['draft','published','archived'],true))return $this->invalid('Invalid opportunity status');
+        $roles=$data['audience_roles']??[];if(is_string($roles))$roles=array_filter(array_map('trim',explode(',',$roles)));
+        if(!is_array($roles)||!$roles)return $this->invalid('Select at least one audience role');
+        $roles=array_values(array_unique($roles));foreach($roles as $role)if(!in_array($role,self::ROLES,true))return $this->invalid('Invalid audience role');
+        $opens=$this->date($data['opens_at']??null);$closes=$this->date($data['closes_at']??null);if($opens&&$closes&&$closes<$opens)return $this->invalid('Closing date must follow opening date');
+        $url=trim((string)($data['application_url']??''));if($url!==''&&!filter_var($url,FILTER_VALIDATE_URL))return $this->invalid('Application URL must be a valid URL');
+        return ['title'=>$title,'description'=>$description,'category'=>$category,'status'=>$status,'audience_roles'=>$roles,'eligibility'=>trim((string)($data['eligibility']??''))?:null,'opens_at'=>$opens,'closes_at'=>$closes,'application_url'=>$url?:null];
+    }
+    private function date($value): ?string {if($value===null||$value==='')return null;$value=substr((string)$value,0,10);$date=DateTimeImmutable::createFromFormat('!Y-m-d',$value);if(!$date||$date->format('Y-m-d')!==$value)return $this->invalid('Dates must use YYYY-MM-DD');return $date->format('Y-m-d 00:00:00');}
+    private function find(string $id,int $schoolId): ?array {$key=ctype_digit($id)?'id':'opportunity_code';$stmt=$this->db->prepare("SELECT * FROM opportunities WHERE $key=? AND school_id=?");$stmt->execute([$id,$schoolId]);$row=$stmt->fetch(PDO::FETCH_ASSOC);if(!$row)return null;$this->present($row);return $row;}
+    private function present(array &$row): void {$row['audience_roles']=json_decode($row['audience_roles'],true,512,JSON_THROW_ON_ERROR);foreach(['opens_at','closes_at'] as $field)if(!empty($row[$field]))$row[$field]=substr($row[$field],0,10);}
+    private function code(): string {return substr(bin2hex(random_bytes(7)),0,13);}
+    private function invalid(string $message): never {http_response_code(422);throw new InvalidArgumentException($message);}
+    private function error(string $message,int $status): array {http_response_code($status);return ['success'=>false,'message'=>$message,'data'=>null];}
+}

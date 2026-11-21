@@ -8,6 +8,7 @@ require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/JsonTextField.php';
+require_once __DIR__ . '/../services/DomainEventService.php';
 
 require_once __DIR__.'/../services/CoreAccount.php';
 class StudentController {
@@ -301,6 +302,12 @@ class StudentController {
         }
 
         $this->logAudit($payload['user_id'], 'student_create', "Created student: {$studentId}");
+
+        (new DomainEventService($this->db))->append(
+            (int)$payload['school_id'],(int)$payload['user_id'],'student',(string)$id,'student.created',
+            ['student_id'=>(string)$id,'student_code'=>$studentCode,'class_id'=>$data['class_id']??null,'source'=>'manual'],
+            "student:{$id}:created"
+        );
 
         $this->db->commit();
         return $this->success(['id' => $id, 'student_id' => $studentId], 'Student created successfully', 201);

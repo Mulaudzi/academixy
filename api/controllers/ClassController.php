@@ -7,6 +7,7 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/DomainEventService.php';
 
 class ClassController {
     private $db;
@@ -162,6 +163,8 @@ class ClassController {
             return $this->error('A class with this name already exists in this grade', 409);
         }
 
+        $this->db->beginTransaction();
+        try {
         $stmt = $this->db->prepare("
             INSERT INTO classes (
                 school_id, name, grade, section, class_teacher_id,
@@ -190,13 +193,19 @@ class ClassController {
         }
 
         $this->logAudit($payload['user_id'], 'class_create', "Created class: {$data['name']}");
+        (new DomainEventService($this->db))->append(
+            (int)$payload['school_id'],(int)$payload['user_id'],'class',(string)$classId,'class.created',
+            ['class_id'=>(string)$classId,'teacher_ids'=>array_values($data['teacher_ids']??[])],
+            "class:{$classId}:created"
+        );
 
         // Fetch and return the created class with code
         $stmt = $this->db->prepare("SELECT * FROM classes WHERE id = ? AND school_id = ?");
         $stmt->execute([$classId, $payload['school_id']]);
         $newClass = $stmt->fetch(PDO::FETCH_ASSOC);
-
+        $this->db->commit();
         return ApiResponse::wrap($newClass, 'Class created successfully', 201);
+        } finally { if($this->db->inTransaction())$this->db->rollBack(); }
     }
 
     public function update($id, $data) {

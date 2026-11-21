@@ -33,7 +33,7 @@ class CoreScope {
         if($resource==='analytics') RBACMiddleware::requirePermission('analytics.view');
         if($resource==='admissions') {
             RBACMiddleware::requireRole([ROLE_ADMIN,ROLE_MASTER,ROLE_DEVELOPER]);
-        } elseif(!$selfProfile&&in_array($resource,['students','teachers','parents','staff','classes','subjects','exams','assignments','tasks','timetable','attendance','health-records','discipline','events','alumni','drivers','library','transport','users','rooms'],true)) {
+        } elseif(!$selfProfile&&in_array($resource,['students','teachers','parents','staff','classes','subjects','exams','assignments','tasks','timetable','attendance','health-records','discipline','events','opportunities','alumni','drivers','library','transport','users','rooms'],true)) {
             RBACMiddleware::requirePermission($permissionResource.'.'.$operation);
         }
         if (!$school) self::deny('No active school selected',403);

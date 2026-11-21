@@ -12,8 +12,15 @@ class CoreSettingsController {
             $fields=[];$values=[];foreach(['name','email','phone','address','city','province','postal_code','logo','school_type']as$key)if(array_key_exists($key,$data)){$fields[]="`{$key}`=?";$values[]=$data[$key];}
             $brand=[];foreach(['brand_primary'=>'primary','brand_secondary'=>'secondary','brand_accent'=>'accent']as$key=>$name)if(array_key_exists($key,$data)){if(!preg_match('/^#[0-9a-f]{6}$/i',(string)$data[$key]))return ApiResponse::error('Invalid '.$key,422);$brand[$name]=strtolower($data[$key]);}
             if(array_key_exists('logo',$data)&&$data['logo']!==''&&!filter_var($data['logo'],FILTER_VALIDATE_URL))return ApiResponse::error('Logo must be a valid URL',422);
-            if($brand){$q=$db->prepare('SELECT settings FROM schools WHERE id=? FOR UPDATE');$q->execute([$id]);$settings=json_decode($q->fetchColumn()?:'{}',true);$settings['branding']=array_merge($settings['branding']??[],$brand);$fields[]='settings=?';$values[]=json_encode($settings,JSON_THROW_ON_ERROR);}
-            if($fields){$values[]=$id;$db->prepare('UPDATE schools SET '.implode(',',$fields).' WHERE id=?')->execute($values);}}
+            $db->beginTransaction();
+            try {
+                if($brand){$q=$db->prepare('SELECT settings FROM schools WHERE id=? FOR UPDATE');$q->execute([$id]);$settings=json_decode($q->fetchColumn()?:'{}',true);$settings['branding']=array_merge($settings['branding']??[],$brand);$fields[]='settings=?';$values[]=json_encode($settings,JSON_THROW_ON_ERROR);}
+                if($fields){$values[]=$id;$db->prepare('UPDATE schools SET '.implode(',',$fields).' WHERE id=?')->execute($values);}
+                $db->commit();
+            } catch(Throwable $e) {
+                if($db->inTransaction())$db->rollBack();
+                throw $e;
+            }}
         $q=$db->prepare('SELECT * FROM schools WHERE id=?');$q->execute([$id]);$school=$q->fetch();$settings=json_decode($school['settings']?:'{}',true);foreach(($settings['branding']??[])as$key=>$value)$school['brand_'.$key]=$value;return ApiResponse::success($school);
     }
     public function security($id,$data=null) {

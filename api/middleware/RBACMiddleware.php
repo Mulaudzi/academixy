@@ -180,6 +180,12 @@ class RBACMiddleware {
         'events.create' => [ROLE_STAFF, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'events.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'events.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+
+        // Opportunity hub: everyone can view role-targeted publications; school leadership manages them.
+        'opportunities.view' => [ROLE_DRIVER, ROLE_STAFF, ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'opportunities.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'opportunities.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'opportunities.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Rooms
         'rooms.view' => [ROLE_STUDENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],

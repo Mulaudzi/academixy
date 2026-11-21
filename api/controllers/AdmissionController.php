@@ -8,6 +8,7 @@ require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/DomainEventService.php';
 
 class AdmissionController {
     private $db;
@@ -240,6 +241,11 @@ class AdmissionController {
             $stmt->execute([$id]);
 
             $this->logAudit('admission.enrolled', 'admissions', $id, $user['user_id'], (int)$admission['school_id']);
+            (new DomainEventService($this->db))->append(
+                (int)$admission['school_id'],(int)$user['user_id'],'admission',(string)$id,'admission.enrolled',
+                ['admission_id'=>(string)$id,'student_id'=>(string)$newStudentId,'student_code'=>$studentCode],
+                "admission:{$id}:enrolled"
+            );
             $this->db->commit();
 
             return ApiResponse::wrap(['student_id' => $newStudentId], 'Student enrolled successfully');

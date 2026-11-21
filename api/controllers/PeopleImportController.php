@@ -4,6 +4,7 @@ require_once __DIR__.'/../middleware/RBACMiddleware.php';
 require_once __DIR__.'/../services/ApiResponse.php';
 require_once __DIR__.'/../services/CoreAccount.php';
 require_once __DIR__.'/../services/JsonTextField.php';
+require_once __DIR__.'/../services/DomainEventService.php';
 
 /** Atomic, replay-safe CSV imports for the people directories. */
 class PeopleImportController {
@@ -76,6 +77,11 @@ class PeopleImportController {
                 $stored=json_encode(['status'=>201,'body'=>$body],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
                 $update=$this->db->prepare("UPDATE people_imports SET state='COMMITTED',preview_json='{\"redacted\":true}',response_json=?,committed_at=NOW() WHERE id=? AND state='PREVIEWED'");$update->execute([$stored,$receipt['id']]);
                 $this->audit($actor,$resource,$token,count($created));
+                (new DomainEventService($this->db))->append(
+                    (int)$actor['school_id'],(int)$actor['user_id'],'people_import',(string)$receipt['id'],'people_import.committed',
+                    ['import_token'=>$token,'resource'=>$resource,'count'=>count($created),'created'=>$created],
+                    "people-import:{$token}:committed"
+                );
             }catch(Throwable $error){
                 if($this->db->inTransaction())$this->db->rollBack();
                 return $this->fail($error instanceof DomainException?$error->getMessage():'Import could not be committed; no records were created',409);

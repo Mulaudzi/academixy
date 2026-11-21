@@ -40,6 +40,7 @@ import Transport from "./pages/Transport";
 import Health from "./pages/Health";
 import Discipline from "./pages/Discipline";
 import Events from "./pages/Events";
+import Opportunities from "./pages/Opportunities";
 import Alumni from "./pages/Alumni";
 import Reports from "./pages/Reports";
 import Analytics from "./pages/Analytics";
@@ -167,6 +168,7 @@ const App = () => (
             <Route path="/dashboard/health" element={<Health />} />
             <Route path="/dashboard/discipline" element={<Discipline />} />
             <Route path="/dashboard/events" element={<Events />} />
+            <Route path="/dashboard/opportunities" element={<Opportunities />} />
             {/* Advanced */}
             <Route path="/dashboard/alumni" element={<Alumni />} />
             <Route path="/dashboard/reports" element={<Reports />} />

@@ -310,6 +310,7 @@ export const menuItems: MenuItem[] = [
       { label: "Library", href: "/dashboard/library" },
       { label: "Transport", href: "/dashboard/transport" },
       { label: "Events", href: "/dashboard/events" },
+      { label: "Opportunities", href: "/dashboard/opportunities" },
       { label: "Discipline", href: "/dashboard/discipline" },
     ],
   },
@@ -321,6 +322,7 @@ export const menuItems: MenuItem[] = [
     children: [
       { label: "School Calendar", href: "/dashboard/events" },
       { label: "Events", href: "/dashboard/events" },
+      { label: "Opportunities", href: "/dashboard/opportunities" },
       { label: "Library", href: "/dashboard/library" },
       { label: "Transport", href: "/dashboard/transport" },
       { label: "Child Health", href: "/dashboard/health" },
@@ -333,6 +335,7 @@ export const menuItems: MenuItem[] = [
     roles: ["student"],
     children: [
       { label: "Events", href: "/dashboard/events" },
+      { label: "Opportunities", href: "/dashboard/opportunities" },
       { label: "Library", href: "/dashboard/library" },
       { label: "Transport", href: "/dashboard/transport" },
       { label: "Extracurriculars", href: "/dashboard/events" },
@@ -362,7 +365,14 @@ export const menuItems: MenuItem[] = [
     children: [
       { label: "Library", href: "/dashboard/library" },
       { label: "Transport", href: "/dashboard/transport" },
+      { label: "Opportunities", href: "/dashboard/opportunities" },
     ],
+  },
+  {
+    icon: Briefcase,
+    label: "Opportunities",
+    href: "/dashboard/opportunities",
+    roles: ["driver"],
   },
   // Staff-specific: My Work with Collaborate Hub
   {

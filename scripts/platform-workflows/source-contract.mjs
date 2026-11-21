@@ -1,0 +1,31 @@
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import process from 'node:process';
+
+const read = path => fs.readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+const manifest=JSON.parse(read('api/database/canonical-manifest.json'));
+const history=JSON.parse(read('api/database/canonical-pre-platform-workflows-manifest.json'));
+const migration=read('api/database/migrations/20261121_platform_workflows.php');
+const controller=read('api/controllers/OpportunityController.php');
+const rbac=read('api/middleware/RBACMiddleware.php');
+const routes=read('api/routes/api.php');
+const page=read('src/pages/Opportunities.tsx');
+const student=read('api/controllers/StudentController.php');
+const admission=read('api/controllers/AdmissionController.php');
+const peopleImport=read('api/controllers/PeopleImportController.php');
+const classes=read('api/controllers/ClassController.php');
+const sha=value=>crypto.createHash('sha256').update(value).digest('hex');
+const last=manifest.migrations.at(-1);
+const checks=[
+  ['history pins sixteen predecessors',history.migrations.length===16&&JSON.stringify(manifest.migrations.slice(0,16))===JSON.stringify(history.migrations)],
+  ['migration bytes are pinned',last?.version==='20261121_platform_workflows'&&last.sha256===sha(migration)&&last.dependencies?.['canonical-pre-platform-workflows-manifest.json']===sha(read('api/database/canonical-pre-platform-workflows-manifest.json'))],
+  ['tenant-owned opportunity and outbox tables exist',migration.includes('CREATE TABLE opportunities')&&migration.includes('CREATE TABLE domain_events')&&migration.includes('FOREIGN KEY(school_id) REFERENCES schools(id)')],
+  ['audience visibility is server enforced',controller.includes("status='published'")&&controller.includes('JSON_CONTAINS(audience_roles')&&controller.includes("$actor['role']")],
+  ['writes and events share transactions',controller.includes('beginTransaction()')&&controller.includes('DomainEventService')&&controller.includes('rollBack()')],
+  ['leadership manages and all roles view',rbac.includes("'opportunities.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER]")&&rbac.includes("'opportunities.view' => [ROLE_DRIVER")],
+  ['routes expose scoped lifecycle',routes.includes("'GET:opportunities'")&&routes.includes("'POST:opportunities'")&&routes.includes("'PUT:opportunities/{id}'")&&routes.includes("'DELETE:opportunities/{id}'")],
+  ['UI supports draft publication lifecycle',page.includes("options:['draft','published','archived']")&&page.includes('Audience roles')],
+  ['authoritative workflows emit durable events',student.includes("'student.created'")&&admission.includes("'admission.enrolled'")&&peopleImport.includes("'people_import.committed'")&&classes.includes("'class.created'")],
+];
+for(const [name,ok] of checks)console.log(`${ok?'PASS':'FAIL'} ${name}`);
+process.exit(checks.every(([,ok])=>ok)?0:1);

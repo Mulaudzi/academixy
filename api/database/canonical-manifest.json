@@ -123,6 +123,15 @@
         "canonical-pre-school-profile-manifest.json": "64045bfa3f2f8deeb4a7ffc2aea646247c3fa8935a0465906ed9e2c862a6c222"
       },
       "kind": "php"
+    },
+    {
+      "file": "migrations/20261121_platform_workflows.php",
+      "version": "20261121_platform_workflows",
+      "sha256": "be58c55a8e1d8599eec95eaaa47fc71922a3467335c7ed6899fcf9fc9fca4fac",
+      "dependencies": {
+        "canonical-pre-platform-workflows-manifest.json": "d31ad48a9db6b1323156ced1d5dbfca308e6985fd75b53cc59d407be6fa63fda"
+      },
+      "kind": "php"
     }
   ]
 }
