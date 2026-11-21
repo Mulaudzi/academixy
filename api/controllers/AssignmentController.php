@@ -9,6 +9,7 @@ require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/DomainEventService.php';
 
 class AssignmentController {
     private $db;
@@ -147,7 +148,11 @@ class AssignmentController {
             }
         }
 
-        // Use school_id from authenticated payload, not from request
+        $result = $this->assignmentTransaction(function() use ($data, $payload) {
+        if (!$this->validReferences($data, (int)$payload['school_id'], (int)$payload['user_id'], (string)$payload['role'])) {
+            return $this->error('Subject, class or teacher is not available in this school', 422);
+        }
+        // Use school_id from authenticated payload, not from request.
         $sql = "INSERT INTO assignments (school_id, subject_id, class_id, teacher_id, title,
                 description, due_date, due_time, total_marks, attachment, assignment_code, term, academic_year, status)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
@@ -171,11 +176,15 @@ class AssignmentController {
         ]);
 
         $insertId = $this->db->lastInsertId();
-        if ($insertId) {
-            return $this->show($insertId);
-        }
-
-        return $this->error('Failed to create assignment', 500);
+        if (!$insertId) return $this->error('Failed to create assignment', 500);
+        (new DomainEventService($this->db))->append(
+            (int)$payload['school_id'],(int)$payload['user_id'],'assignment',(string)$insertId,'assignment.created',
+            ['assignment_id'=>(string)$insertId,'class_id'=>(string)$data['class_id'],'subject_id'=>(string)$data['subject_id'],'teacher_id'=>(string)$data['teacher_id'],'status'=>(string)($data['status']??'draft')],
+            "assignment:{$insertId}:created"
+        );
+        return $this->success(['id'=>(string)$insertId], 'Assignment created successfully');
+        });
+        return ($result['success'] ?? false) ? $this->show($result['data']['id']) : $result;
     }
 
     public function update($id, $data) {
@@ -191,6 +200,14 @@ class AssignmentController {
             $q->execute([$id, $user['school_id']]);
             $current = $q->fetch(PDO::FETCH_ASSOC);
             if (!$current) return $this->error('Assignment not found', 404);
+            $references=[
+                'subject_id'=>$data['subject_id']??$current['subject_id'],
+                'class_id'=>$data['class_id']??$current['class_id'],
+                'teacher_id'=>$data['teacher_id']??$current['teacher_id'],
+            ];
+            if (!$this->validReferences($references, (int)$user['school_id'], (int)$user['user_id'], (string)$user['role'])) {
+                return $this->error('Subject, class or teacher is not available in this school', 422);
+            }
             $q = $this->db->prepare('SELECT id,marks_obtained FROM assignment_submissions WHERE assignment_id=? ORDER BY id FOR UPDATE');
             $q->execute([$id]);
             $submissions = $q->fetchAll(PDO::FETCH_ASSOC);
@@ -211,21 +228,34 @@ class AssignmentController {
             $values[] = $id; $values[] = $user['school_id'];
             $q = $this->db->prepare('UPDATE assignments SET ' . implode(', ', $fields) . ', updated_at=NOW() WHERE id=? AND school_id=?');
             $q->execute($values);
+            $event=(($current['status']??null)!=='published'&&($data['status']??null)==='published')?'assignment.published':'assignment.updated';
+            (new DomainEventService($this->db))->append(
+                (int)$user['school_id'],(int)$user['user_id'],'assignment',(string)$id,$event,
+                ['assignment_id'=>(string)$id,'changed_fields'=>array_values(array_keys(array_intersect_key($data,array_flip(['subject_id','class_id','teacher_id','title','description','due_date','due_time','total_marks','attachment','status'])))),'status'=>(string)($data['status']??$current['status'])],
+                "assignment:{$id}:{$event}:".bin2hex(random_bytes(8))
+            );
             return $this->success(null, 'Assignment updated successfully');
         });
         return ($result['success'] ?? false) ? $this->show($id) : $result;
     }
 
     public function destroy($id) {
-        RBACMiddleware::requirePermission('assignments.delete');
-        
-        $stmt = $this->db->prepare("DELETE FROM assignments WHERE id = ?");
-
-        if ($stmt->execute([$id])) {
-            return $this->success(null, 'Assignment deleted successfully');
-        }
-
-        return $this->error('Failed to delete assignment', 500);
+        $user=RBACMiddleware::requirePermission('assignments.delete');
+        return $this->assignmentTransaction(function() use ($id,$user) {
+            $stmt=$this->db->prepare('SELECT id,status FROM assignments WHERE id=? AND school_id=? FOR UPDATE');
+            $stmt->execute([$id,$user['school_id']]);$assignment=$stmt->fetch(PDO::FETCH_ASSOC);
+            if(!$assignment)return $this->error('Assignment not found',404);
+            if($assignment['status']!=='closed'){
+                $stmt=$this->db->prepare("UPDATE assignments SET status='closed',updated_at=NOW() WHERE id=? AND school_id=?");
+                $stmt->execute([$id,$user['school_id']]);
+                (new DomainEventService($this->db))->append(
+                    (int)$user['school_id'],(int)$user['user_id'],'assignment',(string)$id,'assignment.archived',
+                    ['assignment_id'=>(string)$id,'previous_status'=>(string)$assignment['status']],
+                    "assignment:{$id}:archived"
+                );
+            }
+            return $this->success(null,'Assignment archived successfully');
+        });
     }
 
     public function submit($assignmentId, $data) {
@@ -245,6 +275,12 @@ class AssignmentController {
             $late = strtotime($assignment['due_date'] . ' ' . ($assignment['due_time'] ?: '23:59:59')) < time();
             $q = $this->db->prepare('INSERT INTO assignment_submissions (assignment_id,student_id,submission_text,attachment,status) VALUES (?,?,?,?,?)');
             $q->execute([$assignmentId, $data['student_id'], $data['submission_text'] ?? null, $data['attachment'] ?? null, $late ? 'late' : 'submitted']);
+            $submissionId=(string)$this->db->lastInsertId();
+            (new DomainEventService($this->db))->append(
+                (int)$user['school_id'],(int)$user['user_id'],'assignment_submission',$submissionId,'assignment.submitted',
+                ['assignment_id'=>(string)$assignmentId,'submission_id'=>$submissionId,'student_id'=>(string)$data['student_id'],'status'=>$late?'late':'submitted'],
+                "assignment-submission:{$submissionId}:created"
+            );
             return $this->success(null, 'Assignment submitted successfully');
         });
     }
@@ -275,8 +311,19 @@ class AssignmentController {
             if ($marks > $total) return $this->error('Invalid marks', 422);
             $q = $this->db->prepare("UPDATE assignment_submissions SET marks_obtained=?,feedback=?,graded_at=NOW(),graded_by=?,status='graded' WHERE id=? AND assignment_id=?");
             $q->execute([$this->markValue($marks), $data['feedback'] ?? null, $user['user_id'], $submissionId, $assignmentId]);
+            (new DomainEventService($this->db))->append(
+                (int)$user['school_id'],(int)$user['user_id'],'assignment_submission',(string)$submissionId,'assignment.graded',
+                ['assignment_id'=>(string)$assignmentId,'submission_id'=>(string)$submissionId,'status'=>'graded'],
+                "assignment-submission:{$submissionId}:graded:".bin2hex(random_bytes(8))
+            );
             return $this->success(null, 'Submission graded successfully');
         });
+    }
+
+    private function validReferences(array $data, int $schoolId, int $userId, string $role): bool {
+        $stmt=$this->db->prepare('SELECT 1 FROM subjects s JOIN classes c ON c.school_id=s.school_id JOIN teachers t ON t.school_id=s.school_id WHERE s.id=? AND c.id=? AND t.id=? AND s.school_id=? AND (?<>\'teacher\' OR t.user_id=?)');
+        $stmt->execute([$data['subject_id'],$data['class_id'],$data['teacher_id'],$schoolId,$role,$userId]);
+        return (bool)$stmt->fetchColumn();
     }
 
     private function assignmentTransaction(callable $work) {
