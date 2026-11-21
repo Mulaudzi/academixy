@@ -20,7 +20,11 @@ interface Campaign {
   created_at: string;
   send_rate?: number;
   open_rate?: number;
+  subject?: string;
+  message?: string;
 }
+
+interface CampaignAnalytics extends Campaign {failed_count?:number;clicked_count?:number;click_rate?:number;cost_total?:number;}
 
 interface ContactGroup {
   id: number;
@@ -33,6 +37,7 @@ export default function CampaignBuilder() {
   const [groups, setGroups] = useState<ContactGroup[]>([]);
   const [loading, setLoading] = useState(false);
   const [deliveryEnabled,setDeliveryEnabled]=useState(false);
+  const [analytics,setAnalytics]=useState<CampaignAnalytics|null>(null);
   const [showBuilder, setShowBuilder] = useState(false);
   const [selectedTab, setSelectedTab] = useState<'sms' | 'email' | 'both'>('email');
   const [selectedGroups, setSelectedGroups] = useState<number[]>([]);
@@ -105,6 +110,24 @@ export default function CampaignBuilder() {
         console.error('Error sending campaign:', error);
       }
     }
+  };
+
+  const handleViewAnalytics=async(campaignId:number)=>{
+    try{const response=await api.get<{analytics:CampaignAnalytics}>(`/campaigns/${campaignId}/analytics`);setAnalytics(response.data.analytics);}
+    catch(error){console.error('Error loading campaign analytics:',error);alert('Unable to load campaign analytics.');}
+  };
+
+  const handleDuplicate=async(campaignId:number)=>{
+    try{
+      const response=await api.get<{campaign:Campaign}>(`/campaigns/${campaignId}`),campaign=response.data.campaign;
+      setSelectedTab(campaign.campaign_type);setFormData({name:`${campaign.name} copy`,subject:campaign.subject??'',message:campaign.message??''});setSelectedGroups([]);setShowBuilder(true);
+    }catch(error){console.error('Error duplicating campaign:',error);alert('Unable to prepare a campaign copy.');}
+  };
+
+  const handleDelete=async(campaignId:number)=>{
+    if(!confirm('Delete this campaign draft and its prepared recipients?'))return;
+    try{await api.delete(`/campaigns/${campaignId}`);await fetchData();}
+    catch(error){console.error('Error deleting campaign:',error);alert('Unable to delete this campaign.');}
   };
 
   const getStatusColor = (status: string) => {
@@ -259,13 +282,13 @@ export default function CampaignBuilder() {
                             <Send size={16} />
                           </button>
                         )}
-                        <button className="p-2 hover:bg-slate-100 rounded-lg transition text-slate-600" title="View Analytics">
+                        <button onClick={()=>void handleViewAnalytics(campaign.id)} className="p-2 hover:bg-slate-100 rounded-lg transition text-slate-600" title="View analytics">
                           <BarChart3 size={16} />
                         </button>
-                        <button className="p-2 hover:bg-slate-100 rounded-lg transition text-slate-600" title="Duplicate">
+                        <button onClick={()=>void handleDuplicate(campaign.id)} className="p-2 hover:bg-slate-100 rounded-lg transition text-slate-600" title="Duplicate as a reviewed draft">
                           <Copy size={16} />
                         </button>
-                        <button className="p-2 hover:bg-slate-100 rounded-lg transition text-red-600" title="Delete">
+                        <button onClick={()=>void handleDelete(campaign.id)} className="p-2 hover:bg-slate-100 rounded-lg transition text-red-600" title="Delete">
                           <Trash2 size={16} />
                         </button>
                       </div>
@@ -276,6 +299,8 @@ export default function CampaignBuilder() {
             </tbody>
           </table>
         </div>
+
+        {analytics&&<div role="dialog" aria-label="Campaign analytics" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"><Card className="w-full max-w-lg"><CardHeader><CardTitle>{analytics.name} analytics</CardTitle></CardHeader><CardContent className="space-y-4"><div className="grid grid-cols-2 gap-3 text-sm"><p>Recipients: <strong>{analytics.recipient_count}</strong></p><p>Sent: <strong>{analytics.sent_count}</strong></p><p>Failed: <strong>{analytics.failed_count??0}</strong></p><p>Opened: <strong>{analytics.opened_count}</strong></p><p>Send rate: <strong>{analytics.send_rate??0}%</strong></p><p>Open rate: <strong>{analytics.open_rate??0}%</strong></p><p>Click rate: <strong>{analytics.click_rate??0}%</strong></p><p>Recorded cost: <strong>R{Number(analytics.cost_total??0).toFixed(2)}</strong></p></div><div className="flex justify-end"><Button onClick={()=>setAnalytics(null)}>Close</Button></div></CardContent></Card></div>}
 
         {/* Campaign Builder Modal */}
         {showBuilder && (

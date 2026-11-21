@@ -24,4 +24,6 @@ assert.match(bulk,/if \(!deliveryEnabled\)/);assert.doesNotMatch(bulk,/school_id
 for(const token of ['student_name','parent_name','name','email','phone','date','time'])assert.ok(bulk.includes(`{${token}}`));
 for(const token of ['{class}','{amount}','{balance}'])assert.ok(!bulk.includes(token));
 assert.match(campaigns,/disabled=\{!deliveryEnabled\}/);assert.match(campaigns,/Campaign drafting and recipient preparation are available/);
+for(const handler of ['handleViewAnalytics','handleDuplicate','handleDelete'])assert.ok(campaigns.includes(handler));
+assert.match(campaigns,/api\.delete\(`\/campaigns\/\$\{campaignId\}`\)/);assert.match(campaigns,/role="dialog" aria-label="Campaign analytics"/);
 console.log('messaging source contract: PASS (local communication management remains available; provider delivery remains fail-closed)');
