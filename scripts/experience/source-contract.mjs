@@ -1,11 +1,21 @@
 import fs from 'node:fs';
 import process from 'node:process';
 const read=path=>fs.readFileSync(new URL(`../../${path}`,import.meta.url),'utf8');
-const templates=read('src/pages/Templates.tsx'),workbook=read('src/pages/PeopleWorkbookImport.tsx'),register=read('src/pages/Register.tsx'),api=read('src/lib/api.ts'),suggestion=read('api/controllers/SuggestionController.php'),rbac=read('api/middleware/RBACMiddleware.php'),menu=read('src/config/roleMenuConfig.ts'),settings=read('api/controllers/CoreSettingsController.php');
+const templates=read('src/pages/Templates.tsx'),workbook=read('src/pages/PeopleWorkbookImport.tsx'),register=read('src/pages/Register.tsx'),api=read('src/lib/api.ts'),suggestion=read('api/controllers/SuggestionController.php'),rbac=read('api/middleware/RBACMiddleware.php'),menu=read('src/config/roleMenuConfig.ts'),settings=read('api/controllers/CoreSettingsController.php'),imports=read('api/controllers/PeopleImportController.php');
+const importResources=['students','teachers','parents','staff','drivers','classes','subjects','admissions'];
+const values=source=>[...source.matchAll(/'([^']+)'/g)].map(match=>match[1]);
+const csvTemplateParity=importResources.every(resource=>{
+ const server=imports.match(new RegExp(`'${resource}'=>\\[[\\s\\S]*?'headers'=>\\[([^\\]]+)\\]`))?.[1];
+ const client=workbook.match(new RegExp(`\\b${resource}:\\[([^\\]]+)\\]`))?.[1];
+ return !!server&&!!client&&JSON.stringify(values(server))===JSON.stringify(values(client));
+});
 const checks=[
  ['template lifecycle actions are wired',templates.includes('handleUpdateTemplate')&&templates.includes('setPreviewTemplate(template)')&&templates.includes('duplicateTemplate(template)')&&templates.includes('deleteTemplate(id)')],
  ['workbook validates all sheets before committing',workbook.includes('All sections passed server validation')&&workbook.indexOf('for(const resource of resources)')<workbook.indexOf('async function commit()')],
  ['workbook reuses idempotent sheet tokens',workbook.includes("'Idempotency-Key':item.token")&&workbook.includes('/operations/${item.token}')],
+ ['all supported directories accept reviewed CSV',workbook.includes('Single CSV directory')&&workbook.includes('accept=".csv,text/csv"')&&workbook.includes('previewCsv')&&workbook.includes('new Map([[csvResource')],
+ ['CSV templates reduce retyping without passwords',workbook.includes('downloadTemplate(csvResource)')&&workbook.includes('Password columns are never accepted')&&!workbook.match(/csvHeaders[\s\S]{0,1800}password/)],
+ ['CSV templates match server-supported columns',csvTemplateParity],
  ['server field errors reach signup controls',api.includes('class ApiError')&&register.includes("'fields'in error.data")&&register.includes('setErrors(next)')],
  ['legacy group contact fields are validated',register.includes('groupPhone')&&register.includes('groupEmail')&&register.includes('groupAddress')&&register.includes('groupCity')],
  ['assistance is permission restricted and non-writing',rbac.includes("'assist.suggest' => [ROLE_STAFF")&&!rbac.match(/'assist\.suggest'[^\n]+ROLE_STUDENT/)&&suggestion.includes("'saved'=>false")&&!suggestion.includes('INSERT ')&&!suggestion.includes('UPDATE ')],
