@@ -11,6 +11,7 @@ require_once __DIR__ . '/../services/DomainEventService.php';
 
 class ChatController {
     private $db;
+    private const STARTER_ROLES=['admin','master','developer','owner','teacher','staff'];
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
     }
@@ -141,7 +142,7 @@ class ChatController {
 
     public function createThread($data) {
         $user = RBACMiddleware::requirePermission('chat.send');
-        if(!in_array($user['role']??'', ['admin','master','developer','teacher','staff'],true))return $this->error('Your role cannot start conversations',403);
+        if(!in_array($user['role']??'', self::STARTER_ROLES,true))return $this->error('Your role cannot start conversations',403);
         
         if (empty($data['participant_ids']) || !is_array($data['participant_ids'])) {
             return $this->error('participant_ids required', 400);
@@ -209,7 +210,7 @@ class ChatController {
     }
 
     public function eligibleParticipants() {
-        $user=RBACMiddleware::requirePermission('chat.send');if(!in_array($user['role']??'', ['admin','master','developer','teacher','staff'],true))return $this->error('Your role cannot start conversations',403);
+        $user=RBACMiddleware::requirePermission('chat.send');if(!in_array($user['role']??'', self::STARTER_ROLES,true))return $this->error('Your role cannot start conversations',403);
         $q=$this->db->prepare("SELECT DISTINCT u.id,u.first_name,u.last_name,r.role_name AS role FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.school_id=? AND u.id<>? AND u.status='active' AND r.role_name IN ('admin','teacher','staff','student') ORDER BY u.first_name,u.last_name LIMIT 200");
         $q->execute([$user['school_id'],$user['user_id']]);return ApiResponse::success($q->fetchAll());
     }

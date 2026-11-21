@@ -30,7 +30,7 @@ assert.doesNotMatch(logs,/mockLogs|Retry Queued/);assert.match(logs,/Promise\.al
 assert.doesNotMatch(notifications,/Math\.random|source \|\| "System"/);assert.match(notifications,/useRequestLease/);assert.match(notifications,/signal:lease\.signal/);assert.match(notifications,/pending\.current\.has\(key\)/);assert.match(notifications,/window\.confirm/);assert.match(notifications,/scopeRef\.current!==submittedScope/);
 assert.match(controller,/\$finalStatus = \$sentCount > 0 && \$failedCount === 0 \? 'sent' : 'failed'/);
 assert.match(controller,/'from' => \['email' => getenv\('SMTP_FROM_EMAIL'\)/);
-assert.match(chat,/requirePermission\('chat\.view'\)/);assert.match(chat,/requirePermission\('chat\.send'\)/);assert.match(chat,/ct\.school_id=\?/);assert.match(chat,/u\.school_id=\?/);assert.match(chat,/\['admin','master','developer','teacher','staff'\]/);
+assert.match(chat,/requirePermission\('chat\.view'\)/);assert.match(chat,/requirePermission\('chat\.send'\)/);assert.match(chat,/ct\.school_id=\?/);assert.match(chat,/u\.school_id=\?/);assert.match(chat,/STARTER_ROLES=\['admin','master','developer','owner','teacher','staff'\]/);assert.match(chatPanel,/starterRoles=\['admin','master','developer','owner','teacher','staff'\]/);
 for(const event of ['chat.thread_created','chat.message_sent','chat.message_deleted'])assert.ok(chat.includes(`'${event}'`));
 assert.match(chat,/ORDER BY id FOR UPDATE/);assert.match(chat,/Conversation already available/);assert.match(chat,/COUNT\(\*\) FROM chat_participants participants/);
 for(const guard of ['Message must be text of at most 10000 characters','Reply target is not available in this thread','Attachment must reference a saved school upload'])assert.ok(chat.includes(guard));

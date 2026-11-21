@@ -30,6 +30,7 @@ import { Select,SelectContent,SelectItem,SelectTrigger,SelectValue } from '@/com
 import type { ChatThread, ChatMessage } from "@/lib/chat-types";
 
 type ChatParticipant={id:number;first_name:string;last_name:string;role:string};
+const starterRoles=['admin','master','developer','owner','teacher','staff'];
 
 interface ChatPanelProps {
   isOpen: boolean;
@@ -68,7 +69,7 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
     const controller=new AbortController();
     if (isOpen) {
       fetchThreads();
-      if(['admin','master','developer','teacher','staff'].includes(user?.role??''))api.getChatParticipants<ChatParticipant[]>(controller.signal).then(response=>{if(!controller.signal.aborted)setParticipants(response.data);}).catch(()=>{if(!controller.signal.aborted)setParticipants([]);});
+      if(starterRoles.includes(user?.role??''))api.getChatParticipants<ChatParticipant[]>(controller.signal).then(response=>{if(!controller.signal.aborted)setParticipants(response.data);}).catch(()=>{if(!controller.signal.aborted)setParticipants([]);});
     }
     return()=>controller.abort();
   }, [isOpen, fetchThreads, user?.role]);
@@ -186,7 +187,7 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
               <span className="font-display font-semibold">Messages</span>
               {isPolling && <RefreshCw className="w-3 h-3 animate-spin text-muted-foreground" />}
             </div>
-            {['admin','master','developer','teacher','staff'].includes(user?.role??'')&&<Button aria-label="Start conversation" variant="ghost" size="icon" disabled={isCreatingThread} onClick={()=>setNewThreadOpen(true)}><Plus className="h-5 w-5"/></Button>}
+            {starterRoles.includes(user?.role??'')&&<Button aria-label="Start conversation" variant="ghost" size="icon" disabled={isCreatingThread} onClick={()=>setNewThreadOpen(true)}><Plus className="h-5 w-5"/></Button>}
             <Button variant="ghost" size="icon" disabled={isCreatingThread} onClick={onClose}>
               <ChevronDown className="w-5 h-5 rotate-90" />
             </Button>
