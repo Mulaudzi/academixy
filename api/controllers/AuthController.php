@@ -11,12 +11,16 @@ require_once __DIR__.'/../services/PasswordPolicy.php';
 class AuthController {
     private $db;
 
+    private function normalizeEmail($value): string {
+        return strtolower(trim((string)$value));
+    }
+
     public function __construct() {
         $this->db = getDB();
     }
 
     public function login($data) {
-        $email = $data['email'] ?? '';
+        $email = $this->normalizeEmail($data['email'] ?? '');
         $password = $data['password'] ?? '';
 
         // Debug log for troubleshooting
@@ -105,6 +109,7 @@ class AuthController {
     }
 
     public function register($data) {
+        $data['email'] = $this->normalizeEmail($data['email'] ?? '');
         $required = ['email', 'password', 'first_name', 'last_name'];
         foreach ($required as $field) {
             if (empty($data[$field])) {
@@ -301,7 +306,7 @@ $user['school_id']=$payload['school_id'];
      * Request password reset
      */
     public function forgotPassword($data) {
-        $email = $data['email'] ?? '';
+        $email = $this->normalizeEmail($data['email'] ?? '');
 
         if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return $this->error('Valid email is required', 400);

@@ -28,7 +28,7 @@ const resourcePages=await Promise.all(['Students','Classes','Subjects','Teachers
 const contactPages=await Promise.all(['src/pages/Communications/Contacts.tsx','src/pages/BulkMessaging.tsx'].map(read));
 for(const [name,source,parts] of [
   ['registration',registration,['RegistrationValidator::normalize','RegistrationValidator::validate','school_type',"$registrationNumber = trim",'$stmt->execute([$registrationNumber])',"$registrationNumber !== '' ? $registrationNumber : null"]],
-  ['auth',auth,['s.school_type',"SELECT s.id,s.name,s.school_type"]],
+  ['auth',auth,['s.school_type',"SELECT s.id,s.name,s.school_type",'private function normalizeEmail',"$email = $this->normalizeEmail($data['email'] ?? '')", "$data['email'] = $this->normalizeEmail($data['email'] ?? '')"]],
   ['settings',settings,['RegistrationValidator::SCHOOL_TYPES',"'school_type'"]],
   ['ui',ui,['schoolTypeLabels','school_type: formData.schoolType','school_registration: registrationType === "individual" ? formData.schoolRegistration.trim() || undefined : undefined']],
 ]) for(const part of parts) if(!source.includes(part)) throw Error(`${name} is missing ${part}`);
