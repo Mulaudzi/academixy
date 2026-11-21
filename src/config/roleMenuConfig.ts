@@ -305,7 +305,7 @@ export const menuItems: MenuItem[] = [
   {
     icon: Award,
     label: "Campus Life",
-    roles: ["developer", "master", "admin", "teacher"],
+    roles: ["developer", "owner", "master", "admin", "teacher"],
     children: [
       { label: "Library", href: "/dashboard/library" },
       { label: "Transport", href: "/dashboard/transport" },

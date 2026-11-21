@@ -7,12 +7,12 @@ require_once __DIR__.'/../services/DomainEventService.php';
 class OpportunityController {
     private PDO $db;
     private const CATEGORIES=['internal','competition','application','job','workshop','scholarship','volunteer','other'];
-    private const ROLES=['student','parent','teacher','staff','driver','admin','master'];
+    private const ROLES=['student','parent','teacher','staff','driver','admin','master','owner'];
     public function __construct(){ $this->db=getDB(); }
 
     public function index(array $params=[]): array {
         $actor=RBACMiddleware::requirePermission('opportunities.view');
-        $manager=in_array($actor['role'],['admin','master','developer'],true);
+        $manager=in_array($actor['role'],['admin','master','developer','owner'],true);
         $where='school_id=?';$values=[(int)$actor['school_id']];
         if(!$manager){$where.=" AND status='published' AND JSON_CONTAINS(audience_roles, JSON_QUOTE(?)) AND (opens_at IS NULL OR opens_at<=NOW()) AND (closes_at IS NULL OR closes_at>=NOW())";$values[]=$actor['role'];}
         elseif(isset($params['status'])&&in_array($params['status'],['draft','published','archived'],true)){$where.=' AND status=?';$values[]=$params['status'];}
