@@ -1,6 +1,7 @@
 import { ResourcePage, type Field } from '@/components/core/ResourcePage';
 import { ExamMarks } from '@/components/core/ExamMarks';
 import { useAuth } from '@/contexts/AuthContext';
+import { schoolTerminology } from '@/lib/schoolProfile';
 const config={
   "title": "Exams",
   "endpoint": "/exams",
@@ -110,4 +111,4 @@ const config={
     }
   ]
 };
-export default function Exams(){const{user}=useAuth();return <ResourcePage {...config} fields={config.fields as Field[]} actions={(row,reload)=>["admin","master","developer","owner","teacher"].includes(user?.role??"")?<ExamMarks exam={row} reload={reload}/>:null}/>;}
+export default function Exams(){const{user}=useAuth(),terms=schoolTerminology(user?.school_type);const fields=config.fields.map(field=>({...field,label:field.key==='subject_id'?terms.subjectSingular:field.key==='class_id'?terms.classSingular:field.label}));const columns=config.columns.map(column=>({...column,label:column.key==='subject_name'?terms.subjectSingular:column.key==='class_name'?terms.classSingular:column.label}));return <ResourcePage {...config} title={terms.assessmentPlural} fields={fields as Field[]} columns={columns} actions={(row,reload)=>["admin","master","developer","owner","teacher"].includes(user?.role??"")?<ExamMarks exam={row} reload={reload}/>:null}/>;}

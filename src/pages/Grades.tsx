@@ -33,6 +33,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
 import api from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
+import { schoolTerminology } from "@/lib/schoolProfile";
 
 interface Grade {
   id: number;
@@ -72,6 +74,8 @@ const getGradeStatus = (percentage: number) => {
 };
 
 const Grades = () => {
+  const {user}=useAuth();
+  const terminology=schoolTerminology(user?.school_type);
   const [grades, setGrades] = useState<Grade[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
@@ -116,7 +120,7 @@ const Grades = () => {
 
   const classes = [...new Set(grades.map((g) => g.class_name).filter(Boolean))];
   const subjects = [...new Set(grades.map((g) => g.subject_name).filter(Boolean))];
-  const terms = [...new Set(grades.map((g) => g.term))].sort();
+  const academicTerms = [...new Set(grades.map((g) => g.term))].sort();
 
   const averageGrade = filteredGrades.length
     ? filteredGrades.reduce((acc, g) => acc + (g.percentage || 0), 0) / filteredGrades.length
@@ -137,9 +141,9 @@ const Grades = () => {
       <div className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <h1 className="font-display text-3xl font-bold text-foreground">Grades & Results</h1>
+            <h1 className="font-display text-3xl font-bold text-foreground">{terminology.gradePlural}</h1>
             <p className="text-muted-foreground mt-1">
-              View and manage student grades and academic results
+              View and manage {terminology.learnerSingular.toLowerCase()} {terminology.gradePlural.toLowerCase()}
             </p>
           </div>
           <ExportDropdown 
@@ -181,7 +185,7 @@ const Grades = () => {
                 </div>
                 <div>
                   <p className="text-2xl font-bold">{averageGrade.toFixed(1)}%</p>
-                  <p className="text-sm text-muted-foreground">Average Grade</p>
+                  <p className="text-sm text-muted-foreground">Average {terminology.gradeSingular}</p>
                 </div>
               </div>
             </CardContent>
@@ -223,20 +227,20 @@ const Grades = () => {
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input
-                  placeholder="Search by student name..."
+                  placeholder={`Search by ${terminology.learnerSingular.toLowerCase()} name...`}
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="pl-10"
                 />
               </div>
-              {terms.length > 0 && (
+              {academicTerms.length > 0 && (
                 <Select value={termFilter} onValueChange={setTermFilter}>
                   <SelectTrigger className="w-[140px]">
                     <SelectValue placeholder="Term" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Terms</SelectItem>
-                    {terms.map((t) => (
+                    {academicTerms.map((t) => (
                       <SelectItem key={t} value={String(t)}>Term {t}</SelectItem>
                     ))}
                   </SelectContent>
@@ -245,10 +249,10 @@ const Grades = () => {
               {classes.length > 0 && (
                 <Select value={classFilter} onValueChange={setClassFilter}>
                   <SelectTrigger className="w-[150px]">
-                    <SelectValue placeholder="Class" />
+                    <SelectValue placeholder={terminology.classSingular} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All Classes</SelectItem>
+                    <SelectItem value="all">All {terminology.classPlural}</SelectItem>
                     {classes.map((c) => (
                       <SelectItem key={c} value={c}>{c}</SelectItem>
                     ))}
@@ -258,10 +262,10 @@ const Grades = () => {
               {subjects.length > 0 && (
                 <Select value={subjectFilter} onValueChange={setSubjectFilter}>
                   <SelectTrigger className="w-[180px]">
-                    <SelectValue placeholder="Subject" />
+                    <SelectValue placeholder={terminology.subjectSingular} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All Subjects</SelectItem>
+                    <SelectItem value="all">All {terminology.subjectPlural}</SelectItem>
                     {subjects.map((s) => (
                       <SelectItem key={s} value={s}>{s}</SelectItem>
                     ))}
@@ -281,17 +285,17 @@ const Grades = () => {
               </div>
             ) : filteredGrades.length === 0 ? (
               <div className="flex items-center justify-center p-8 text-muted-foreground">
-                No grades found
+                No {terminology.gradePlural.toLowerCase()} found
               </div>
             ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Student</TableHead>
-                    <TableHead>Class</TableHead>
-                    <TableHead>Subject</TableHead>
+                    <TableHead>{terminology.learnerSingular}</TableHead>
+                    <TableHead>{terminology.classSingular}</TableHead>
+                    <TableHead>{terminology.subjectSingular}</TableHead>
                     <TableHead>Marks</TableHead>
-                    <TableHead>Grade</TableHead>
+                    <TableHead>{terminology.gradeSingular}</TableHead>
                     <TableHead>Letter</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Term</TableHead>

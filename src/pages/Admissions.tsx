@@ -1,5 +1,7 @@
 import { ResourcePage, type Field } from '@/components/core/ResourcePage';
 import { AdmissionActions } from '@/components/core/AdmissionActions';
+import { useAuth } from '@/contexts/AuthContext';
+import { schoolTerminology } from '@/lib/schoolProfile';
 const config={
   "title": "Admissions",
   "endpoint": "/admissions",
@@ -83,4 +85,4 @@ const config={
     }
   ]
 };
-export default function Admissions(){return <ResourcePage {...config} importable fields={config.fields as Field[]} actions={(row,reload)=><AdmissionActions record={row} reload={reload}/>}/>;}
+export default function Admissions(){const{user}=useAuth(),terms=schoolTerminology(user?.school_type),tertiary=user?.school_type==='college'||user?.school_type==='university';const fields=config.fields.map(field=>({...field,label:field.key==='grade_applying'?`${terms.levelLabel} applying`:field.key==='parent_name'?`${terms.guardianSingular} name`:field.key==='parent_email'?`${terms.guardianSingular} email`:field.key==='parent_phone'?`${terms.guardianSingular} phone`:field.key==='previous_school'&&tertiary?'Previous institution':field.label}));const columns=config.columns.map(column=>({...column,label:column.key==='grade_applying'?terms.levelLabel:column.label}));return <ResourcePage {...config} importable fields={fields as Field[]} columns={columns} actions={(row,reload)=><AdmissionActions record={row} reload={reload}/>}/>;}

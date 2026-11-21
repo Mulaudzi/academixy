@@ -29,6 +29,11 @@ export const schoolTerminology = (type?: SchoolType | null) => {
     educatorPlural: tertiary ? "Lecturers" : "Teachers",
     guardianSingular: tertiary ? "Emergency contact" : "Parent",
     guardianPlural: tertiary ? "Emergency contacts" : "Parents",
+    assessmentSingular: tertiary ? "Assessment" : "Exam",
+    assessmentPlural: tertiary ? "Assessments" : "Exams",
+    gradeSingular: tertiary ? "Result" : "Grade",
+    gradePlural: tertiary ? "Results" : "Grades",
+    levelLabel: tertiary ? "Programme / level" : "Grade",
   };
 };
 

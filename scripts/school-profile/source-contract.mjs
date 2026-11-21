@@ -17,12 +17,13 @@ const auth=await read('api/controllers/AuthController.php');
 const settings=await read('api/controllers/CoreSettingsController.php');
 const ui=await read('src/pages/Register.tsx');
 const settingsUi=await read('src/pages/Settings.tsx');
+const menu=await read('src/config/roleMenuConfig.ts');
 const pdfReview=await read('src/components/settings/PdfOnboardingReview.tsx');
 const pdfText=await read('src/lib/pdfText.ts');
 const pdfProposals=await read('src/lib/schoolDocumentProposals.ts');
 const settingsValidator=await read('api/services/SchoolSettingsValidator.php');
 const authProvider=await read('src/contexts/AuthProvider.tsx');
-const resourcePages=await Promise.all(['Students','Classes','Subjects','Teachers','Parents','Dashboard'].map(name=>read(`src/pages/${name}.tsx`)));
+const resourcePages=await Promise.all(['Students','Classes','Subjects','Teachers','Parents','Admissions','Assignments','Exams','Grades','Dashboard'].map(name=>read(`src/pages/${name}.tsx`)));
 const contactPages=await Promise.all(['src/pages/Communications/Contacts.tsx','src/pages/BulkMessaging.tsx'].map(read));
 for(const [name,source,parts] of [
   ['registration',registration,['RegistrationValidator::validate','school_type']],
@@ -39,5 +40,6 @@ for(const guard of ['Website must be a valid http or https URL','Year founded mu
 if(!pdfReview.includes('readTextPdf')||!pdfText.includes("item.hasEOL?'\\n':' '")||!pdfProposals.includes('schoolDocumentProposals')) throw Error('Line-preserving PDF proposal extraction is missing');
 if(!settingsUi.includes('await refreshUser?.()')||!authProvider.includes('const refreshUser = useCallback')||!authProvider.includes('setAvailableSchools'))throw Error('Saved branding and school type do not refresh the active UI');
 if(!resourcePages.every(source=>source.includes('schoolTerminology')))throw Error('Core directory pages do not apply school-type terminology');
+if(!menu.includes('terms.assessmentPlural')||!menu.includes('terms.gradePlural'))throw Error('Academic navigation does not apply assessment and result terminology');
 if(!contactPages.every(source=>source.includes('schoolTerminology')))throw Error('Communication recipient pages do not apply school-type terminology');
 console.log('school profile source contract: PASS');

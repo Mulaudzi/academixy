@@ -498,6 +498,10 @@ export const getMenuItemsForRole = (role: UserRole, schoolType?: SchoolType | nu
     Classes: terms.classPlural,
     "My Classes": `My ${terms.classPlural}`,
     Subjects: terms.subjectPlural,
+    Exams: terms.assessmentPlural,
+    Grades: terms.gradePlural,
+    "My Grades": `My ${terms.gradePlural}`,
+    "Grade Book": `${terms.gradeSingular} book`,
   };
   return menuItems
     .filter(item => item.roles.includes(role))
