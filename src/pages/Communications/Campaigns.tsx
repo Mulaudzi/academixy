@@ -1,11 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Send, Clock, Eye, BarChart3, Trash2, Copy } from 'lucide-react';
+import { Send, Eye, BarChart3, Trash2, Copy } from 'lucide-react';
 import { api } from '@/lib/api';
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
 import { PageErrorBoundary } from '@/components/errors/PageErrorBoundary';
 import { PageLoadingFallback } from '@/components/errors/PageLoadingFallback';
 import {useSuggestionShortcut} from '@/hooks/useSuggestionShortcut';
@@ -40,6 +38,11 @@ export default function CampaignBuilder() {
   const [deliveryEnabled,setDeliveryEnabled]=useState(false);
   const [analytics,setAnalytics]=useState<CampaignAnalytics|null>(null);
   const [showBuilder, setShowBuilder] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [sendingCampaignId, setSendingCampaignId] = useState<number|null>(null);
+  const [deletingCampaignId, setDeletingCampaignId] = useState<number|null>(null);
+  const [duplicatingCampaignId, setDuplicatingCampaignId] = useState<number|null>(null);
+  const duplicateAbort = React.useRef<AbortController|null>(null);
   const [selectedTab, setSelectedTab] = useState<'sms' | 'email' | 'both'>('email');
   const [selectedGroups, setSelectedGroups] = useState<number[]>([]);
   const [formData, setFormData] = useState({
@@ -48,11 +51,22 @@ export default function CampaignBuilder() {
     message: '',
   });
   const applySuggestion=React.useCallback((field:string,value:string)=>setFormData(current=>field==='title'?{...current,name:value}:field==='subject'?{...current,subject:value}:field==='content'?{...current,message:value}:current),[]);
-  const suggestion=useSuggestionShortcut('campaign',{title:formData.name,subject:formData.subject,content:formData.message,type:selectedTab},applySuggestion,showBuilder);
+  const suggestion=useSuggestionShortcut('campaign',{title:formData.name,subject:formData.subject,content:formData.message,type:selectedTab},applySuggestion,showBuilder&&!isSubmitting);
 
   useEffect(() => {
     fetchData();
+    return () => duplicateAbort.current?.abort();
   }, []);
+
+  const openNewCampaign = () => {
+    if (isSubmitting) return;
+    duplicateAbort.current?.abort();
+    setDuplicatingCampaignId(null);
+    setSelectedTab('email');
+    setFormData({name:'',subject:'',message:''});
+    setSelectedGroups([]);
+    setShowBuilder(true);
+  };
 
   const fetchData = async () => {
     setLoading(true);
@@ -74,43 +88,56 @@ export default function CampaignBuilder() {
 
   const handleCreateCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (selectedGroups.length === 0) {
       alert('Please select at least one group');
       return;
     }
 
+    setIsSubmitting(true);
     try {
       const response = await api.post<{id: number}>('/campaigns', {
         campaign_type: selectedTab,
         name: formData.name,
-        subject: selectedTab === 'email' ? formData.subject : undefined,
+        subject: selectedTab === 'sms' ? undefined : formData.subject,
         message: formData.message,
         group_ids: selectedGroups,
       });
 
-      alert('Campaign created! Now preparing recipients...');
-      
-      // Prepare recipients
-      await api.post(`/campaigns/${response.data.id}/prepare-recipients`);
+      try {
+        await api.post(`/campaigns/${response.data.id}/prepare-recipients`);
+        alert('Campaign draft and recipients prepared.');
+      } catch (error) {
+        console.error('Error preparing campaign recipients:', error);
+        alert('The campaign draft was saved, but its recipients could not be prepared. Review the draft before trying again.');
+      }
       
       setShowBuilder(false);
       setFormData({ name: '', subject: '', message: '' });
       setSelectedGroups([]);
-      fetchData();
+      await fetchData();
     } catch (error) {
       console.error('Error creating campaign:', error);
+      alert('Unable to confirm that the campaign was created. Refresh the campaign list before submitting a replacement.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleSendCampaign = async (campaignId: number) => {
+    if(sendingCampaignId!==null)return;
     if(!deliveryEnabled){alert('External SMS/email delivery is not enabled. You can continue reviewing this draft.');return;}
     if (confirm('Are you sure you want to send this campaign?')) {
+      setSendingCampaignId(campaignId);
       try {
         await api.post(`/campaigns/${campaignId}/send`);
-        alert('Campaign sent successfully!');
-        fetchData();
+        alert('Campaign queued for sending.');
+        await fetchData();
       } catch (error) {
         console.error('Error sending campaign:', error);
+        alert('Unable to confirm that the campaign was queued. Refresh before trying again.');
+      } finally {
+        setSendingCampaignId(null);
       }
     }
   };
@@ -121,16 +148,26 @@ export default function CampaignBuilder() {
   };
 
   const handleDuplicate=async(campaignId:number)=>{
+    if(duplicatingCampaignId!==null||isSubmitting)return;
+    duplicateAbort.current?.abort();
+    const controller=new AbortController();
+    duplicateAbort.current=controller;
+    setDuplicatingCampaignId(campaignId);
     try{
-      const response=await api.get<{campaign:Campaign}>(`/campaigns/${campaignId}`),campaign=response.data.campaign;
+      const response=await api.get<{campaign:Campaign}>(`/campaigns/${campaignId}`,{signal:controller.signal}),campaign=response.data.campaign;
+      if(controller.signal.aborted)return;
       setSelectedTab(campaign.campaign_type);setFormData({name:`${campaign.name} copy`,subject:campaign.subject??'',message:campaign.message??''});setSelectedGroups([]);setShowBuilder(true);
-    }catch(error){console.error('Error duplicating campaign:',error);alert('Unable to prepare a campaign copy.');}
+    }catch(error){if(!controller.signal.aborted){console.error('Error duplicating campaign:',error);alert('Unable to prepare a campaign copy.');}}
+    finally{if(duplicateAbort.current===controller){duplicateAbort.current=null;setDuplicatingCampaignId(null);}}
   };
 
   const handleDelete=async(campaignId:number)=>{
+    if(deletingCampaignId!==null||sendingCampaignId!==null)return;
     if(!confirm('Delete this campaign draft and its prepared recipients?'))return;
+    setDeletingCampaignId(campaignId);
     try{await api.delete(`/campaigns/${campaignId}`);await fetchData();}
     catch(error){console.error('Error deleting campaign:',error);alert('Unable to delete this campaign.');}
+    finally{setDeletingCampaignId(null);}
   };
 
   const getStatusColor = (status: string) => {
@@ -179,7 +216,8 @@ export default function CampaignBuilder() {
           </div>
           <Button
             variant="gold"
-            onClick={() => setShowBuilder(true)}
+            disabled={isSubmitting||duplicatingCampaignId!==null}
+            onClick={openNewCampaign}
           >
             <Send className="w-4 h-4 mr-2" /> New Campaign
           </Button>
@@ -278,7 +316,7 @@ export default function CampaignBuilder() {
                         {campaign.status === 'draft' && (
                           <button
                             onClick={() => handleSendCampaign(campaign.id)}
-                            disabled={!deliveryEnabled}
+                            disabled={!deliveryEnabled||sendingCampaignId!==null||deletingCampaignId!==null}
                             className="p-2 hover:bg-slate-100 rounded-lg transition text-green-600 disabled:cursor-not-allowed disabled:opacity-40"
                             title={deliveryEnabled?'Send':'Delivery is disabled'}
                           >
@@ -288,10 +326,10 @@ export default function CampaignBuilder() {
                         <button onClick={()=>void handleViewAnalytics(campaign.id)} className="p-2 hover:bg-slate-100 rounded-lg transition text-slate-600" title="View analytics">
                           <BarChart3 size={16} />
                         </button>
-                        <button onClick={()=>void handleDuplicate(campaign.id)} className="p-2 hover:bg-slate-100 rounded-lg transition text-slate-600" title="Duplicate as a reviewed draft">
+                        <button disabled={isSubmitting||sendingCampaignId!==null||deletingCampaignId!==null||duplicatingCampaignId!==null} onClick={()=>void handleDuplicate(campaign.id)} className="p-2 hover:bg-slate-100 rounded-lg transition text-slate-600 disabled:cursor-not-allowed disabled:opacity-40" title="Duplicate as a reviewed draft">
                           <Copy size={16} />
                         </button>
-                        <button onClick={()=>void handleDelete(campaign.id)} className="p-2 hover:bg-slate-100 rounded-lg transition text-red-600" title="Delete">
+                        <button disabled={deletingCampaignId!==null||sendingCampaignId!==null} onClick={()=>void handleDelete(campaign.id)} className="p-2 hover:bg-slate-100 rounded-lg transition text-red-600 disabled:cursor-not-allowed disabled:opacity-40" title="Delete">
                           <Trash2 size={16} />
                         </button>
                       </div>
@@ -312,6 +350,7 @@ export default function CampaignBuilder() {
             <h2 className="text-2xl font-bold text-slate-900 mb-6">Create New Campaign</h2>
 
             {/* Campaign Type Tabs */}
+            <fieldset disabled={isSubmitting} className="contents">
             <div className="flex gap-3 mb-6 border-b border-slate-200">
               {(['email', 'sms', 'both'] as const).map(type => (
                 <button
@@ -420,21 +459,23 @@ export default function CampaignBuilder() {
                 <Button
                   type="submit"
                   variant="gold"
-                  disabled={suggestion.busy}
+                  disabled={suggestion.busy||isSubmitting}
                   className="flex-1"
                 >
-                  Create Campaign
+                  {isSubmitting?'Saving Campaign…':'Create Campaign'}
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setShowBuilder(false)}
+                  disabled={isSubmitting}
+                  onClick={() => {if(!isSubmitting)setShowBuilder(false);}}
                   className="flex-1"
                 >
                   Cancel
                 </Button>
               </div>
             </form>
+            </fieldset>
           </div>
         </div>
         )}
