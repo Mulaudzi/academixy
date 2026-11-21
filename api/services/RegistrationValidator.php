@@ -4,6 +4,16 @@ final class RegistrationValidator {
     public const SCHOOL_TYPES = ['primary', 'high_school', 'combined', 'college', 'university'];
     private const STUDENT_COUNTS = ['1-100', '101-300', '301-500', '501-1000', '1000+'];
 
+    public static function normalize(array $data): array {
+        $emails = ['email','school_email','billing_email','group_email'];
+        foreach ($data as $field => $value) {
+            if (!is_string($value) || $field === 'password') continue;
+            $data[$field] = trim($value);
+            if (in_array($field, $emails, true)) $data[$field] = strtolower($data[$field]);
+        }
+        return $data;
+    }
+
     public static function validate(array $data): array {
         $errors = [];
         foreach (['email','password','first_name','last_name','phone','subscription_tier','school_name','school_type','province','city','address','school_phone','principal_name','student_count'] as $field) {

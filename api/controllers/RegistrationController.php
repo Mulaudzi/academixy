@@ -25,6 +25,7 @@ class RegistrationController {
             // ========================================
             // 1. VALIDATION
             // ========================================
+            $data = RegistrationValidator::normalize($data);
             $errors = RegistrationValidator::validate($data);
             if ($errors) return ApiResponse::error('Registration details are invalid', 422, ['fields' => $errors]);
 

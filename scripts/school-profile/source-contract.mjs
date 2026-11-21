@@ -27,7 +27,7 @@ const authProvider=await read('src/contexts/AuthProvider.tsx');
 const resourcePages=await Promise.all(['Students','Classes','Subjects','Teachers','Parents','Admissions','Assignments','Exams','Grades','Dashboard'].map(name=>read(`src/pages/${name}.tsx`)));
 const contactPages=await Promise.all(['src/pages/Communications/Contacts.tsx','src/pages/BulkMessaging.tsx'].map(read));
 for(const [name,source,parts] of [
-  ['registration',registration,['RegistrationValidator::validate','school_type',"$registrationNumber = trim",'$stmt->execute([$registrationNumber])',"$registrationNumber !== '' ? $registrationNumber : null"]],
+  ['registration',registration,['RegistrationValidator::normalize','RegistrationValidator::validate','school_type',"$registrationNumber = trim",'$stmt->execute([$registrationNumber])',"$registrationNumber !== '' ? $registrationNumber : null"]],
   ['auth',auth,['s.school_type',"SELECT s.id,s.name,s.school_type"]],
   ['settings',settings,['RegistrationValidator::SCHOOL_TYPES',"'school_type'"]],
   ['ui',ui,['schoolTypeLabels','school_type: formData.schoolType','school_registration: registrationType === "individual" ? formData.schoolRegistration.trim() || undefined : undefined']],

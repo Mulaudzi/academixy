@@ -11,6 +11,14 @@ $valid=[
 ];
 expect(RegistrationValidator::validate($valid)===[],'Valid registration was rejected');
 
+$normalized=RegistrationValidator::normalize([
+    'email'=>'  Admin@Example.EDU  ','first_name'=>'  Nomsa  ','school_registration'=>'  EDU-42  ','password'=>'  keep surrounding spaces  ',
+]);
+expect($normalized['email']==='admin@example.edu','Registration email was not normalized');
+expect($normalized['first_name']==='Nomsa','Registration name was not normalized');
+expect($normalized['school_registration']==='EDU-42','Registration number was not normalized');
+expect($normalized['password']==='  keep surrounding spaces  ','Password whitespace was changed');
+
 $blankRegistration=$valid;$blankRegistration['school_registration']='   ';
 expect(!isset(RegistrationValidator::validate($blankRegistration)['school_registration']),'Blank optional registration number was rejected');
 $invalidRegistration=$valid;$invalidRegistration['school_registration']="A\x00B";
