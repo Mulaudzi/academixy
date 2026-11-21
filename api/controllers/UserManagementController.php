@@ -10,6 +10,8 @@ require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/MultiSchoolUserService.php';
+require_once __DIR__ . '/../services/PasswordPolicy.php';
+require_once __DIR__ . '/../services/DomainEventService.php';
 
 class UserManagementController {
     private $db;
@@ -130,25 +132,29 @@ class UserManagementController {
      * Create new user
      */
     public function store($params) {
-        RBACMiddleware::requirePermission('users.create');
-        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_MASTER]);
-
-        // Validate required fields
-        $required = ['first_name', 'last_name', 'email', 'password'];
-        foreach ($required as $field) {
-            if (empty($params[$field])) {
-                return $this->apiResponse->error("Field {$field} is required");
-            }
-        }
-
-        $role=$params['role']??'staff';
-        if(!in_array($role,['student','parent','teacher','staff','driver','admin'],true))return ApiResponse::error('Unsupported role for this operation',422);
+        $actor=RBACMiddleware::requirePermission('users.create');
+        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER]);
+        $schoolId=(int)$actor['school_id'];
+        $fields=[];
+        foreach(['roles','role_in_school','access_level','is_primary']as$key)if(array_key_exists($key,$params))return ApiResponse::error('Use the dedicated school and role assignment actions',422);
+        foreach(['first_name','last_name','email','password']as$key)if(!isset($params[$key])||!is_string($params[$key])||trim($params[$key])==='')$fields[$key]=ucfirst(str_replace('_',' ',$key)).' is required';
+        $first=trim((string)($params['first_name']??''));$last=trim((string)($params['last_name']??''));$email=strtolower(trim((string)($params['email']??'')));$phone=trim((string)($params['phone']??''));$password=(string)($params['password']??'');
+        if($first!==''&&mb_strlen($first)>100)$fields['first_name']='First name must be at most 100 characters';
+        if($last!==''&&mb_strlen($last)>100)$fields['last_name']='Last name must be at most 100 characters';
+        if($email!==''&&(!filter_var($email,FILTER_VALIDATE_EMAIL)||mb_strlen($email)>255))$fields['email']='Enter a valid email address';
+        if($phone!==''&&(!preg_match('/^\+?[0-9][0-9\s().-]{6,24}$/',$phone)||mb_strlen($phone)>50))$fields['phone']='Enter a valid phone number';
+        if($password!==''&&(!PasswordPolicy::valid($this->db,$schoolId,$password)||strlen($password)>128))$fields['password']='Password must meet the school length policy and be at most 128 characters';
+        $role=$params['role']??'';
+        if(!is_string($role)||!in_array($role,['student','parent','teacher','staff','driver','admin'],true))$fields['role']='Select a supported role';
+        if($role==='admin'&&!in_array($actor['role'],[ROLE_MASTER,ROLE_DEVELOPER],true))$fields['role']='Only platform leadership may create administrator accounts';
+        if($fields)return ApiResponse::error('Correct the highlighted fields',422,['fields'=>$fields]);
         try {
-            // Check if email exists
-            $check = $this->db->prepare("SELECT id FROM users WHERE email = ?");
-            $check->execute([$params['email']]);
+            $this->db->beginTransaction();
+            $check = $this->db->prepare("SELECT id FROM users WHERE email = ? FOR UPDATE");
+            $check->execute([$email]);
             if ($check->fetch()) {
-                return $this->apiResponse->error('Email already exists', 'DUPLICATE');
+                $this->db->rollBack();
+                return ApiResponse::error('Correct the highlighted fields',409,['fields'=>['email'=>'Email already exists']]);
             }
 
             // Create user
@@ -160,51 +166,28 @@ class UserManagementController {
             ");
 
             $stmt->execute([
-                $params['first_name'],
-                $params['last_name'],
-                $params['email'],
-                password_hash($params['password'], PASSWORD_BCRYPT),
-                $params['phone'] ?? null,
-                AuthMiddleware::authenticate()['school_id'],
+                $first,
+                $last,
+                $email,
+                password_hash($password, PASSWORD_ARGON2ID),
+                $phone?:null,
+                $schoolId,
                 'u'.substr(bin2hex(random_bytes(6)),0,12),
             ]);
 
-            $userId = $this->db->lastInsertId();
-            $this->db->prepare('INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE role_name=?')->execute([$userId,$role]);
-
-            // Add to school if specified
-            if (!empty($params['school_id'])) {
-                $schoolId = $params['school_id'];
-                if (is_string($params['school_id'])) {
-                    $schoolId = $this->identifierService->getSchoolIdByCode($params['school_id']);
-                }
-
-                $this->multiSchoolService->addUserToSchool(
-                    $userId,
-                    $schoolId,
-                    $params['role_in_school'] ?? 'staff',
-                    $params['is_primary'] ?? true,
-                    $params['access_level'] ?? 'view'
-                );
-            }
-
-            // Add roles if specified
-            if (!empty($params['roles']) && is_array($params['roles'])) {
-                foreach ($params['roles'] as $roleId) {
-                    $roleStmt = $this->db->prepare("
-                        INSERT INTO user_roles (user_id, role_id)
-                        VALUES (?, ?)
-                    ");
-                    $roleStmt->execute([$userId, $roleId]);
-                }
-            }
+            $userId = (int)$this->db->lastInsertId();
+            $roleStmt=$this->db->prepare('INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE role_name=?');$roleStmt->execute([$userId,$role]);
+            if($roleStmt->rowCount()!==1)throw new DomainException('Configured role is unavailable');
+            (new DomainEventService($this->db))->append($schoolId,(int)$actor['user_id'],'user',(string)$userId,'user.created',['user_id'=>(string)$userId,'role'=>$role],"user:{$userId}:created");
 
             $user = $this->getUserById($userId);
             $user = $this->apiResponse->wrapData(self::publicUser($user), 'users');
-
+            $this->db->commit();
             return $this->apiResponse->success($user, 'User created successfully');
-        } catch (Exception $e) {
-            return $this->apiResponse->error('Failed to create user: ' . $e->getMessage());
+        } catch (Throwable $e) {
+            if($this->db->inTransaction())$this->db->rollBack();
+            error_log('User creation failed ['.get_class($e).']');
+            return ApiResponse::error('User could not be created',500);
         }
     }
 

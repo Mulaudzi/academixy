@@ -19,7 +19,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import api from "@/lib/api";
+import api, { ApiError } from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
 
 interface AddUserModalProps {
   isOpen: boolean;
@@ -33,14 +34,18 @@ const roles = [
   { value: "student", label: "Student" },
   { value: "parent", label: "Parent" },
   { value: "staff", label: "Staff" },
+  { value: "driver", label: "Driver" },
 ];
 
 export function AddUserModal({ isOpen, onClose, onSuccess }: AddUserModalProps) {
+  const {user}=useAuth();
+  const availableRoles=roles.filter(role=>role.value!=="admin"||user?.role==="master"||user?.role==="developer");
   const [isLoading, setIsLoading] = useState(false);
   const [formData, setFormData] = useState({
     first_name: "",
     last_name: "",
     email: "",
+    phone: "",
     password: "",
     role: "",
   });
@@ -64,6 +69,11 @@ export function AddUserModal({ isOpen, onClose, onSuccess }: AddUserModalProps) 
       newErrors.password = "Password is required";
     } else if (formData.password.length < 10) {
       newErrors.password = "Password must be at least 10 characters";
+    } else if (formData.password.length > 128) {
+      newErrors.password = "Password must be at most 128 characters";
+    }
+    if (formData.phone.trim()&&!/^\+?[0-9][0-9\s().-]{6,24}$/.test(formData.phone.trim())) {
+      newErrors.phone = "Invalid phone format";
     }
     if (!formData.role) {
       newErrors.role = "Role is required";
@@ -81,9 +91,10 @@ export function AddUserModal({ isOpen, onClose, onSuccess }: AddUserModalProps) 
     setIsLoading(true);
     try {
       const response = await api.post('/users', {
-        first_name: formData.first_name,
-        last_name: formData.last_name,
-        email: formData.email,
+        first_name: formData.first_name.trim(),
+        last_name: formData.last_name.trim(),
+        email: formData.email.trim(),
+        phone: formData.phone.trim(),
         password: formData.password,
         role: formData.role,
       });
@@ -94,6 +105,7 @@ export function AddUserModal({ isOpen, onClose, onSuccess }: AddUserModalProps) 
           first_name: "",
           last_name: "",
           email: "",
+          phone: "",
           password: "",
           role: "",
         });
@@ -104,6 +116,10 @@ export function AddUserModal({ isOpen, onClose, onSuccess }: AddUserModalProps) 
         toast.error(response.message || "Failed to create user");
       }
     } catch (error: unknown) {
+      if(error instanceof ApiError&&error.data&&typeof error.data==='object'&&'fields'in error.data){
+        const fields=(error.data as {fields?:unknown}).fields;
+        if(fields&&typeof fields==='object')setErrors(Object.fromEntries(Object.entries(fields).filter((entry):entry is [string,string]=>typeof entry[1]==='string')));
+      }
       toast.error((error instanceof Error ? error.message : String(error)) || "Failed to create user");
     } finally {
       setIsLoading(false);
@@ -115,6 +131,7 @@ export function AddUserModal({ isOpen, onClose, onSuccess }: AddUserModalProps) 
       first_name: "",
       last_name: "",
       email: "",
+      phone: "",
       password: "",
       role: "",
     });
@@ -123,7 +140,7 @@ export function AddUserModal({ isOpen, onClose, onSuccess }: AddUserModalProps) 
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={handleClose}>
+    <Dialog open={isOpen} onOpenChange={next=>{if(!next&&!isLoading)handleClose();}}>
       <DialogContent className="sm:max-w-[425px]">
         <DialogHeader>
           <DialogTitle>Add New User</DialogTitle>
@@ -132,7 +149,7 @@ export function AddUserModal({ isOpen, onClose, onSuccess }: AddUserModalProps) 
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit}>
-          <div className="grid gap-4 py-4">
+          <fieldset disabled={isLoading} className="grid gap-4 py-4">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="first_name">First Name</Label>
@@ -182,6 +199,11 @@ export function AddUserModal({ isOpen, onClose, onSuccess }: AddUserModalProps) 
               )}
             </div>
             <div className="space-y-2">
+              <Label htmlFor="phone">Phone (optional)</Label>
+              <Input id="phone" type="tel" value={formData.phone} onChange={(e)=>setFormData({...formData,phone:e.target.value})} placeholder="+27 12 345 6789" className={errors.phone?"border-destructive":""}/>
+              {errors.phone&&<p className="text-xs text-destructive">{errors.phone}</p>}
+            </div>
+            <div className="space-y-2">
               <Label htmlFor="password">Password</Label>
               <Input
                 id="password"
@@ -209,7 +231,7 @@ export function AddUserModal({ isOpen, onClose, onSuccess }: AddUserModalProps) 
                   <SelectValue placeholder="Select a role" />
                 </SelectTrigger>
                 <SelectContent>
-                  {roles.map((role) => (
+                  {availableRoles.map((role) => (
                     <SelectItem key={role.value} value={role.value}>
                       {role.label}
                     </SelectItem>
@@ -220,9 +242,9 @@ export function AddUserModal({ isOpen, onClose, onSuccess }: AddUserModalProps) 
                 <p className="text-xs text-destructive">{errors.role}</p>
               )}
             </div>
-          </div>
+          </fieldset>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={handleClose}>
+            <Button type="button" variant="outline" disabled={isLoading} onClick={handleClose}>
               Cancel
             </Button>
             <Button type="submit" disabled={isLoading}>
