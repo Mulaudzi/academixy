@@ -349,7 +349,6 @@ class StudentController {
             return $this->error('Student not found', 404);
         }
 
-        $account=$this->db->prepare('SELECT user_id FROM students WHERE id=?');$account->execute([$id]);CoreAccount::sync($this->db,(int)$account->fetchColumn(),$data);
         $fields = [];
         $values = [];
         $updatable = [
@@ -367,19 +366,25 @@ class StudentController {
             }
         }
 
-        if (empty($fields)) {
+        $accountOnlyUpdate = $student['user_id'] && (array_key_exists('email', $data) || array_key_exists('phone', $data));
+        if (empty($fields) && !$accountOnlyUpdate) {
             return $this->error('No fields to update', 400);
         }
 
-        $fields[] = "updated_at = NOW()";
-        $values[] = $id;
-        $values[] = $payload['school_id'];
+        $this->db->beginTransaction();
+        try {
+        CoreAccount::sync($this->db, $student['user_id'] ? (int)$student['user_id'] : null, $data);
+        if ($fields) {
+            $fields[] = "updated_at = NOW()";
+            $values[] = $id;
+            $values[] = $payload['school_id'];
 
-        $stmt = $this->db->prepare("
-            UPDATE students SET " . implode(', ', $fields) . " 
-            WHERE id = ? AND school_id = ?
-        ");
-        $stmt->execute($values);
+            $stmt = $this->db->prepare("
+                UPDATE students SET " . implode(', ', $fields) . "
+                WHERE id = ? AND school_id = ?
+            ");
+            $stmt->execute($values);
+        }
 
         // Update user account if exists
         if ($student['user_id'] && (isset($data['first_name']) || isset($data['last_name']))) {
@@ -395,9 +400,15 @@ class StudentController {
             ]);
         }
 
+        (new ContactSyncService($this->db))->syncSourceRecord((int)$payload['school_id'], (int)$payload['user_id'], 'student', (int)$id);
         $this->logAudit($payload['user_id'], 'student_update', "Updated student: {$student['student_id']}");
+        $this->db->commit();
 
         return $this->success(null, 'Student updated successfully');
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
     }
 
     public function destroy($id) {
@@ -412,9 +423,11 @@ class StudentController {
             return $this->error('Student not found', 404);
         }
 
+        $this->db->beginTransaction();
+        try {
         // Soft delete - use 'inactive' status (valid enum value)
-        $stmt = $this->db->prepare("UPDATE students SET status = 'inactive', updated_at = NOW() WHERE id = ?");
-        $stmt->execute([$student['id']]);
+        $stmt = $this->db->prepare("UPDATE students SET status = 'inactive', updated_at = NOW() WHERE id = ? AND school_id = ?");
+        $stmt->execute([$student['id'], $payload['school_id']]);
 
         // Deactivate user account if exists
         if ($student['user_id']) {
@@ -422,9 +435,15 @@ class StudentController {
             $stmt->execute([$student['user_id']]);
         }
 
+        (new ContactSyncService($this->db))->setSourceActive((int)$payload['school_id'], 'student', (int)$student['id'], false);
         $this->logAudit($payload['user_id'], 'student_delete', "Deleted student: {$student['student_id']}");
+        $this->db->commit();
 
         return $this->success(null, 'Student deleted successfully');
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
     }
 
     public function getAssociations($id) {

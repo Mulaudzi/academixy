@@ -177,9 +177,10 @@ class ParentController {
         $payload = RBACMiddleware::requirePermission('parents.update');
         
         // Check if parent exists
-        $stmt = $this->db->prepare("SELECT id FROM parents WHERE id = ? AND school_id = ?");
+        $stmt = $this->db->prepare("SELECT id,user_id FROM parents WHERE id = ? AND school_id = ?");
         $stmt->execute([$id, $payload['school_id']]);
-        if (!$stmt->fetch()) {
+        $parent = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$parent) {
             return $this->error('Parent not found', 404);
         }
 
@@ -193,7 +194,6 @@ class ParentController {
             return $this->error('Invalid phone number format', 422);
         }
 
-        $account=$this->db->prepare('SELECT user_id FROM parents WHERE id=?');$account->execute([$id]);CoreAccount::sync($this->db,(int)$account->fetchColumn(),$data);
         $fields = [];
         $values = [];
 
@@ -214,6 +214,9 @@ class ParentController {
             return $this->error('No valid fields to update', 400);
         }
 
+        $this->db->beginTransaction();
+        try {
+        CoreAccount::sync($this->db, $parent['user_id'] ? (int)$parent['user_id'] : null, $data);
         $fields[] = "updated_at = NOW()";
         $values[] = $id;
         $values[] = $payload['school_id'];
@@ -221,9 +224,15 @@ class ParentController {
         $stmt = $this->db->prepare("UPDATE parents SET " . implode(", ", $fields) . " WHERE id = ? AND school_id = ?");
         $stmt->execute($values);
 
+        (new ContactSyncService($this->db))->syncSourceRecord((int)$payload['school_id'], (int)$payload['user_id'], 'parent', (int)$id);
         $this->logAudit($payload['user_id'], 'parent_update', "Updated parent ID: {$id}");
+        $this->db->commit();
 
         return $this->success(null, 'Parent updated successfully');
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
     }
 
     /**
@@ -240,12 +249,20 @@ class ParentController {
             return $this->error('Parent not found', 404);
         }
 
-        $stmt = $this->db->prepare("UPDATE parents SET status = 'inactive', updated_at = NOW() WHERE id = ?");
-        $stmt->execute([$id]);
+        $this->db->beginTransaction();
+        try {
+        $stmt = $this->db->prepare("UPDATE parents SET status = 'inactive', updated_at = NOW() WHERE id = ? AND school_id = ?");
+        $stmt->execute([$id, $payload['school_id']]);
 
+        (new ContactSyncService($this->db))->setSourceActive((int)$payload['school_id'], 'parent', (int)$id, false);
         $this->logAudit($payload['user_id'], 'parent_delete', "Deleted parent: {$parent['parent_id']}");
+        $this->db->commit();
 
         return $this->success(null, 'Parent deleted successfully');
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
     }
 
     /**

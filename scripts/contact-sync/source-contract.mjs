@@ -19,15 +19,20 @@ const controller=await read('api/controllers/ContactController.php');
 const page=await read('src/pages/Communications/Contacts.tsx');
 assert.match(migration,/source_type ENUM\('student','parent','teacher','staff','driver','manual','external'\)/);
 assert.match(migration,/MODIFY phone VARCHAR\(50\) NULL/);
+assert.match(migration,/source_active BOOLEAN NOT NULL DEFAULT TRUE/);
 assert.match(migration,/UNIQUE KEY uq_contacts_source\(school_id,source_type,source_id\)/);
-assert.match(service,/WHERE school_id=\? AND source_type=\? AND source_id=\? FOR UPDATE/);
+assert.match(service,/ATTR_DRIVER_NAME[\s\S]{0,100}' FOR UPDATE'/);
+assert.match(service,/WHERE school_id=\? AND source_type=\? AND source_id=\?/);
 assert.match(service,/WHERE id=\? AND school_id=\?/);
+assert.match(service,/syncSourceRecord/);
+assert.match(service,/setSourceActive/);
 assert.doesNotMatch(service,/SET[\s\S]{0,180}is_opted_out/,'identity sync must preserve communication consent');
 
 for(const file of ['StudentController.php','TeacherController.php','ParentController.php','StaffController.php','DriverController.php','PeopleImportController.php']){
   const source=await read(`api/controllers/${file}`);
   assert.match(source,/ContactSyncService/ ,`${file} does not synchronize contacts`);
 }
+for(const file of ['StudentController.php','TeacherController.php','ParentController.php','StaffController.php','DriverController.php'])assert.match(await read(`api/controllers/${file}`),/syncSourceRecord|setSourceActive/,`${file} does not synchronize update or archive lifecycle`);
 assert.match(controller,/\$this->actor = ModuleScope::current\(\)/);
 assert.match(controller,/private function schoolId\(\): int/);
 assert.doesNotMatch(controller,/\$data\['school_id'\]/,'contact mutations must not trust body tenancy');
@@ -40,4 +45,8 @@ assert.match(controller,/Linked contacts cannot be deleted/);
 assert.match(page,/api\.put\(`\/contacts\/\$\{editingId\}`/);
 assert.match(page,/Filter contacts by type/);
 assert.match(page,/Edit from person profile/);
+assert.match(controller,/c\.source_active = TRUE/);
+const staff=await read('api/controllers/StaffController.php');
+assert.doesNotMatch(staff,/DELETE FROM staff WHERE id = \?/,'staff lifecycle must archive rather than hard-delete');
+assert.doesNotMatch(staff,/WHERE st\.id = \?"/,'staff reads must not use a bare row id');
 console.log('contact synchronization source contract: PASS');

@@ -62,13 +62,13 @@ class ContactController {
         if ($group_id) {
             $query .= " JOIN " . $this->group_members_table . " cgm ON c.id = cgm.contact_id";
             $query .= " JOIN " . $this->groups_table . " cg ON cg.id = cgm.group_id AND cg.school_id = c.school_id";
-            $query .= " WHERE c.school_id = ? AND cgm.group_id = ? AND c.is_opted_out = FALSE";
+            $query .= " WHERE c.school_id = ? AND cgm.group_id = ? AND c.source_active = TRUE AND c.is_opted_out = FALSE";
             $params = [$school_id, $group_id];
         } elseif ($type) {
-            $query .= " WHERE c.school_id = ? AND c.contact_type = ? AND c.is_opted_out = FALSE";
+            $query .= " WHERE c.school_id = ? AND c.contact_type = ? AND c.source_active = TRUE AND c.is_opted_out = FALSE";
             $params = [$school_id, $type];
         } else {
-            $query .= " WHERE c.school_id = ? AND c.is_opted_out = FALSE";
+            $query .= " WHERE c.school_id = ? AND c.source_active = TRUE AND c.is_opted_out = FALSE";
             $params = [$school_id];
         }
 

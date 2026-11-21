@@ -21,23 +21,21 @@ class StaffController {
     }
 
     public function index($params = []) {
-        RBACMiddleware::requirePermission('staff.view');
+        $actor = RBACMiddleware::requirePermission('staff.view');
         
         $page = isset($params['page']) ? (int)$params['page'] : 1;
         $limit = isset($params['limit']) ? min((int)$params['limit'], 100) : 20;
         $offset = ($page - 1) * $limit;
         $search = isset($params['search']) ? trim($params['search']) : '';
-        $schoolId = isset($params['school_id']) ? (int)$params['school_id'] : null;
+        $schoolId = (int)$actor['school_id'];
         $department = isset($params['department']) ? trim($params['department']) : '';
 
         $where = "WHERE 1=1";
-        $actor=AuthMiddleware::authenticate();if($actor['role']==='staff')$where.=" AND st.user_id=".(int)$actor['user_id'];
+        if($actor['role']==='staff')$where.=" AND st.user_id=".(int)$actor['user_id'];
         $bindParams = [];
 
-        if ($schoolId) {
-            $where .= " AND st.school_id = ?";
-            $bindParams[] = $schoolId;
-        }
+        $where .= " AND st.school_id = ?";
+        $bindParams[] = $schoolId;
 
         if ($search) {
             $where .= " AND (st.first_name LIKE ? OR st.last_name LIKE ? OR st.email LIKE ? OR st.employee_id LIKE ?)";
@@ -80,26 +78,13 @@ class StaffController {
     }
 
     public function show($id, $schoolId = null) {
-        RBACMiddleware::requirePermission('staff.view');
-        
-        // SECURITY: If schoolId provided, verify ownership
-        if ($schoolId) {
-            $sql = "SELECT st.*, s.name as school_name
-                    FROM staff st
-                    LEFT JOIN schools s ON st.school_id = s.id
-                    WHERE st.id = ? AND st.school_id = ?";
-            
-            $stmt = $this->db->prepare($sql);
-            $stmt->execute([$id, $schoolId]);
-        } else {
-            $sql = "SELECT st.*, s.name as school_name
-                    FROM staff st
-                    LEFT JOIN schools s ON st.school_id = s.id
-                    WHERE st.id = ?";
-            
-            $stmt = $this->db->prepare($sql);
-            $stmt->execute([$id]);
-        }
+        $actor = RBACMiddleware::requirePermission('staff.view');
+        $sql = "SELECT st.*, s.name as school_name
+                FROM staff st
+                LEFT JOIN schools s ON st.school_id = s.id
+                WHERE st.id = ? AND st.school_id = ?";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([$id, (int)$actor['school_id']]);
         
         $staff = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -176,13 +161,13 @@ class StaffController {
         $actor = RBACMiddleware::requirePermission('staff.update');
         $schoolId = (int)$actor['school_id'];
         
-        $stmt = $this->db->prepare("SELECT id FROM staff WHERE id = ? AND school_id = ?");
+        $stmt = $this->db->prepare("SELECT id,user_id FROM staff WHERE id = ? AND school_id = ?");
         $stmt->execute([$id, $schoolId]);
-        if (!$stmt->fetch()) {
+        $staff = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$staff) {
             return $this->error('Staff member not found or does not belong to your school', 403);
         }
 
-        $account=$this->db->prepare('SELECT user_id FROM staff WHERE id=?');$account->execute([$id]);CoreAccount::sync($this->db,(int)$account->fetchColumn(),$data);
         $fields = [];
         $values = [];
 
@@ -203,6 +188,9 @@ class StaffController {
             return $this->error('No valid fields to update', 400);
         }
 
+        $this->db->beginTransaction();
+        try {
+        CoreAccount::sync($this->db, $staff['user_id'] ? (int)$staff['user_id'] : null, $data);
         $values[] = $id;
         $values[] = $schoolId;
 
@@ -210,39 +198,45 @@ class StaffController {
         $stmt = $this->db->prepare($sql);
 
         if ($stmt->execute($values)) {
+            (new ContactSyncService($this->db))->syncSourceRecord($schoolId, (int)$actor['user_id'], 'staff', (int)$id);
             $this->logAudit('staff.updated', 'staff', $id);
+            $this->db->commit();
             return $this->show($id, $schoolId);
         }
 
+        $this->db->rollBack();
         return $this->error('Failed to update staff member', 500);
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
     }
 
     public function destroy($id, $schoolId = null) {
-        RBACMiddleware::requirePermission('staff.delete');
-        
-        // SECURITY: Verify school_id ownership
-        if ($schoolId) {
-            $stmt = $this->db->prepare("DELETE FROM staff WHERE id = ? AND school_id = ?");
-            if ($stmt->execute([$id, $schoolId])) {
-                $this->logAudit('staff.deleted', 'staff', $id);
-                return $this->success(null, 'Staff member deleted successfully');
-            }
-        } else {
-            $stmt = $this->db->prepare("DELETE FROM staff WHERE id = ?");
-            if ($stmt->execute([$id])) {
-                $this->logAudit('staff.deleted', 'staff', $id);
-                return $this->success(null, 'Staff member deleted successfully');
-            }
+        $actor = RBACMiddleware::requirePermission('staff.delete');
+        $schoolId = (int)$actor['school_id'];
+        $find = $this->db->prepare('SELECT id FROM staff WHERE id=? AND school_id=?');
+        $find->execute([$id, $schoolId]);
+        if (!$find->fetchColumn()) return $this->error('Staff member not found', 404);
+        $this->db->beginTransaction();
+        try {
+            $stmt = $this->db->prepare("UPDATE staff SET status='inactive',updated_at=NOW() WHERE id=? AND school_id=?");
+            $stmt->execute([$id, $schoolId]);
+            (new ContactSyncService($this->db))->setSourceActive($schoolId, 'staff', (int)$id, false);
+            $this->logAudit('staff.deleted', 'staff', $id);
+            $this->db->commit();
+            return $this->success(null, 'Staff member archived successfully');
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
         }
-
-        return $this->error('Failed to delete staff member', 500);
     }
 
     public function getAssociations($id) {
-        RBACMiddleware::requirePermission('staff.view');
+        $actor = RBACMiddleware::requirePermission('staff.view');
         
-        $stmt = $this->db->prepare("SELECT * FROM staff WHERE id = ?");
-        $stmt->execute([$id]);
+        $stmt = $this->db->prepare("SELECT * FROM staff WHERE id = ? AND school_id = ?");
+        $stmt->execute([$id, (int)$actor['school_id']]);
         $staff = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$staff) {

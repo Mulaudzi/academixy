@@ -145,7 +145,7 @@
     {
       "file": "migrations/20261121_contact_sync.php",
       "version": "20261121_contact_sync",
-      "sha256": "a57af0a3950b1e579f474a0c570dd30890b54208a5ec726a0badf0e02e65ccb7",
+      "sha256": "7cc8cd07defd51cabf191245f0ae66ed2a4be5b40b935b9547d29d92e000f3aa",
       "dependencies": {
         "canonical-pre-contact-sync-manifest.json": "b8036930180fa77f290b0be852f0afc1b224cfbcc80782b261302e804f51407d"
       },

@@ -270,7 +270,9 @@ class TeacherController {
             return $this->error('Teacher not found', 404);
         }
 
-        $account=$this->db->prepare('SELECT user_id FROM teachers WHERE id=?');$account->execute([$id]);CoreAccount::sync($this->db,(int)$account->fetchColumn(),$data);
+        $this->db->beginTransaction();
+        try {
+        CoreAccount::sync($this->db, $teacher['user_id'] ? (int)$teacher['user_id'] : null, $data);
         $fields = [];
         $values = [];
         $updatable = [
@@ -334,9 +336,15 @@ class TeacherController {
             }
         }
 
+        (new ContactSyncService($this->db))->syncSourceRecord((int)$payload['school_id'], (int)$payload['user_id'], 'teacher', (int)$id);
         $this->logAudit($payload['user_id'], 'teacher_update', "Updated teacher: {$teacher['employee_id']}");
+        $this->db->commit();
 
         return $this->success(null, 'Teacher updated successfully');
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
     }
 
     public function destroy($id) {
@@ -350,18 +358,26 @@ class TeacherController {
             return $this->error('Teacher not found', 404);
         }
 
+        $this->db->beginTransaction();
+        try {
         // Soft delete
-        $stmt = $this->db->prepare("UPDATE teachers SET status = 'inactive', updated_at = NOW() WHERE id = ?");
-        $stmt->execute([$id]);
+        $stmt = $this->db->prepare("UPDATE teachers SET status = 'inactive', updated_at = NOW() WHERE id = ? AND school_id = ?");
+        $stmt->execute([$id, $payload['school_id']]);
 
         if ($teacher['user_id']) {
             $stmt = $this->db->prepare("UPDATE users SET status = 'inactive' WHERE id = ?");
             $stmt->execute([$teacher['user_id']]);
         }
 
+        (new ContactSyncService($this->db))->setSourceActive((int)$payload['school_id'], 'teacher', (int)$id, false);
         $this->logAudit($payload['user_id'], 'teacher_delete', "Deleted teacher: {$teacher['employee_id']}");
+        $this->db->commit();
 
         return $this->success(null, 'Teacher deleted successfully');
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
     }
 
     public function getAssociations($id) {

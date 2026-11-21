@@ -200,13 +200,18 @@ class DriverController {
                 return ApiResponse::error('No fields to update', 400);
             }
 
+            $this->db->beginTransaction();
             $values[] = $id;
-            $query = "UPDATE drivers SET " . implode(", ", $updates) . " WHERE id = ?";
+            $values[] = $schoolId;
+            $query = "UPDATE drivers SET " . implode(", ", $updates) . " WHERE id = ? AND school_id = ?";
             $stmt = $this->db->prepare($query);
             $stmt->execute($values);
+            (new ContactSyncService($this->db))->syncSourceRecord((int)$schoolId,(int)$payload['user_id'],'driver',(int)$id);
+            $this->db->commit();
 
             return ApiResponse::success([], 'Driver updated successfully');
         } catch (Exception $e) {
+            if($this->db->inTransaction())$this->db->rollBack();
             return ApiResponse::error('Error updating driver: ' . $e->getMessage(), 500);
         }
     }
@@ -214,7 +219,20 @@ class DriverController {
     /**
      * Get driver documents
      */
-    public function destroy($id) { $user=RBACMiddleware::requirePermission('drivers.delete');$q=$this->db->prepare("UPDATE drivers SET employment_status='inactive' WHERE id=? AND school_id=?");$q->execute([$id,$user['school_id']]);return ApiResponse::success(null,'Driver archived'); }
+    public function destroy($id) {
+        $user=RBACMiddleware::requirePermission('drivers.delete');
+        $this->db->beginTransaction();
+        try {
+            $q=$this->db->prepare("UPDATE drivers SET employment_status='inactive' WHERE id=? AND school_id=?");
+            $q->execute([$id,$user['school_id']]);
+            (new ContactSyncService($this->db))->setSourceActive((int)$user['school_id'],'driver',(int)$id,false);
+            $this->db->commit();
+            return ApiResponse::success(null,'Driver archived');
+        } catch (Throwable $e) {
+            if($this->db->inTransaction())$this->db->rollBack();
+            throw $e;
+        }
+    }
     public function getDriverDocuments($id) {
         try {
             $payload = RBACMiddleware::requirePermission('drivers.view');
