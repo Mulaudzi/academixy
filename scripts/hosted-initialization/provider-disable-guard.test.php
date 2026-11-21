@@ -6,6 +6,15 @@ foreach (['FINANCE_MODULE_ENABLED', 'PAYROLL_MODULE_ENABLED', 'MESSAGING_MODULE_
 }
 ProviderDisableGuard::assertLaunchPolicy();
 
+foreach (['templates','templates/placeholders','contacts','contact-groups','campaigns','campaigns/42','campaigns/42/prepare-recipients','logs/sms','logs/email','chat/threads','messages/unread','communication/delivery-status'] as $uri) {
+    if (ProviderDisableGuard::blockedModule($uri) !== null) throw new RuntimeException("Local communication route was blocked: {$uri}");
+}
+foreach (['messaging/send','communication/bulk-send','campaigns/42/send','credits','credits/balance'] as $uri) {
+    if (ProviderDisableGuard::blockedModule($uri) !== 'messaging') throw new RuntimeException("Provider messaging route was not blocked: {$uri}");
+}
+if (ProviderDisableGuard::blockedModule('invoices') !== 'finance') throw new RuntimeException('Finance route was not blocked');
+if (ProviderDisableGuard::blockedModule('payroll') !== 'payroll') throw new RuntimeException('Payroll route was not blocked');
+
 foreach (['FINANCE_MODULE_ENABLED', 'PAYROLL_MODULE_ENABLED', 'MESSAGING_MODULE_ENABLED'] as $flag) {
     putenv($flag . '=true');
     try {

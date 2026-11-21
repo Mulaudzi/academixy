@@ -101,6 +101,7 @@ const BulkMessaging = () => {
   const [isSending, setIsSending] = useState(false);
   const [sendProgress, setSendProgress] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
+  const [deliveryEnabled, setDeliveryEnabled] = useState(false);
   
   // Preview state
   const [previewRecipients, setPreviewRecipients] = useState<Recipient[]>([]);
@@ -112,6 +113,8 @@ const BulkMessaging = () => {
     const loadData = async () => {
       setIsLoading(true);
       try {
+        const delivery=await api.getCommunicationDeliveryStatus();
+        setDeliveryEnabled(delivery.data.enabled);
         // Load classes
         const classesRes = await api.getClasses();
         if (classesRes.success && Array.isArray(classesRes.data)) {
@@ -440,6 +443,7 @@ const BulkMessaging = () => {
             Step {step} of 4
           </Badge>
         </div>
+        {!deliveryEnabled&&<div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">Message preparation, recipients and templates are available. External SMS/email delivery is not enabled yet, so you can review drafts but cannot send them.</div>}
 
         {/* Progress Steps */}
         <div className="flex items-center gap-2 overflow-x-auto pb-2">
@@ -1006,7 +1010,7 @@ const BulkMessaging = () => {
                     variant="default"
                     size="lg"
                     onClick={handleSend}
-                    disabled={isSending}
+                    disabled={isSending||!deliveryEnabled}
                     className="bg-primary hover:bg-primary/90"
                   >
                     {isSending ? (
@@ -1014,11 +1018,13 @@ const BulkMessaging = () => {
                         <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                         Sending...
                       </>
-                    ) : (
+                    ) : deliveryEnabled ? (
                       <>
                         <Send className="w-4 h-4 mr-2" />
                         Send to {totalRecipients} Recipients
                       </>
+                    ) : (
+                      <>Delivery not enabled</>
                     )}
                   </Button>
                 </div>

@@ -8,6 +8,7 @@ require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/ProviderDisableGuard.php';
 
 class CommunicationController {
     private $db;
@@ -69,6 +70,8 @@ class CommunicationController {
     }
 
     public function placeholderCatalog() {RBACMiddleware::requirePermission('templates.view');return ApiResponse::success(array_map(fn($name)=>['name'=>$name,'token'=>'{'.$name.'}'],$this->placeholderNames()));}
+
+    public function deliveryStatus() {RBACMiddleware::requirePermission('communication.view');return ApiResponse::success(['enabled'=>ProviderDisableGuard::deliveryEnabled(),'mode'=>ProviderDisableGuard::deliveryEnabled()?'provider':'draft_only']);}
 
     private function placeholderNames(): array {return ['student_name','parent_name','name','email','phone','date','time'];}
 

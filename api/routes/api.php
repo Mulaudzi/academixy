@@ -354,6 +354,7 @@ function handleRoute($method, $uri, $params) {
         'PUT:templates/{id}' => fn($p, $id) => (new CommunicationController())->updateTemplate($id,$p),
         'DELETE:templates/{id}' => fn($p, $id) => (new CommunicationController())->deleteTemplate($id),
         'GET:communication/recipients/options' => fn($p) => (new CommunicationController())->getRecipientOptions($p),
+        'GET:communication/delivery-status' => fn($p) => (new CommunicationController())->deliveryStatus(),
         'POST:messaging/send' => fn($p) => (new CommunicationController())->sendBulkMessage($p),
         'POST:communication/bulk-send' => fn($p) => (new CommunicationController())->sendBulkMessage($p),
         'GET:logs/sms' => fn($p) => (new CommunicationController())->getSmsLogs($p),

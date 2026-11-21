@@ -8,5 +8,6 @@ for(const permission of ['templates.view','templates.create','templates.update',
 assert.match(controller,/WHERE school_id = \?/);assert.match(controller,/\$user\['school_id'\]/);assert.doesNotMatch(controller,/\$data\['school_id'\]/);
 for(const route of ['GET:templates','GET:templates/placeholders','POST:templates','PUT:templates/{id}','DELETE:templates/{id}'])assert.ok(routes.includes(`'${route}'`));
 assert.match(page,/getTemplatePlaceholders/);assert.match(page,/content: newTemplate\.body/);assert.match(page,/addPlaceholder/);
-assert.match(guard,/'messaging' => 'MESSAGING_MODULE_ENABLED'/);assert.match(guard,/'templates'/);
-console.log('messaging source contract: PASS (template CRUD and placeholder catalog remain fail-closed until messaging acceptance)');
+assert.match(guard,/'messaging' => 'MESSAGING_MODULE_ENABLED'/);assert.doesNotMatch(guard,/'messaging' => \[[^\]]*'templates'/s);assert.match(guard,/'messaging' => \['messaging\/send', 'communication\/bulk-send', 'credits'\]/);assert.match(guard,/campaigns\/\[\^\/\]\+\/send/);
+assert.match(routes,/GET:communication\/delivery-status/);assert.match(page,/addPlaceholder/);
+console.log('messaging source contract: PASS (local communication management remains available; provider delivery remains fail-closed)');
