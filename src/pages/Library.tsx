@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRequestLease } from '@/hooks/useRequestLease';
-import { ResourcePage, rowsFrom, type Field, type Row } from '@/components/core/ResourcePage';
+import { ResourcePage, type Field } from '@/components/core/ResourcePage';
+import { rowsFrom, type Row } from '@/components/core/resourceRows';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useAuth } from '@/contexts/AuthContext';

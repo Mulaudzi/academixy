@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Plus, Trash2, Edit2, Upload, Search, Filter } from 'lucide-react';
 import { api } from '@/lib/api';
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout';
@@ -52,12 +52,7 @@ export default function ContactsPage() {
     relationship: '',
   });
 
-  // Fetch contacts and groups
-  useEffect(() => {
-    fetchData();
-  }, [selectedGroup]);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setLoading(true);
     try {
       // Get contacts
@@ -72,7 +67,12 @@ export default function ContactsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedGroup]);
+
+  // Fetch contacts and groups
+  useEffect(() => {
+    void fetchData();
+  }, [fetchData]);
 
   const handleAddContact = async (e: React.FormEvent) => {
     e.preventDefault();

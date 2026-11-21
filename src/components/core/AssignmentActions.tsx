@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { useAuth } from '@/contexts/AuthContext';
 import { useRequestLease } from '@/hooks/useRequestLease';
 import api from '@/lib/api';
-import type { Row } from './ResourcePage';
+import type { Row } from './resourceRows';
 
 export function AssignmentActions({ assignment }: { assignment: Row }) {
   const { user, currentSchoolId } = useAuth();

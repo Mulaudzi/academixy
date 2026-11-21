@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { motion } from "framer-motion";
 import {
   Search,
@@ -111,17 +111,7 @@ const Payroll = () => {
   const [isRunPayrollOpen, setIsRunPayrollOpen] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  useEffect(() => {
-    if (periodFilter) {
-      fetchRecords();
-    }
-  }, [periodFilter]);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setLoading(true);
     try {
       const [periodsRes, statsRes] = await Promise.all([
@@ -132,8 +122,8 @@ const Payroll = () => {
       if (periodsRes.success) {
         const periodsData = (periodsRes.data as PayrollPeriod[]) || [];
         setPeriods(periodsData);
-        if (periodsData.length > 0 && !periodFilter) {
-          setPeriodFilter(periodsData[0].name);
+        if (periodsData.length > 0) {
+          setPeriodFilter((currentPeriod) => currentPeriod || periodsData[0].name);
         }
       }
       if (statsRes.success) {
@@ -145,9 +135,9 @@ const Payroll = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const fetchRecords = async () => {
+  const fetchRecords = useCallback(async () => {
     try {
       const response = await api.getPayrollRecords({ period: periodFilter, school_id: 1 });
       if (response.success) {
@@ -156,7 +146,17 @@ const Payroll = () => {
     } catch (error) {
       console.error("Failed to fetch payroll records:", error);
     }
-  };
+  }, [periodFilter]);
+
+  useEffect(() => {
+    void fetchData();
+  }, [fetchData]);
+
+  useEffect(() => {
+    if (periodFilter) {
+      void fetchRecords();
+    }
+  }, [fetchRecords, periodFilter]);
 
   const filteredRecords = records.filter((record) => {
     const matchesSearch =

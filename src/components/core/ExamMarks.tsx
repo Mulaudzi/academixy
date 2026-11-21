@@ -4,7 +4,7 @@ import {Dialog,DialogContent,DialogHeader,DialogTitle} from '@/components/ui/dia
 import {useAuth} from '@/contexts/AuthContext';
 import {useRequestLease} from '@/hooks/useRequestLease';
 import api from '@/lib/api';
-import {rowsFrom,type Row} from './ResourcePage';
+import {rowsFrom,type Row} from './resourceRows';
 
 export function ExamMarks({exam,reload}:{exam:Row;reload?:()=>Promise<void>}) {
   const {user,currentSchoolId}=useAuth();const school=currentSchoolId??user?.school_id;

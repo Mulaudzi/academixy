@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { motion } from "framer-motion";
 import {
   Search,
@@ -98,11 +98,7 @@ const Invoices = () => {
   // Check if user can create invoices (not parents - they can only view/pay)
   const canCreateInvoices = user?.role && !["parent", "student"].includes(user.role);
 
-  useEffect(() => {
-    fetchInvoices();
-  }, []);
-
-  const fetchInvoices = async () => {
+  const fetchInvoices = useCallback(async () => {
     setLoading(true);
     try {
       const response = await api.getInvoices({});
@@ -132,7 +128,11 @@ const Invoices = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [toast]);
+
+  useEffect(() => {
+    void fetchInvoices();
+  }, [fetchInvoices]);
 
   const filteredInvoices = invoices.filter(inv => {
     const matchesSearch = inv.invoiceNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||

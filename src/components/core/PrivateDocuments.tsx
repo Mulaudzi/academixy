@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRequestLease } from '@/hooks/useRequestLease';
 import api from '@/lib/api';
-import { rowsFrom, type Row } from '@/components/core/ResourcePage';
+import { rowsFrom, type Row } from '@/components/core/resourceRows';
 import {journalKey,readUploadJournal,createUploadJournal,clearUploadJournal,sendUploadOperation,readUploadOperation,type UploadJournal} from '@/lib/uploadOperation';
 
 type Operation = 'upload' | 'download' | 'delete' | 'reconcile';

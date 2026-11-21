@@ -2,7 +2,7 @@ import { LucideIcon } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useNavigate } from "react-router-dom";
-import { useDashboardDialogContext } from "@/contexts/DashboardDialogContext";
+import { useDashboardDialogContext } from "@/contexts/dashboard-dialog-state";
 
 interface Action {
   id: string;

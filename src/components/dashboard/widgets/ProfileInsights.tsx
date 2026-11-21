@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
-import { useDashboardDialogContext } from "@/contexts/DashboardDialogContext";
+import { useDashboardDialogContext } from "@/contexts/dashboard-dialog-state";
 
 interface Insight {
   id: string | number;

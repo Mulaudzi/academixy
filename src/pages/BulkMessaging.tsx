@@ -194,7 +194,7 @@ const BulkMessaging = () => {
     };
     
     loadData();
-  }, [hasAccess]);
+  }, [hasAccess, toast]);
 
   // Calculate total recipients based on selection
   const calculateTotalRecipients = (): number => {

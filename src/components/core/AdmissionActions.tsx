@@ -4,7 +4,7 @@ import {Dialog,DialogContent,DialogHeader,DialogTitle} from '@/components/ui/dia
 import {useAuth} from '@/contexts/AuthContext';
 import {useRequestLease} from '@/hooks/useRequestLease';
 import api from '@/lib/api';
-import type {Row} from './ResourcePage';
+import type {Row} from './resourceRows';
 
 const statuses=['pending','under_review','interview_scheduled','accepted','rejected','waitlisted'];
 export function AdmissionActions({record,reload}:{record:Row;reload:()=>Promise<void>}) {

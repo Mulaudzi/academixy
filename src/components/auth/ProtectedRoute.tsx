@@ -36,20 +36,6 @@ export const ProtectedRoute = ({ children, allowedRoles }: ProtectedRouteProps) 
   return <>{children}</>;
 };
 
-// Higher-order component for role-based route protection
-export const withRoleProtection = (
-  WrappedComponent: React.ComponentType,
-  allowedRoles: UserRole[]
-) => {
-  return function ProtectedComponent(props: Record<string, unknown>) {
-    return (
-      <ProtectedRoute allowedRoles={allowedRoles}>
-        <WrappedComponent {...props} />
-      </ProtectedRoute>
-    );
-  };
-};
-
 // Role-specific route guards
 export const AdminOnlyRoute = ({ children }: { children: React.ReactNode }) => (
   <ProtectedRoute allowedRoles={['developer', 'master', 'admin']}>

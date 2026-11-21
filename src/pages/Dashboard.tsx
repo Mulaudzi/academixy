@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout';
 import { useAuth } from '@/contexts/AuthContext';
-import { rowsFrom, type Row } from '@/components/core/ResourcePage';
+import { rowsFrom, type Row } from '@/components/core/resourceRows';
 import api from '@/lib/api';
 import { useRequestLease } from '@/hooks/useRequestLease';
 export default function Dashboard(){

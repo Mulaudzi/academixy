@@ -1,5 +1,5 @@
 import { useAuth } from '@/contexts/AuthContext';
-import { rowsFrom, type Row } from '@/components/core/ResourcePage';
+import { rowsFrom, type Row } from '@/components/core/resourceRows';
 import { PrivateDocuments } from '@/components/core/PrivateDocuments';
 import { useState, useEffect } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";

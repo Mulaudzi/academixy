@@ -16,7 +16,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { RoleSwitcher, roleConfigs } from "./RoleSwitcher";
+import { RoleSwitcher } from "./RoleSwitcher";
+import { roleConfigs } from "./role-configs";
 import { NotificationDropdown } from "./NotificationDropdown";
 import { useAuth } from "@/contexts/AuthContext";
 import { getMenuItemsForRole } from "@/config/roleMenuConfig";

@@ -9,7 +9,7 @@ import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '@/components/ui/select';
 import {defaultSchoolCapabilities,isSchoolType,schoolCapabilityNames,schoolTypeLabels,schoolTypes} from '@/lib/schoolProfile';
-import {rowsFrom,type Row} from '@/components/core/ResourcePage';
+import {rowsFrom,type Row} from '@/components/core/resourceRows';
 import api from '@/lib/api';
 
 const schoolFields=['name','email','phone','address','city','province','postal_code','logo'] as const;

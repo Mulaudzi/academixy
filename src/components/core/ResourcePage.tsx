@@ -9,16 +9,9 @@ import api from '@/lib/api';
 import { useRequestLease } from '@/hooks/useRequestLease';
 import { collectReferenceChoices, referenceId } from '@/lib/referenceChoices';
 import { BulkImportDialog } from '@/components/core/BulkImportDialog';
+import { rowsFrom, type Row } from '@/components/core/resourceRows';
 
-export type Row = Record<string, unknown>;
 export type Field = { key: string; label: string; type?: 'text' | 'number' | 'date' | 'time' | 'email' | 'password' | 'textarea'; required?: boolean; step?: string; createOnly?: boolean; importOnly?: boolean; importable?: boolean; options?: string[]; reference?: string; default?: string };
-export function rowsFrom(response: unknown): Row[] {
-  let data = response as Row;
-  while (data && !Array.isArray(data) && data.data) data = data.data as Row;
-  if (Array.isArray(data)) return data;
-  if (data && typeof data === 'object') for (const value of Object.values(data)) if (Array.isArray(value)) return value as Row[];
-  return [];
-}
 type MutationKind = 'save'|'delete';
 type ResourcePageProps = { title: string; endpoint: string; fields: Field[]; columns: {key:string;label:string}[]; editRoles?: string[]; createRoles?: string[]; deleteRoles?: string[]; actions?: (row: Row, reload: () => Promise<void>) => React.ReactNode; query?: string; headerExtra?: React.ReactNode; importable?: boolean };
 export function ResourcePage(props: ResourcePageProps) {

@@ -3,86 +3,83 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import { AuthProvider } from "@/contexts/AuthContext";
-import { ProtectedRoute, DeveloperOnlyRoute } from "@/components/auth/ProtectedRoute";
+import { lazy, Suspense } from "react";
+import { AuthProvider } from "@/contexts/AuthProvider";
 import { RouteAccessBoundary } from '@/components/auth/RouteAccessBoundary';
-import SchoolLibrary from './pages/Library';
 import { OwnProfileRedirect } from '@/components/core/OwnProfileRedirect';
 import Index from "./pages/Index";
 import Login from "./pages/Login";
-import Demo from "./pages/Demo";
-import Dashboard from "./pages/Dashboard";
-import Students from "./pages/Students";
-import StudentProfile from "./pages/StudentProfile";
-import Teachers from "./pages/Teachers";
-import TeacherProfile from "./pages/TeacherProfile";
-import Parents from "./pages/Parents";
-import ParentProfile from "./pages/ParentProfile";
-import Staff from "./pages/Staff";
-import PeopleWorkbookImport from "./pages/PeopleWorkbookImport";
-import StaffProfile from "./pages/StaffProfile";
-import Drivers from "./pages/Drivers";
-import DriverProfile from "./pages/DriverProfile";
-import Classes from "./pages/Classes";
-import Subjects from "./pages/Subjects";
-import Grades from "./pages/Grades";
-import Exams from "./pages/Exams";
-import Assignments from "./pages/Assignments";
-import Timetable from "./pages/Timetable";
-import Attendance from "./pages/Attendance";
-import FeeStructures from "./pages/FeeStructures";
-import Invoices from "./pages/Invoices";
-import Payments from "./pages/Payments";
-import AccountingLedger from "./pages/AccountingLedger";
-import Templates from "./pages/Templates";
-import BulkMessaging from "./pages/BulkMessaging";
-import NotificationLogs from "./pages/NotificationLogs";
-import Transport from "./pages/Transport";
-import Health from "./pages/Health";
-import Discipline from "./pages/Discipline";
-import Events from "./pages/Events";
-import Opportunities from "./pages/Opportunities";
-import Alumni from "./pages/Alumni";
-import Reports from "./pages/Reports";
-import Analytics from "./pages/Analytics";
-import Settings from "./pages/Settings";
-import Admissions from "./pages/Admissions";
-import Payroll from "./pages/Payroll";
-import Tasks from "./pages/Tasks";
-import ActivityLog from "./pages/ActivityLog";
-import ComprehensiveTestDashboard from "./pages/developer/CoreVerificationDashboard";
-import Schools from "./pages/Schools";
-import ForgotPassword from "./pages/ForgotPassword";
-import ResetPassword from "./pages/ResetPassword";
-import HelpCenter from "./pages/HelpCenter";
-import NotFound from "./pages/NotFound";
-
-// Communications Pages
-import CommunicationsHub from "./pages/Communications/Hub";
-import Contacts from "./pages/Communications/Contacts";
-import Campaigns from "./pages/Communications/Campaigns";
-import Credits from "./pages/Communications/Credits";
-import FileUpload from "./pages/Communications/FileUpload";
-import Library from "./pages/Communications/Library";
-import ProfileSetup from "./pages/Communications/ProfileSetup";
-import Onboarding from "./pages/Communications/Onboarding";
-import Notifications from "./pages/Notifications";
-
-// Landing pages
-import PrivacyPolicy from "./pages/PrivacyPolicy";
-import TermsOfService from "./pages/TermsOfService";
-import POPIACompliance from "./pages/POPIACompliance";
-import CookiePolicy from "./pages/CookiePolicy";
-import Documentation from "./pages/Documentation";
-import SystemStatus from "./pages/SystemStatus";
-import Integrations from "./pages/Integrations";
-import Changelog from "./pages/Changelog";
-import Features from "./pages/Features";
-import Pricing from "./pages/Pricing";
-import Careers from "./pages/Careers";
-import Pages from "./pages/Pages";
 import Register from "./pages/Register";
 import { TutorialProvider } from '@/contexts/TutorialContext';
+
+const Demo = lazy(() => import("./pages/Demo"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Students = lazy(() => import("./pages/Students"));
+const StudentProfile = lazy(() => import("./pages/StudentProfile"));
+const Teachers = lazy(() => import("./pages/Teachers"));
+const TeacherProfile = lazy(() => import("./pages/TeacherProfile"));
+const Parents = lazy(() => import("./pages/Parents"));
+const ParentProfile = lazy(() => import("./pages/ParentProfile"));
+const Staff = lazy(() => import("./pages/Staff"));
+const PeopleWorkbookImport = lazy(() => import("./pages/PeopleWorkbookImport"));
+const StaffProfile = lazy(() => import("./pages/StaffProfile"));
+const Drivers = lazy(() => import("./pages/Drivers"));
+const DriverProfile = lazy(() => import("./pages/DriverProfile"));
+const Classes = lazy(() => import("./pages/Classes"));
+const Subjects = lazy(() => import("./pages/Subjects"));
+const Grades = lazy(() => import("./pages/Grades"));
+const Exams = lazy(() => import("./pages/Exams"));
+const Assignments = lazy(() => import("./pages/Assignments"));
+const Timetable = lazy(() => import("./pages/Timetable"));
+const Attendance = lazy(() => import("./pages/Attendance"));
+const FeeStructures = lazy(() => import("./pages/FeeStructures"));
+const Invoices = lazy(() => import("./pages/Invoices"));
+const Payments = lazy(() => import("./pages/Payments"));
+const AccountingLedger = lazy(() => import("./pages/AccountingLedger"));
+const Templates = lazy(() => import("./pages/Templates"));
+const BulkMessaging = lazy(() => import("./pages/BulkMessaging"));
+const NotificationLogs = lazy(() => import("./pages/NotificationLogs"));
+const SchoolLibrary = lazy(() => import("./pages/Library"));
+const Transport = lazy(() => import("./pages/Transport"));
+const Health = lazy(() => import("./pages/Health"));
+const Discipline = lazy(() => import("./pages/Discipline"));
+const Events = lazy(() => import("./pages/Events"));
+const Opportunities = lazy(() => import("./pages/Opportunities"));
+const Alumni = lazy(() => import("./pages/Alumni"));
+const Reports = lazy(() => import("./pages/Reports"));
+const Analytics = lazy(() => import("./pages/Analytics"));
+const Settings = lazy(() => import("./pages/Settings"));
+const Admissions = lazy(() => import("./pages/Admissions"));
+const Payroll = lazy(() => import("./pages/Payroll"));
+const Tasks = lazy(() => import("./pages/Tasks"));
+const ActivityLog = lazy(() => import("./pages/ActivityLog"));
+const ComprehensiveTestDashboard = lazy(() => import("./pages/developer/CoreVerificationDashboard"));
+const Schools = lazy(() => import("./pages/Schools"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword"));
+const HelpCenter = lazy(() => import("./pages/HelpCenter"));
+const NotFound = lazy(() => import("./pages/NotFound"));
+const CommunicationsHub = lazy(() => import("./pages/Communications/Hub"));
+const Contacts = lazy(() => import("./pages/Communications/Contacts"));
+const Campaigns = lazy(() => import("./pages/Communications/Campaigns"));
+const Credits = lazy(() => import("./pages/Communications/Credits"));
+const FileUpload = lazy(() => import("./pages/Communications/FileUpload"));
+const Library = lazy(() => import("./pages/Communications/Library"));
+const ProfileSetup = lazy(() => import("./pages/Communications/ProfileSetup"));
+const Onboarding = lazy(() => import("./pages/Communications/Onboarding"));
+const Notifications = lazy(() => import("./pages/Notifications"));
+const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy"));
+const TermsOfService = lazy(() => import("./pages/TermsOfService"));
+const POPIACompliance = lazy(() => import("./pages/POPIACompliance"));
+const CookiePolicy = lazy(() => import("./pages/CookiePolicy"));
+const Documentation = lazy(() => import("./pages/Documentation"));
+const SystemStatus = lazy(() => import("./pages/SystemStatus"));
+const Integrations = lazy(() => import("./pages/Integrations"));
+const Changelog = lazy(() => import("./pages/Changelog"));
+const Features = lazy(() => import("./pages/Features"));
+const Pricing = lazy(() => import("./pages/Pricing"));
+const Careers = lazy(() => import("./pages/Careers"));
+const Pages = lazy(() => import("./pages/Pages"));
 
 const queryClient = new QueryClient();
 
@@ -95,6 +92,7 @@ const App = () => (
         <BrowserRouter>
           <TutorialProvider>
           <RouteAccessBoundary>
+          <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">Loading Academixy...</div>}>
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/login" element={<Login />} />
@@ -189,6 +187,7 @@ const App = () => (
             <Route path="/dashboard/schools" element={<Schools />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
+          </Suspense>
           </RouteAccessBoundary>
           </TutorialProvider>
         </BrowserRouter>

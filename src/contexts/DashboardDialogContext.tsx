@@ -1,5 +1,6 @@
-import { createContext, useContext, ReactNode, useState, useCallback } from "react";
+import { ReactNode, useState, useCallback } from "react";
 import { FeatureDialog, ExportDialog, AnnouncementDialog } from "@/components/modals";
+import { DialogContext } from "./dashboard-dialog-state";
 
 type DialogType = 
   | "announcement" 
@@ -7,23 +8,6 @@ type DialogType =
   | "export-academics"
   | "coming-soon"
   | null;
-
-interface DialogContextType {
-  openAnnouncement: () => void;
-  openStudentExport: () => void;
-  openAcademicsExport: () => void;
-  openComingSoon: (title: string, description?: string) => void;
-}
-
-const DialogContext = createContext<DialogContextType | undefined>(undefined);
-
-export function useDashboardDialogContext() {
-  const context = useContext(DialogContext);
-  if (!context) {
-    throw new Error("useDashboardDialogContext must be used within a DashboardDialogProvider");
-  }
-  return context;
-}
 
 interface DashboardDialogProviderProps {
   children: ReactNode;

@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import {useParams,Link} from 'react-router-dom';
 import {DashboardLayout} from '@/components/dashboard/DashboardLayout';
 import api from '@/lib/api';
-import type {Row} from '@/components/core/ResourcePage';
+import type {Row} from '@/components/core/resourceRows';
 import {PrivateDocuments} from '@/components/core/PrivateDocuments';
 export default function DriverProfile(){
  const{id}=useParams();const[driver,setDriver]=useState<Row|null>(null);const[error,setError]=useState('');
