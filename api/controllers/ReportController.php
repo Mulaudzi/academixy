@@ -8,6 +8,7 @@ require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/DomainEventService.php';
 
 class ReportController {
     private $db;
@@ -19,36 +20,35 @@ class ReportController {
         $this->auth = new AuthMiddleware();
     }
 
+    private function dateRange(array $params,string $defaultStart,string $defaultEnd):array|false {
+        $start=(string)($params['start_date']??$defaultStart);$end=(string)($params['end_date']??$defaultEnd);
+        foreach([$start,$end]as$value){$date=DateTimeImmutable::createFromFormat('!Y-m-d',$value);if(!$date||$date->format('Y-m-d')!==$value)return false;}
+        return $start<=$end?[$start,$end]:false;
+    }
+
     // Index method - returns list of available reports
     public function index() {
-        $payload = AuthMiddleware::authenticate();
-        $schoolId = $payload['school_id'] ?? 1;
+        $payload=RBACMiddleware::requirePermission('reports.view');
+        $schoolId=(int)$payload['school_id'];$leadership=in_array($payload['role'],[ROLE_ADMIN,ROLE_MASTER,ROLE_DEVELOPER],true);
         
-        // Get saved reports - handle case where reports table may not exist or have limited columns
-        $reports = [];
-        try {
-            $stmt = $this->db->prepare("
+        $stmt = $this->db->prepare("
                 SELECT r.*, u.email as generated_by_email
                 FROM reports r
                 LEFT JOIN users u ON r.generated_by = u.id
-                WHERE r.school_id = ?
+                WHERE r.school_id = ?".($leadership?'':" AND r.report_type<>'financial'")."
                 ORDER BY r.id DESC
                 LIMIT 50
             ");
-            $stmt->execute([$schoolId]);
-            $reports = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-        } catch (Exception $e) {
-            // Table may not exist or have different structure, return empty array
-            $reports = [];
-        }
+        $stmt->execute([$schoolId]);
+        $reports=$stmt->fetchAll(\PDO::FETCH_ASSOC);
         
         // Return available report types and saved reports
-        return ApiResponse::wrap(['available_types' => [
+        $types=[
                 ['id' => 'attendance', 'name' => 'Attendance Report', 'description' => 'Student attendance summary by date range'],
-                ['id' => 'financial', 'name' => 'Financial Report', 'description' => 'Income, expenses, and outstanding fees'],
                 ['id' => 'academic', 'name' => 'Academic Report', 'description' => 'Grade distributions and subject performance'],
                 ['id' => 'dashboard', 'name' => 'Dashboard Stats', 'description' => 'Overview statistics for the school']
-            ],
+            ];if($leadership)array_splice($types,1,0,[['id'=>'financial','name'=>'Financial Report','description'=>'Income, expenses, and outstanding fees']]);
+        return ApiResponse::wrap(['available_types'=>$types,
             'saved_reports' => $reports
         ]);
     }
@@ -117,10 +117,7 @@ class ReportController {
 
     public function getAttendanceReport($params) {
         $user = RBACMiddleware::requirePermission('reports.view');
-        
-        $schoolId = (int)$params['school_id'];
-        $startDate = $params['start_date'] ?? date('Y-m-01');
-        $endDate = $params['end_date'] ?? date('Y-m-d');
+        $schoolId=(int)$user['school_id'];$range=$this->dateRange($params,date('Y-m-01'),date('Y-m-d'));if($range===false)return $this->error('Invalid date range',422);[$startDate,$endDate]=$range;
         $classId = isset($params['class_id']) ? (int)$params['class_id'] : null;
 
         $teacherScope = $user['role'] === 'teacher'
@@ -162,11 +159,8 @@ class ReportController {
     }
 
     public function getFinancialReport($params) {
-        RBACMiddleware::requirePermission('reports.financial');
-        
-        $schoolId = (int)$params['school_id'];
-        $startDate = $params['start_date'] ?? date('Y-01-01');
-        $endDate = $params['end_date'] ?? date('Y-12-31');
+        $actor=RBACMiddleware::requirePermission('reports.financial');
+        $schoolId=(int)$actor['school_id'];$range=$this->dateRange($params,date('Y-01-01'),date('Y-12-31'));if($range===false)return $this->error('Invalid date range',422);[$startDate,$endDate]=$range;
 
         // Income by month
         $sql = "SELECT 
@@ -218,11 +212,11 @@ class ReportController {
 
     public function getAcademicReport($params) {
         $user = RBACMiddleware::requirePermission('reports.view');
-        
-        $schoolId = (int)$params['school_id'];
+        $schoolId=(int)$user['school_id'];
         $term = isset($params['term']) ? (int)$params['term'] : null;
         $year = isset($params['year']) ? (int)$params['year'] : date('Y');
         $classId = isset($params['class_id']) ? (int)$params['class_id'] : null;
+        if(($term!==null&&($term<1||$term>4))||$year<2000||$year>(int)date('Y')+1)return $this->error('Invalid academic period',422);
 
         $where = "WHERE g.school_id = ? AND g.academic_year = ?";
         $bindParams = [$schoolId, $year];
@@ -282,17 +276,22 @@ class ReportController {
     }
 
     public function generateReport($data) {
-        RBACMiddleware::requirePermission('reports.generate');
-        $user = AuthMiddleware::authenticate();
+        $user=RBACMiddleware::requirePermission('reports.generate');
+        if(!in_array($data['report_type']??null,['attendance','academic','financial','dashboard'],true))return $this->error('Invalid report type',422);
+        if(trim((string)($data['name']??''))===''||mb_strlen((string)$data['name'])>255)return $this->error('Valid report name is required',422);
+        if(isset($data['description'])&&(!is_string($data['description'])||mb_strlen($data['description'])>10000))return $this->error('Invalid description',422);
+        if(isset($data['parameters'])&&!is_array($data['parameters']))return $this->error('Invalid report parameters',422);
 
+        $this->db->beginTransaction();
+        try{
         // Save report record
         $sql = "INSERT INTO reports (school_id, report_type, name, description, parameters, generated_by)
                 VALUES (?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
-        $params = json_encode($data['parameters'] ?? []);
+        $params=json_encode($data['parameters']??[],JSON_THROW_ON_ERROR);
         $stmt->execute([
-            $data['school_id'],
+            $user['school_id'],
             $data['report_type'],
             $data['name'],
             $data['description'] ?? null,
@@ -300,11 +299,8 @@ class ReportController {
             $user['user_id']
         ]);
 
-        if ($stmt->rowCount() > 0) {
-            return ApiResponse::wrap(['id' => $this->db->lastInsertId()], 'Report generated');
-        }
-
-        return $this->error('Failed to generate report', 500);
+        $id=$this->db->lastInsertId();(new DomainEventService($this->db))->append((int)$user['school_id'],(int)$user['user_id'],'report',(string)$id,'report.generated',['report_id'=>(string)$id,'report_type'=>(string)$data['report_type']],"report:{$id}:generated");$this->db->commit();return ApiResponse::wrap(['id'=>$id],'Report generated');
+        }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
 
     // Analytics predictions (mock AI)

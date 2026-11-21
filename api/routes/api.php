@@ -365,6 +365,7 @@ function handleRoute($method, $uri, $params) {
         'GET:test/core-verification' => fn($p) => (new CoreReportsController())->verification(),
         'GET:reports/core' => fn($p) => (new CoreReportsController())->summary(),
         'GET:reports' => fn($p) => (new ReportController())->index($p),
+        'POST:reports' => fn($p) => (new ReportController())->generateReport($p),
         'GET:reports/stats/{id}' => fn($p, $id) => (new ReportController())->getReportStats($id),
         'GET:dashboard/stats/{id}' => fn($p, $id) => (new ReportController())->getDashboardStats($id),
         'GET:reports/attendance' => fn($p) => (new ReportController())->getAttendanceReport($p),

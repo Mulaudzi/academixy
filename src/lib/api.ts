@@ -693,6 +693,10 @@ class ApiService {
     return this.request(`/reports/stats/${schoolId}`);
   }
 
+  async saveReport(data: unknown) {
+    return this.request('/reports', { method: 'POST', body: data });
+  }
+
   // Analytics
   async getAnalyticsData(params: { school_id: number; type: string; time_range?: string }) {
     return this.request('/analytics/data', { params });
