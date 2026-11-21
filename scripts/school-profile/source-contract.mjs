@@ -22,7 +22,7 @@ const pdfText=await read('src/lib/pdfText.ts');
 const pdfProposals=await read('src/lib/schoolDocumentProposals.ts');
 const settingsValidator=await read('api/services/SchoolSettingsValidator.php');
 const authProvider=await read('src/contexts/AuthProvider.tsx');
-const resourcePages=await Promise.all(['Students','Classes','Subjects','Parents'].map(name=>read(`src/pages/${name}.tsx`)));
+const resourcePages=await Promise.all(['Students','Classes','Subjects','Parents','Dashboard'].map(name=>read(`src/pages/${name}.tsx`)));
 for(const [name,source,parts] of [
   ['registration',registration,['RegistrationValidator::validate','school_type']],
   ['auth',auth,['s.school_type',"SELECT s.id,s.name,s.school_type"]],
