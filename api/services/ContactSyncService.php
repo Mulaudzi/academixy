@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/ContactFieldValidator.php';
+
 /** Keeps the communications directory aligned with authoritative people records. */
 final class ContactSyncService {
     private const TYPES = [
@@ -34,15 +36,17 @@ final class ContactSyncService {
 
     public function sync(int $schoolId, int $actorId, string $sourceType, int $sourceId, ?int $userId, array $data): int {
         if (!isset(self::TYPES[$sourceType]) || $sourceId < 1) throw new InvalidArgumentException('Unsupported contact source');
-        $first = trim((string)($data['first_name'] ?? ''));
-        $last = trim((string)($data['last_name'] ?? ''));
-        $email = trim((string)($data['email'] ?? ''));
-        $phone = trim((string)($data['phone'] ?? ''));
-        if ($first === '') throw new InvalidArgumentException('Contact first name is required');
-        if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) throw new InvalidArgumentException('Contact email is invalid');
-        if (strlen($first) > 100 || strlen($last) > 100 || strlen($email) > 255 || strlen($phone) > 50) {
-            throw new InvalidArgumentException('Contact details exceed supported lengths');
-        }
+        $contact = ContactFieldValidator::validate([
+            'first_name' => $data['first_name'] ?? '',
+            'last_name' => $data['last_name'] ?? '',
+            'email' => $data['email'] ?? '',
+            'phone' => $data['phone'] ?? '',
+            'contact_type' => self::TYPES[$sourceType],
+        ], [], false);
+        $first = $contact['first_name'];
+        $last = $contact['last_name'];
+        $email = $contact['email'];
+        $phone = $contact['phone'];
         $lock = $this->db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
         $find = $this->db->prepare('SELECT id FROM contacts WHERE school_id=? AND source_type=? AND source_id=?' . $lock);
         $find->execute([$schoolId, $sourceType, $sourceId]);

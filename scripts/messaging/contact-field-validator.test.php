@@ -29,6 +29,9 @@ if ($valid['first_name'] !== 'Nandi' || $valid['email'] !== 'nandi@example.com')
 $emailOnly = ContactFieldValidator::validate(['first_name' => 'Lebo', 'email' => 'lebo@example.com']);
 if ($emailOnly['phone'] !== '') throw new RuntimeException('Email-only contacts must remain valid');
 
+$directoryOnly = ContactFieldValidator::validate(['first_name' => 'Lebo'], [], false);
+if ($directoryOnly['email'] !== '' || $directoryOnly['phone'] !== '') throw new RuntimeException('Synchronized directory contacts may omit external delivery channels');
+
 expectInvalid(['first_name' => 'Nandi', 'email' => 'invalid'], 'email');
 expectInvalid(['first_name' => 'Nandi', 'phone' => '123'], 'phone');
 expectInvalid(['first_name' => "Nan\0di", 'phone' => '+27825550101'], 'control characters');

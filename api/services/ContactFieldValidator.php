@@ -2,7 +2,7 @@
 
 final class ContactFieldValidator
 {
-    public static function validate(array $data, array $current = []): array
+    public static function validate(array $data, array $current = [], bool $requireChannel = true): array
     {
         $value = static function (string $key) use ($data, $current): string {
             $raw = array_key_exists($key, $data) ? $data[$key] : ($current[$key] ?? '');
@@ -27,7 +27,7 @@ final class ContactFieldValidator
             'notes' => $value('notes'),
         ];
 
-        if ($contact['first_name'] === '' || ($contact['phone'] === '' && $contact['email'] === '')) {
+        if ($contact['first_name'] === '' || ($requireChannel && $contact['phone'] === '' && $contact['email'] === '')) {
             throw new InvalidArgumentException('First name and either phone or email are required');
         }
         foreach (['first_name', 'last_name'] as $field) {

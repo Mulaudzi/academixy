@@ -26,6 +26,7 @@ assert.match(service,/WHERE school_id=\? AND source_type=\? AND source_id=\?/);
 assert.match(service,/WHERE id=\? AND school_id=\?/);
 assert.match(service,/syncSourceRecord/);
 assert.match(service,/setSourceActive/);
+assert.match(service,/ContactFieldValidator::validate/,'automated contact synchronization must use the shared field validator');
 assert.doesNotMatch(service,/SET[\s\S]{0,180}is_opted_out/,'identity sync must preserve communication consent');
 
 for(const file of ['StudentController.php','TeacherController.php','ParentController.php','StaffController.php','DriverController.php','PeopleImportController.php']){
