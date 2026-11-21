@@ -7,6 +7,7 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/DomainEventService.php';
 
 class AttendanceController {
     private $db;
@@ -102,6 +103,10 @@ class AttendanceController {
 
     public function show($id) {
         $payload = RBACMiddleware::requirePermission('attendance.view');
+        $where='a.id = ? AND a.school_id = ?';$values=[$id,$payload['school_id']];
+        if($payload['role']===ROLE_STUDENT){$where.=' AND s.user_id = ?';$values[]=$payload['user_id'];}
+        elseif($payload['role']===ROLE_PARENT){$where.=' AND s.id IN (SELECT sp.student_id FROM student_parents sp JOIN parents p ON p.id=sp.parent_id WHERE p.user_id=?)';$values[]=$payload['user_id'];}
+        elseif($payload['role']===ROLE_TEACHER){$where.=' AND s.class_id IN (SELECT tc.class_id FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE t.user_id=?)';$values[]=$payload['user_id'];}
 
         $stmt = $this->db->prepare("
             SELECT a.*, 
@@ -110,9 +115,9 @@ class AttendanceController {
             FROM attendance a
             JOIN students s ON a.student_id = s.id
             LEFT JOIN classes c ON s.class_id = c.id
-            WHERE a.id = ? AND a.school_id = ?
+            WHERE {$where}
         ");
-        $stmt->execute([$id, $payload['school_id']]);
+        $stmt->execute($values);
         $record = $stmt->fetch();
 
         if (!$record) {
@@ -137,9 +142,12 @@ class AttendanceController {
         if (!in_array($data['status'], $validStatuses)) {
             return $this->error('Invalid status', 400);
         }
+        $parsed=DateTimeImmutable::createFromFormat('!Y-m-d',(string)$data['date']);
+        if(!$parsed||$parsed->format('Y-m-d')!==(string)$data['date'])return $this->error('Invalid attendance date',422);
 
         if (!$this->db->inTransaction()) throw new RuntimeException('Attendance insert requires a transaction');
-        $lock=$this->db->prepare('SELECT id FROM students WHERE id=? AND school_id=? FOR UPDATE');$lock->execute([$data['student_id'],$payload['school_id']]);
+        $student=$this->studentForWrite((int)$data['student_id'],$payload);
+        if(!$student)return $this->error('Student not found or class access denied',404);
         // Check if record already exists
         $stmt = $this->db->prepare("
             SELECT id FROM attendance 
@@ -152,13 +160,14 @@ class AttendanceController {
 
         $stmt = $this->db->prepare("
             INSERT INTO attendance (
-                student_id, school_id, date, status, period,
+                student_id, school_id, class_id, date, status, period,
                 remarks, attendance_code, marked_by, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
         ");
         $stmt->execute([
             $data['student_id'],
             $payload['school_id'],
+            $student['class_id'],
             $data['date'],
             $data['status'],
             $data['period'] ?? 'full_day',
@@ -168,6 +177,7 @@ class AttendanceController {
         ]);
 
         $id = $this->db->lastInsertId();
+        $this->event($payload,(int)$id,'attendance.created');
 
         // Send notification for absence
         if ($data['status'] === 'absent') {
@@ -180,80 +190,50 @@ class AttendanceController {
     public function bulkStore($data) {
         $payload = RBACMiddleware::requirePermission('attendance.create');
 
-        if (empty($data['attendance']) || !is_array($data['attendance'])) {
-            return $this->error('Attendance array is required', 400);
+        $records=$data['attendance']??null;
+        if(!is_array($records)||!$records||count($records)>1000)return $this->error('Attendance must contain between one and 1000 records',400);
+        $date=(string)($data['date']??date('Y-m-d'));$parsed=DateTimeImmutable::createFromFormat('!Y-m-d',$date);
+        if(!$parsed||$parsed->format('Y-m-d')!==$date)return $this->error('Invalid attendance date',422);
+        $classId=isset($data['class_id'])&&$data['class_id']!==''?(int)$data['class_id']:null;
+        $validStatuses=['present','absent','late','excused'];$prepared=[];$seen=[];
+        foreach($records as$record){
+            if(!is_array($record)||empty($record['student_id'])||!ctype_digit((string)$record['student_id'])||!in_array($record['status']??null,$validStatuses,true))return $this->error('Every attendance row requires a valid student and status',422);
+            $studentId=(int)$record['student_id'];if(isset($seen[$studentId]))return $this->error('A student may appear only once in a bulk attendance request',422);$seen[$studentId]=true;
+            if(isset($record['remarks'])&&$record['remarks']!==null&&(!is_string($record['remarks'])||strlen($record['remarks'])>65535))return $this->error('Attendance remarks must be text of at most 65535 bytes',422);
+            $prepared[]=['student_id'=>$studentId,'status'=>$record['status'],'remarks'=>$record['remarks']??null];
         }
-
-        $date = $data['date'] ?? date('Y-m-d');
-        $classId = $data['class_id'] ?? '';
-        $marked = 0;
-        $errors = [];
-
-        foreach ($data['attendance'] as $record) {
-            if (empty($record['student_id']) || empty($record['status'])) {
-                continue;
-            }
-
-            try {
-                // Check if already exists
-                $stmt = $this->db->prepare("
-                    SELECT id FROM attendance 
-                    WHERE student_id = ? AND date = ? AND school_id = ?
-                ");
-                $stmt->execute([$record['student_id'], $date, $payload['school_id']]);
-                $existing = $stmt->fetch();
-
-                if ($existing) {
-                    // Update existing
-                    $stmt = $this->db->prepare("
-                        UPDATE attendance SET status = ?, remarks = ?, updated_at = NOW()
-                        WHERE id = ?
-                    ");
-                    $stmt->execute([
-                        $record['status'],
-                        $record['remarks'] ?? null,
-                        $existing['id']
-                    ]);
-                } else {
-                    // Insert new
-                    $stmt = $this->db->prepare("
-                        INSERT INTO attendance (
-                            student_id, school_id, date, status, period, remarks, marked_by, created_at
-                        ) VALUES (?, ?, ?, ?, 'full_day', ?, ?, NOW())
-                    ");
-                    $stmt->execute([
-                        $record['student_id'],
-                        $payload['school_id'],
-                        $date,
-                        $record['status'],
-                        $record['remarks'] ?? null,
-                        $payload['user_id']
-                    ]);
+        usort($prepared,fn($a,$b)=>$a['student_id']<=>$b['student_id']);
+        $owns=!$this->db->inTransaction();
+        try{
+            if($owns)$this->db->beginTransaction();
+            foreach($prepared as&$record){$student=$this->studentForWrite($record['student_id'],$payload,$classId);if(!$student)throw new DomainException('A student is outside the selected school or class');$record['class_id']=(int)$student['class_id'];}unset($record);
+            foreach($prepared as$record){
+                $stmt=$this->db->prepare('SELECT id FROM attendance WHERE student_id=? AND date=? AND school_id=? FOR UPDATE');$stmt->execute([$record['student_id'],$date,$payload['school_id']]);$id=$stmt->fetchColumn();
+                if($id){
+                    $this->db->prepare('UPDATE attendance SET status=?,remarks=?,marked_by=?,updated_at=NOW() WHERE id=? AND school_id=?')->execute([$record['status'],$record['remarks'],$payload['user_id'],$id,$payload['school_id']]);
+                    $this->event($payload,(int)$id,'attendance.updated');
+                }else{
+                    $this->db->prepare("INSERT INTO attendance(student_id,school_id,class_id,date,status,period,remarks,marked_by,created_at) VALUES(?,?,?,?,?,'full_day',?,?,NOW())")->execute([$record['student_id'],$payload['school_id'],$record['class_id'],$date,$record['status'],$record['remarks'],$payload['user_id']]);
+                    $id=$this->db->lastInsertId();$this->event($payload,(int)$id,'attendance.created');
                 }
-                $marked++;
-
-                // Notify for absences
-                if ($record['status'] === 'absent') {
-                    $this->sendAbsenceNotification($record['student_id'], $date);
-                }
-            } catch (Exception $e) {
-                $errors[] = "Student {$record['student_id']}: {$e->getMessage()}";
+                if($record['status']==='absent')$this->sendAbsenceNotification($record['student_id'],$date);
             }
-        }
-
-        $this->logAudit($payload['user_id'], 'attendance_bulk', "Marked attendance for {$marked} students on {$date}");
-
-        return ApiResponse::wrap(['marked' => $marked,
-            'errors' => $errors
-        ], "Attendance marked for {$marked} students");
+            $marked=count($prepared);$this->logAudit($payload['user_id'],'attendance_bulk',"Marked attendance for {$marked} students on {$date}");
+            if($owns)$this->db->commit();
+            return ApiResponse::wrap(['marked'=>$marked,'errors'=>[]],"Attendance marked for {$marked} students");
+        }catch(Throwable $error){
+            if($owns&&$this->db->inTransaction())$this->db->rollBack();
+            if($error instanceof DomainException)return $this->error($error->getMessage(),422);
+            throw $error;
+        }finally{if($owns&&$this->db->inTransaction())$this->db->rollBack();}
     }
 
     public function update($id, $data) {
         $payload = RBACMiddleware::requirePermission('attendance.update');
         if (isset($data['status']) && !in_array($data['status'],['present','absent','late','excused'],true)) return $this->error('Invalid status',400);
 
-        $stmt = $this->db->prepare("SELECT * FROM attendance WHERE id = ? AND school_id = ?");
-        $stmt->execute([$id, $payload['school_id']]);
+        $stmt = $this->db->prepare("SELECT a.* FROM attendance a JOIN students s ON s.id=a.student_id WHERE a.id=? AND a.school_id=? AND (?<>'teacher' OR s.class_id IN (SELECT tc.class_id FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE t.user_id=?)) FOR UPDATE");
+        $stmt->execute([$id,$payload['school_id'],$payload['role'],$payload['user_id']]);
         $record = $stmt->fetch();
 
         if (!$record) {
@@ -278,8 +258,9 @@ class AttendanceController {
         $fields[] = "updated_at = NOW()";
         $values[] = $id;
 
-        $stmt = $this->db->prepare("UPDATE attendance SET " . implode(', ', $fields) . " WHERE id = ?");
-        $stmt->execute($values);
+        $values[]=$payload['school_id'];
+        $stmt = $this->db->prepare("UPDATE attendance SET " . implode(', ', $fields) . " WHERE id = ? AND school_id=?");
+        $stmt->execute($values);$this->event($payload,(int)$id,'attendance.updated');
 
         return $this->success(null, 'Attendance updated successfully');
     }
@@ -287,7 +268,7 @@ class AttendanceController {
     public function destroy($id) {
         $payload = RBACMiddleware::requirePermission('attendance.delete');
 
-        $stmt = $this->db->prepare("SELECT * FROM attendance WHERE id = ? AND school_id = ?");
+        $stmt = $this->db->prepare("SELECT * FROM attendance WHERE id = ? AND school_id = ? FOR UPDATE");
         $stmt->execute([$id, $payload['school_id']]);
         $record = $stmt->fetch();
 
@@ -295,8 +276,9 @@ class AttendanceController {
             return $this->error('Attendance record not found', 404);
         }
 
-        $stmt = $this->db->prepare("DELETE FROM attendance WHERE id = ?");
-        $stmt->execute([$id]);
+        $this->event($payload,(int)$id,'attendance.deleted');
+        $stmt = $this->db->prepare("DELETE FROM attendance WHERE id = ? AND school_id=?");
+        $stmt->execute([$id,$payload['school_id']]);
 
         return $this->success(null, 'Attendance record deleted');
     }
@@ -306,15 +288,19 @@ class AttendanceController {
         $date = $params['date'] ?? date('Y-m-d');
 
         // Get all students in class
+        $where="s.class_id=? AND s.school_id=? AND s.status='active'";$values=[$classId,$payload['school_id']];
+        if($payload['role']===ROLE_TEACHER){$where.=' AND s.class_id IN (SELECT tc.class_id FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE t.user_id=?)';$values[]=$payload['user_id'];}
+        elseif($payload['role']===ROLE_PARENT){$where.=' AND s.id IN (SELECT sp.student_id FROM student_parents sp JOIN parents p ON p.id=sp.parent_id WHERE p.user_id=?)';$values[]=$payload['user_id'];}
+        elseif($payload['role']===ROLE_STUDENT){$where.=' AND s.user_id=?';$values[]=$payload['user_id'];}
         $stmt = $this->db->prepare("
             SELECT s.id, s.student_id, s.first_name, s.last_name,
                    a.id as attendance_id, a.status, a.remarks
             FROM students s
-            LEFT JOIN attendance a ON s.id = a.student_id AND a.date = ?
-            WHERE s.class_id = ? AND s.status = 'active'
+            LEFT JOIN attendance a ON s.id=a.student_id AND a.date=? AND a.school_id=s.school_id
+            WHERE {$where}
             ORDER BY s.last_name, s.first_name
         ");
-        $stmt->execute([$date, $classId]);
+        array_unshift($values,$date);$stmt->execute($values);
         $students = $stmt->fetchAll();
 
         // Get summary
@@ -348,12 +334,16 @@ class AttendanceController {
         $startDate = $params['start_date'] ?? date('Y-m-01');
         $endDate = $params['end_date'] ?? date('Y-m-t');
 
+        $where='a.student_id=? AND a.school_id=? AND a.date BETWEEN ? AND ?';$values=[$studentId,$payload['school_id'],$startDate,$endDate];
+        if($payload['role']===ROLE_STUDENT){$where.=' AND s.user_id=?';$values[]=$payload['user_id'];}
+        elseif($payload['role']===ROLE_PARENT){$where.=' AND s.id IN (SELECT sp.student_id FROM student_parents sp JOIN parents p ON p.id=sp.parent_id WHERE p.user_id=?)';$values[]=$payload['user_id'];}
+        elseif($payload['role']===ROLE_TEACHER){$where.=' AND s.class_id IN (SELECT tc.class_id FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE t.user_id=?)';$values[]=$payload['user_id'];}
         $stmt = $this->db->prepare("
-            SELECT * FROM attendance
-            WHERE student_id = ? AND date BETWEEN ? AND ?
+            SELECT a.* FROM attendance a JOIN students s ON s.id=a.student_id
+            WHERE {$where}
             ORDER BY date DESC
         ");
-        $stmt->execute([$studentId, $startDate, $endDate]);
+        $stmt->execute($values);
         $records = $stmt->fetchAll();
 
         // Calculate stats
@@ -423,6 +413,21 @@ class AttendanceController {
         return ApiResponse::wrap(['report' => $report,
             'period' => ['start' => $startDate, 'end' => $endDate]
         ]);
+    }
+
+    private function studentForWrite(int $studentId,array $actor,?int $classId=null):?array {
+        $stmt=$this->db->prepare("SELECT s.id,s.class_id FROM students s WHERE s.id=? AND s.school_id=? AND s.status='active' AND (?<>'teacher' OR EXISTS(SELECT 1 FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE tc.class_id=s.class_id AND t.user_id=?)) FOR UPDATE");
+        $stmt->execute([$studentId,$actor['school_id'],$actor['role'],$actor['user_id']]);$student=$stmt->fetch(PDO::FETCH_ASSOC);
+        if(!$student||($classId!==null&&(int)$student['class_id']!==$classId))return null;
+        return $student;
+    }
+
+    private function event(array $actor,int $id,string $type):void {
+        $suffix=$type==='attendance.created'||$type==='attendance.deleted'?$type:($type.':'.bin2hex(random_bytes(8)));
+        (new DomainEventService($this->db))->append(
+            (int)$actor['school_id'],(int)$actor['user_id'],'attendance',(string)$id,$type,
+            ['attendance_id'=>(string)$id],"attendance:{$id}:{$suffix}"
+        );
     }
 
     private function sendAbsenceNotification($studentId, $date) {

@@ -23,6 +23,7 @@ const assignments=read('api/controllers/AssignmentController.php');
 const exams=read('api/controllers/ExamController.php');
 const gradeWriter=read('api/services/ExamGradeWriter.php');
 const grades=read('api/controllers/GradeController.php');
+const attendance=read('api/controllers/AttendanceController.php');
 const sha=value=>crypto.createHash('sha256').update(value).digest('hex');
 const workflowEntry=manifest.migrations.find(entry=>entry.version==='20261121_platform_workflows');
 const checks=[
@@ -38,6 +39,7 @@ const checks=[
   ['authoritative workflows emit durable events',student.includes("'student.created'")&&admission.includes("'admission.enrolled'")&&peopleImport.includes("'people_import.committed'")&&classes.includes("'class.created'")],
   ['assignment lifecycle is scoped and interoperable',['assignment.created','assignment.updated','assignment.published','assignment.archived','assignment.submitted','assignment.graded'].every(event=>assignments.includes(`'${event}'`))&&assignments.includes('validReferences')&&assignments.includes("WHERE id=? AND school_id=? FOR UPDATE")&&!assignments.includes('DELETE FROM assignments')],
   ['assessment lifecycle is scoped and privacy-minimal',['exam.created','exam.updated','exam.completed','exam.archived'].every(event=>exams.includes(`'${event}'`))&&['grade.created','grade.updated'].every(event=>gradeWriter.includes(`'${event}'`))&&['grade.created','grade.updated','grade.archived'].every(event=>grades.includes(`'${event}'`))&&exams.includes('validContext')&&!exams.includes("$data['school_id']")&&!exams.includes('DELETE FROM exams')&&grades.includes("WHERE id=? AND school_id=? FOR UPDATE")&&`${gradeWriter}\n${grades}`.split('\n').filter(line=>line.includes("['grade_id'")).every(line=>!/(marks_obtained|percentage|remarks)/.test(line))],
+  ['attendance is role scoped, atomic and interoperable',['attendance.created','attendance.updated','attendance.deleted'].every(event=>attendance.includes(`'${event}'`))&&attendance.includes('studentForWrite')&&attendance.includes('A student may appear only once')&&attendance.includes('if($owns)$this->db->beginTransaction()')&&attendance.includes('a.school_id=s.school_id')&&attendance.includes("WHERE id = ? AND school_id=?")&&attendance.split('\n').filter(line=>line.includes("['attendance_id'")).every(line=>!/(status|remarks|date)/.test(line))],
   ['subject lifecycle is scoped and interoperable',subjects.includes("'subject.created'")&&subjects.includes("'subject.updated'")&&subjects.includes("'subject.archived'")&&subjects.includes("'subject.teacher_assigned'")&&subjects.includes('AND school_id = ?')&&subjects.includes('sameSchoolPair')&&!subjects.includes('DELETE FROM subjects WHERE id = ?')],
   ['people lifecycles publish non-sensitive events',[
     [student,'student'],[teachers,'teacher'],[parents,'parent'],[staff,'staff'],
