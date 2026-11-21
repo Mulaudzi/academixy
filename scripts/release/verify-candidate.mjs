@@ -53,6 +53,7 @@ function phpFiles(directory) {
 const checks = [
   runNpm("typecheck", ["run", "typecheck"]),
   runNpm("lint", ["run", "lint"]),
+  runNpm("recommended-features", ["run", "verify:recommended-features"]),
   runNpm("build", ["run", "build"]),
   runNpm("npm-audit", ["audit", "--audit-level=moderate"]),
 ];
@@ -90,7 +91,7 @@ const report = {
   generatedAt: new Date().toISOString(),
   repository: root,
   result: failures.length ? "FAIL" : warnings ? "PASS_WITH_WARNINGS" : "PASS",
-  note: "Static, dependency, syntax and production-build verification only. This is not database or browser acceptance.",
+  note: "Static, recommended-feature contract, dependency, syntax and production-build verification only. This is not database, API, browser, provider or production acceptance.",
   checks,
   failedChecks: failures.map((check) => check.name),
 };
