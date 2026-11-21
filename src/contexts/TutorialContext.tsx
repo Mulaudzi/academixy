@@ -4,6 +4,7 @@ import {ChevronLeft,ChevronRight,X} from 'lucide-react';
 import {tutorials,type Tutorial} from '@/lib/tutorials';
 import {Button} from '@/components/ui/button';
 import {TutorialContext,type TutorialState} from '@/contexts/tutorial-state';
+import {useAuth} from '@/contexts/AuthContext';
 const storageKey='academixy_active_tutorial_v1';
 
 function restored():TutorialState{
@@ -16,11 +17,12 @@ function restored():TutorialState{
 }
 
 export function TutorialProvider({children}:{children:ReactNode}){
- const navigate=useNavigate();const[state,setState]=useState<TutorialState>(restored);
- const tutorial=useMemo(()=>tutorials.find(item=>item.id===state?.tutorialId)??null,[state?.tutorialId]);
+ const navigate=useNavigate();const{user,currentViewRole}=useAuth();const[state,setState]=useState<TutorialState>(restored);
+ const tutorial=useMemo(()=>tutorials.find(item=>item.id===state?.tutorialId&&item.roles.includes(currentViewRole))??null,[currentViewRole,state?.tutorialId]);
  const step=tutorial&&state?tutorial.steps[state.step]??null:null;
+ useEffect(()=>{if(state&&(!user||!tutorial))setState(null);},[state,user,tutorial]);
  useEffect(()=>{if(state)sessionStorage.setItem(storageKey,JSON.stringify(state));else sessionStorage.removeItem(storageKey);},[state]);
- const value={active:state,start:(item:Tutorial)=>setState({tutorialId:item.id,step:0}),close:()=>setState(null)};
+ const value={active:state,start:(item:Tutorial)=>{if(user&&item.roles.includes(currentViewRole))setState({tutorialId:item.id,step:0});},close:()=>setState(null)};
  const move=(offset:number)=>setState(current=>current&&tutorial?{...current,step:Math.max(0,Math.min(tutorial.steps.length-1,current.step+offset))}:current);
  const act=()=>{
   if(!step||!tutorial)return;
