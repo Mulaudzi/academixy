@@ -8,6 +8,7 @@ require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/DomainEventService.php';
 
 class LibraryController {
     private $db;
@@ -17,6 +18,31 @@ class LibraryController {
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
         $this->auth = new AuthMiddleware();
+    }
+
+    private function validateBook(array $data,bool $create):?array {
+        if($create&&trim((string)($data['title']??''))==='')return $this->error('Title is required',422);
+        if(array_key_exists('title',$data)&&trim((string)$data['title'])==='')return $this->error('Title is required',422);
+        foreach(['title'=>255,'author'=>255,'isbn'=>20,'publisher'=>255,'category'=>100,'genre'=>100,'location'=>100,'description'=>10000]as$field=>$limit){
+            if(array_key_exists($field,$data)&&$data[$field]!==null&&(!is_string($data[$field])||mb_strlen($data[$field])>$limit))return $this->error("Invalid {$field}",422);
+        }
+        if(array_key_exists('publication_year',$data)&&$data['publication_year']!==null&&$data['publication_year']!==''){
+            $year=filter_var($data['publication_year'],FILTER_VALIDATE_INT);
+            if($year===false||$year<1000||$year>(int)date('Y')+1)return $this->error('Invalid publication year',422);
+        }
+        return null;
+    }
+
+    private function event(array $actor,string $entity,$id,string $name,array $payload,string $key):void {
+        (new DomainEventService($this->db))->append((int)$actor['school_id'],(int)$actor['user_id'],$entity,(string)$id,$name,$payload,$key);
+    }
+
+    private function borrowerExists(string $type,$id,$schoolId):bool {
+        $tables=['student'=>'students','teacher'=>'teachers'];
+        if(!isset($tables[$type]))return false;
+        $q=$this->db->prepare("SELECT 1 FROM `{$tables[$type]}` WHERE id=? AND school_id=?");
+        $q->execute([$id,$schoolId]);
+        return(bool)$q->fetchColumn();
     }
 
     public function getBooks($params = []) {
@@ -82,9 +108,11 @@ class LibraryController {
 
     public function addBook($data) {
         $user = RBACMiddleware::requirePermission('library.create');
+        if($error=$this->validateBook($data,true))return $error;
         $copies = $this->positiveCopyCount(array_key_exists('total_copies', $data) ? $data['total_copies'] : 1);
         if (empty(trim($data['title'] ?? '')) || $copies === null) return ApiResponse::error('Title and positive integer copy count are required', 422);
-        
+        $this->db->beginTransaction();
+        try {
         $sql = "INSERT INTO library_books (school_id, isbn, title, author, publisher, publication_year, category, genre, location, total_copies, available_copies, description, book_code)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
@@ -106,16 +134,19 @@ class LibraryController {
         ]);
 
         $insertId = $this->db->lastInsertId();
-        if ($insertId) {
-            return ApiResponse::wrap(['id' => $insertId], 'Book added successfully');
+        $this->event($user,'library_book',$insertId,'library.book_created',['book_id'=>(string)$insertId],"library-book:{$insertId}:created");
+        $this->db->commit();
+        return ApiResponse::wrap(['id' => $insertId], 'Book added successfully');
+        }catch(Throwable $e){
+            if($this->db->inTransaction())$this->db->rollBack();
+            throw $e;
         }
-
-        return $this->error('Failed to add book', 500);
     }
 
     public function show($id) { $user=RBACMiddleware::requirePermission('library.view');$q=$this->db->prepare('SELECT * FROM library_books WHERE id=? AND school_id=?');$q->execute([$id,$user['school_id']]);$row=$q->fetch();return $row?ApiResponse::success($row):ApiResponse::error('Book not found',404); }
     public function updateBook($id, $data) {
-        $user = RBACMiddleware::requirePermission('library.edit');
+        $user = RBACMiddleware::requirePermission('library.update');
+        if($error=$this->validateBook($data,false))return $error;
         if (array_key_exists('available_copies', $data)) {
             return $this->error('Available copies are maintained by library loans', 422);
         }
@@ -137,7 +168,7 @@ class LibraryController {
         try {
             $this->db->beginTransaction();
             // Lock the book before reading or changing stock, including metadata-only updates.
-            $q = $this->db->prepare('SELECT total_copies, available_copies FROM library_books WHERE id=? AND school_id=? FOR UPDATE');
+            $q = $this->db->prepare('SELECT total_copies, available_copies, created_at, updated_at FROM library_books WHERE id=? AND school_id=? FOR UPDATE');
             $q->execute([$id, $user['school_id']]);
             $book = $q->fetch(PDO::FETCH_ASSOC);
             if (!$book) {
@@ -161,6 +192,8 @@ class LibraryController {
             $values[] = $user['school_id'];
             $q = $this->db->prepare('UPDATE library_books SET ' . implode(', ', $fields) . ', updated_at = NOW() WHERE id=? AND school_id=?');
             $q->execute($values);
+            $changed=array_values(array_intersect(['title','author','isbn','publisher','publication_year','category','genre','location','description','total_copies'],array_keys($data)));
+            $this->event($user,'library_book',$id,'library.book_updated',['book_id'=>(string)$id,'changed_fields'=>$changed],"library-book:{$id}:updated:".hash('sha256',json_encode([$changed,$values,$book['updated_at']??$book['created_at']],JSON_THROW_ON_ERROR)));
             $this->db->commit();
             return $this->success(null, 'Book updated successfully');
         } catch (Throwable $e) {
@@ -172,97 +205,100 @@ class LibraryController {
     }
 
     public function deleteBook($id) {
-        RBACMiddleware::requirePermission('library.delete');
-        
-        $stmt = $this->db->prepare("DELETE FROM library_books WHERE id = ?");
-        if ($stmt->execute([$id])) {
+        $user=RBACMiddleware::requirePermission('library.delete');
+        $this->db->beginTransaction();
+        try{
+            $q=$this->db->prepare('SELECT id FROM library_books WHERE id=? AND school_id=? FOR UPDATE');$q->execute([$id,$user['school_id']]);
+            if(!$q->fetchColumn()){$this->db->rollBack();return $this->error('Book not found',404);}
+            $q=$this->db->prepare('SELECT COUNT(*) FROM library_issues WHERE book_id=? AND school_id=?');$q->execute([$id,$user['school_id']]);
+            if((int)$q->fetchColumn()>0){$this->db->rollBack();return $this->error('Books with circulation history cannot be deleted',409);}
+            $this->db->prepare('DELETE FROM library_books WHERE id=? AND school_id=?')->execute([$id,$user['school_id']]);
+            $this->event($user,'library_book',$id,'library.book_deleted',['book_id'=>(string)$id],"library-book:{$id}:deleted");
+            $this->db->commit();
             return $this->success(null, 'Book deleted successfully');
+        }catch(Throwable $e){
+            if($this->db->inTransaction())$this->db->rollBack();
+            return $this->error('Unable to delete book',500);
         }
-
-        return $this->error('Failed to delete book', 500);
     }
 
     public function issueBook($data) {
-        RBACMiddleware::requirePermission('library.issue');
-        
-        $user = AuthMiddleware::authenticate();
-
+        $user=RBACMiddleware::requirePermission('library.issue');
+        $bookId=filter_var($data['book_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        if($bookId===false)return $this->error('Book is required',422);
+        $type=(string)($data['borrower_type']??'');
+        if(!in_array($type,['student','teacher'],true))return $this->error('Invalid borrower type',422);
+        $idField=$type.'_id';$borrowerId=filter_var($data[$idField]??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        if($borrowerId===false||!$this->borrowerExists($type,$borrowerId,$user['school_id']))return $this->error('Borrower not found',422);
+        if($type==='student'&&!empty($data['teacher_id'])||$type==='teacher'&&!empty($data['student_id']))return $this->error('Borrower fields do not match borrower type',422);
+        $dueDate=(string)($data['due_date']??date('Y-m-d',strtotime('+14 days')));
+        $parsed=DateTimeImmutable::createFromFormat('!Y-m-d',$dueDate);
+        if(!$parsed||$parsed->format('Y-m-d')!==$dueDate)return $this->error('Invalid due date',422);
         $this->db->beginTransaction();
-        // Check book availability
-        $stmt = $this->db->prepare("SELECT available_copies FROM library_books WHERE id = ? FOR UPDATE");
-        $stmt->execute([$data['book_id']]);
-        $book = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if (!$book || $book['available_copies'] < 1) {
-            $this->db->rollBack(); return $this->error('Book not available', 409);
-        }
-
-
-
         try {
-            $dueDate = $data['due_date'] ?? date('Y-m-d', strtotime('+14 days'));
-            
+            $stmt=$this->db->prepare('SELECT available_copies FROM library_books WHERE id=? AND school_id=? FOR UPDATE');
+            $stmt->execute([$bookId,$user['school_id']]);$book=$stmt->fetch(PDO::FETCH_ASSOC);
+            if(!$book||(int)$book['available_copies']<1){$this->db->rollBack();return $this->error('Book not available',409);}
             $sql = "INSERT INTO library_issues (school_id, book_id, student_id, teacher_id, borrower_type, issue_date, due_date, issued_by)
                     VALUES (?, ?, ?, ?, ?, CURDATE(), ?, ?)";
             
             $stmt = $this->db->prepare($sql);
             $stmt->execute([
-                $data['school_id'],
-                $data['book_id'],
-                $data['student_id'] ?? null,
-                $data['teacher_id'] ?? null,
-                $data['borrower_type'],
+                $user['school_id'],
+                $bookId,
+                $type==='student'?$borrowerId:null,
+                $type==='teacher'?$borrowerId:null,
+                $type,
                 $dueDate,
                 $user['user_id']
             ]);
 
             // Update available copies
-            $stmt = $this->db->prepare("UPDATE library_books SET available_copies = available_copies - 1 WHERE id = ?");
-            $stmt->execute([$data['book_id']]);
+            $issueId=$this->db->lastInsertId();
+            $stmt = $this->db->prepare("UPDATE library_books SET available_copies = available_copies - 1 WHERE id = ? AND school_id=? AND available_copies>0");
+            $stmt->execute([$bookId,$user['school_id']]);
+            if($stmt->rowCount()!==1)throw new RuntimeException('Library stock changed');
+            $this->event($user,'library_issue',$issueId,'library.book_issued',['issue_id'=>(string)$issueId,'book_id'=>(string)$bookId,'borrower_type'=>$type,'borrower_id'=>(string)$borrowerId],"library-issue:{$issueId}:created");
 
             $this->db->commit();
             return $this->success(null, 'Book issued successfully');
 
-        } catch (Exception $e) {
-            $this->db->rollBack();
-            return $this->error($e->getMessage(), 500);
+        } catch (Throwable $e) {
+            if($this->db->inTransaction())$this->db->rollBack();
+            return $this->error('Unable to issue book; reload before retrying',409);
         }
     }
 
     public function returnBook($issueId) {
-        RBACMiddleware::requirePermission('library.return');
-        
+        $user=RBACMiddleware::requirePermission('library.return');
         $this->db->beginTransaction();
-        $stmt = $this->db->prepare("SELECT * FROM library_issues WHERE id = ? AND status = 'issued' FOR UPDATE");
-        $stmt->execute([$issueId]);
-        $issue = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if (!$issue) {
-            $this->db->rollBack(); return $this->error('Issue record not found', 404);
-        }
-
-
-
         try {
+            $stmt = $this->db->prepare("SELECT * FROM library_issues WHERE id = ? AND school_id=? AND status = 'issued' FOR UPDATE");
+            $stmt->execute([$issueId,$user['school_id']]);$issue=$stmt->fetch(PDO::FETCH_ASSOC);
+            if(!$issue){$this->db->rollBack();return $this->error('Issue record not found',404);}
             // Calculate fine if overdue
             $fine = 0;
-            if (strtotime($issue['due_date']) < time()) {
-                $daysOverdue = ceil((time() - strtotime($issue['due_date'])) / 86400);
+            $today=new DateTimeImmutable('today');$due=new DateTimeImmutable($issue['due_date']);
+            if($due<$today){
+                $daysOverdue=(int)$due->diff($today)->format('%a');
                 $fine = $daysOverdue * 5; // R5 per day
             }
 
-            $stmt = $this->db->prepare("UPDATE library_issues SET return_date = CURDATE(), fine_amount = ?, status = 'returned' WHERE id = ?");
-            $stmt->execute([$fine, $issueId]);
+            $stmt = $this->db->prepare("UPDATE library_issues SET return_date = CURDATE(), fine_amount = ?, status = 'returned' WHERE id = ? AND school_id=? AND status='issued'");
+            $stmt->execute([$fine,$issueId,$user['school_id']]);
+            if($stmt->rowCount()!==1)throw new RuntimeException('Library issue changed');
 
-            $stmt = $this->db->prepare("UPDATE library_books SET available_copies = available_copies + 1 WHERE id = ?");
-            $stmt->execute([$issue['book_id']]);
+            $stmt = $this->db->prepare("UPDATE library_books SET available_copies = available_copies + 1 WHERE id = ? AND school_id=? AND available_copies<total_copies");
+            $stmt->execute([$issue['book_id'],$user['school_id']]);
+            if($stmt->rowCount()!==1)throw new RuntimeException('Library inventory is inconsistent');
+            $this->event($user,'library_issue',$issueId,'library.book_returned',['issue_id'=>(string)$issueId,'book_id'=>(string)$issue['book_id']],"library-issue:{$issueId}:returned");
 
             $this->db->commit();
             return ApiResponse::wrap(['fine' => $fine], 'Book returned successfully');
 
-        } catch (Exception $e) {
-            $this->db->rollBack();
-            return $this->error($e->getMessage(), 500);
+        } catch (Throwable $e) {
+            if($this->db->inTransaction())$this->db->rollBack();
+            return $this->error('Unable to return book; reload before retrying',409);
         }
     }
 
@@ -299,8 +335,8 @@ class LibraryController {
     public function getIssues($params = []) {
         $user=RBACMiddleware::requirePermission('library.view');
         $sql="SELECT i.*, b.title, CONCAT(s.first_name,' ',s.last_name) AS student_name FROM library_issues i JOIN library_books b ON b.id=i.book_id LEFT JOIN students s ON s.id=i.student_id WHERE i.school_id=?";$values=[$user['school_id']];
-        if($user['role']==='student'){$sql.=' AND i.student_id IN (SELECT id FROM students WHERE user_id=?)';$values[]=$user['user_id'];}
-        if($user['role']==='teacher'){$sql.=' AND i.teacher_id IN (SELECT id FROM teachers WHERE user_id=?)';$values[]=$user['user_id'];}
+        if($user['role']==='student'){$sql.=' AND i.student_id IN (SELECT id FROM students WHERE user_id=? AND school_id=?)';$values[]=$user['user_id'];$values[]=$user['school_id'];}
+        if($user['role']==='teacher'){$sql.=' AND i.teacher_id IN (SELECT id FROM teachers WHERE user_id=? AND school_id=?)';$values[]=$user['user_id'];$values[]=$user['school_id'];}
         $q=$this->db->prepare($sql.' ORDER BY i.id DESC');$q->execute($values);return ApiResponse::success($q->fetchAll());
     }
     public function getStats($schoolId) {
@@ -326,12 +362,7 @@ class LibraryController {
     }
 
     private function generateCode() {
-        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-        $code = '';
-        for ($i = 0; $i < 13; $i++) {
-            $code .= $chars[rand(0, strlen($chars) - 1)];
-        }
-        return $code;
+        return substr(bin2hex(random_bytes(7)),0,13);
     }
 
     private function success($data, $message = 'Success') {
