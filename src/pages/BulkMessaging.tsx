@@ -38,6 +38,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 import api from "@/lib/api";
+import {schoolTerminology} from '@/lib/schoolProfile';
 
 interface RecipientOption {
   entity_code?: string;
@@ -65,7 +66,8 @@ interface Recipient {
 }
 
 const BulkMessaging = () => {
-  const { currentViewRole } = useAuth();
+  const { currentViewRole,user } = useAuth();
+  const terms=schoolTerminology(user?.school_type);
   const navigate = useNavigate();
   const { toast } = useToast();
 
@@ -622,9 +624,9 @@ const BulkMessaging = () => {
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       <School className="w-5 h-5" />
-                      Select Classes
+                      Select {terms.classPlural}
                     </CardTitle>
-                    <CardDescription>Choose one or more classes</CardDescription>
+                    <CardDescription>Choose one or more {terms.classPlural.toLowerCase()}</CardDescription>
                   </CardHeader>
                   <CardContent>
                     <ScrollArea className="h-[300px]">
@@ -649,7 +651,7 @@ const BulkMessaging = () => {
                       </div>
                     </ScrollArea>
                     {classes.length === 0 && (
-                      <p className="text-muted-foreground text-center py-8">No classes found</p>
+                      <p className="text-muted-foreground text-center py-8">No {terms.classPlural.toLowerCase()} found</p>
                     )}
                   </CardContent>
                 </Card>

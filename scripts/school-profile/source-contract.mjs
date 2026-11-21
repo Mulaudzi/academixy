@@ -22,7 +22,8 @@ const pdfText=await read('src/lib/pdfText.ts');
 const pdfProposals=await read('src/lib/schoolDocumentProposals.ts');
 const settingsValidator=await read('api/services/SchoolSettingsValidator.php');
 const authProvider=await read('src/contexts/AuthProvider.tsx');
-const resourcePages=await Promise.all(['Students','Classes','Subjects','Parents','Dashboard'].map(name=>read(`src/pages/${name}.tsx`)));
+const resourcePages=await Promise.all(['Students','Classes','Subjects','Teachers','Parents','Dashboard'].map(name=>read(`src/pages/${name}.tsx`)));
+const contactPages=await Promise.all(['src/pages/Communications/Contacts.tsx','src/pages/BulkMessaging.tsx'].map(read));
 for(const [name,source,parts] of [
   ['registration',registration,['RegistrationValidator::validate','school_type']],
   ['auth',auth,['s.school_type',"SELECT s.id,s.name,s.school_type"]],
@@ -38,4 +39,5 @@ for(const guard of ['Website must be a valid http or https URL','Year founded mu
 if(!pdfReview.includes('readTextPdf')||!pdfText.includes("item.hasEOL?'\\n':' '")||!pdfProposals.includes('schoolDocumentProposals')) throw Error('Line-preserving PDF proposal extraction is missing');
 if(!settingsUi.includes('await refreshUser?.()')||!authProvider.includes('const refreshUser = useCallback')||!authProvider.includes('setAvailableSchools'))throw Error('Saved branding and school type do not refresh the active UI');
 if(!resourcePages.every(source=>source.includes('schoolTerminology')))throw Error('Core directory pages do not apply school-type terminology');
+if(!contactPages.every(source=>source.includes('schoolTerminology')))throw Error('Communication recipient pages do not apply school-type terminology');
 console.log('school profile source contract: PASS');

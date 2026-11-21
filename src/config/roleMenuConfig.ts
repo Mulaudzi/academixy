@@ -493,6 +493,7 @@ export const getMenuItemsForRole = (role: UserRole, schoolType?: SchoolType | nu
     Students: terms.learnerPlural,
     "My Students": `My ${terms.learnerPlural}`,
     "Class Students": `${terms.classSingular} ${terms.learnerPlural}`,
+    Teachers: terms.educatorPlural,
     Parents: terms.guardianPlural,
     Classes: terms.classPlural,
     "My Classes": `My ${terms.classPlural}`,

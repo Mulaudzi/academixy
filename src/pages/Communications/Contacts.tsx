@@ -18,6 +18,8 @@ import {
 import { PageErrorBoundary } from '@/components/errors/PageErrorBoundary';
 import { PageLoadingFallback } from '@/components/errors/PageLoadingFallback';
 import {useRequestLease} from '@/hooks/useRequestLease';
+import {useAuth} from '@/contexts/AuthContext';
+import {schoolTerminology} from '@/lib/schoolProfile';
 
 interface Contact {
   id: number;
@@ -39,6 +41,8 @@ interface ContactGroup {
 }
 
 export default function ContactsPage() {
+  const {user}=useAuth();
+  const terms=schoolTerminology(user?.school_type);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [groups, setGroups] = useState<ContactGroup[]>([]);
   const [loading, setLoading] = useState(false);
@@ -225,7 +229,7 @@ export default function ContactsPage() {
           </Card>
           <Card className="border-border">
             <CardContent className="p-6">
-              <p className="text-muted-foreground text-sm mb-2">Parents</p>
+              <p className="text-muted-foreground text-sm mb-2">{terms.guardianPlural}</p>
               <p className="text-3xl font-bold text-foreground">{contacts.filter(c => c.contact_type === 'parent').length}</p>
             </CardContent>
           </Card>
@@ -278,8 +282,8 @@ export default function ContactsPage() {
             className="h-10 rounded-md border border-input bg-background px-3 text-sm text-foreground"
           >
             <option value="all">All types</option>
-            <option value="parent">Parents</option>
-            <option value="student">Students</option>
+            <option value="parent">{terms.guardianPlural}</option>
+            <option value="student">{terms.learnerPlural}</option>
             <option value="staff">Staff</option>
             <option value="external">External</option>
           </select>
