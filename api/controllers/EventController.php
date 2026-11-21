@@ -8,9 +8,13 @@ require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/DomainEventService.php';
 
 class EventController {
     private $db;
+    private const TYPES = ['academic', 'sports', 'cultural', 'meeting', 'holiday', 'exam', 'other'];
+    private const STATUSES = ['scheduled', 'ongoing', 'completed', 'cancelled'];
+    private const AUDIENCES = ['student', 'parent', 'teacher', 'staff', 'driver', 'admin'];
 
     public function __construct() {
         $this->db = getDB();
@@ -56,12 +60,8 @@ class EventController {
     public function store($data) {
         $payload = RBACMiddleware::requirePermission('events.create');
 
-        $required = ['title', 'start_date'];
-        foreach ($required as $field) {
-            if (empty($data[$field])) {
-                return $this->error("$field is required", 400);
-            }
-        }
+        $error = $this->validate($data, false);
+        if ($error) return $error;
 
         $stmt = $this->db->prepare("
             INSERT INTO events (
@@ -72,26 +72,37 @@ class EventController {
         ");
         
         $targetAudience = json_encode($data['target_audience'] ?? []);
-        $stmt->execute([
-            $payload['school_id'],
-            $data['title'],
-            $data['description'] ?? null,
-            $data['event_type'] ?? 'other',
-            $data['start_date'],
-            $data['end_date'] ?? $data['start_date'],
-            $data['start_time'] ?? null,
-            $data['end_time'] ?? null,
-            $data['location'] ?? null,
-            $data['is_all_day'] ?? 0,
-            $data['is_public'] ?? 1,
-            $targetAudience,
-            $this->generateCode(),
-            $payload['user_id']
-        ]);
+        $this->db->beginTransaction();
+        try {
+            $stmt->execute([
+                $payload['school_id'],
+                trim($data['title']),
+                isset($data['description']) ? trim((string)$data['description']) : null,
+                $data['event_type'] ?? 'other',
+                $data['start_date'],
+                $data['end_date'] ?? $data['start_date'],
+                $data['start_time'] ?? null,
+                $data['end_time'] ?? null,
+                isset($data['location']) ? trim((string)$data['location']) : null,
+                !empty($data['is_all_day']) ? 1 : 0,
+                array_key_exists('is_public', $data) && !$data['is_public'] ? 0 : 1,
+                $targetAudience,
+                $this->generateCode(),
+                $payload['user_id']
+            ]);
 
-        $eventId = $this->db->lastInsertId();
-        
-        $this->logAudit($payload['user_id'], 'event_create', "Created event: {$data['title']}");
+            $eventId = (int)$this->db->lastInsertId();
+            $this->logAudit($payload['user_id'], 'event_create', "Created event ID: {$eventId}");
+            (new DomainEventService($this->db))->append(
+                (int)$payload['school_id'], (int)$payload['user_id'], 'event', (string)$eventId,
+                'event.created', ['event_id'=>(string)$eventId, 'status'=>'scheduled', 'event_type'=>$data['event_type'] ?? 'other'],
+                "event:{$eventId}:created"
+            );
+            $this->db->commit();
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
 
         // Fetch and return the created event with code
         $stmt = $this->db->prepare("SELECT * FROM events WHERE id = ? AND school_id = ?");
@@ -111,6 +122,9 @@ class EventController {
         if (!$event) {
             return $this->error('Event not found', 404);
         }
+        if ($event['status'] === 'cancelled') return $this->error('Cancelled events cannot be edited', 409);
+        $error = $this->validate(array_merge($event, $data), false);
+        if ($error) return $error;
 
         $fields = [];
         $values = [];
@@ -136,10 +150,21 @@ class EventController {
         $values[] = $id;
         $values[] = $payload['school_id'];
 
-        $stmt = $this->db->prepare("UPDATE events SET " . implode(", ", $fields) . " WHERE id = ? AND school_id = ?");
-        $stmt->execute($values);
-
-        $this->logAudit($payload['user_id'], 'event_update', "Updated event ID: {$id}");
+        $this->db->beginTransaction();
+        try {
+            $stmt = $this->db->prepare("UPDATE events SET " . implode(", ", $fields) . " WHERE id = ? AND school_id = ?");
+            $stmt->execute($values);
+            $this->logAudit($payload['user_id'], 'event_update', "Updated event ID: {$id}");
+            (new DomainEventService($this->db))->append(
+                (int)$payload['school_id'], (int)$payload['user_id'], 'event', (string)$id,
+                'event.updated', ['event_id'=>(string)$id, 'changed_fields'=>array_values(array_intersect(array_keys($data), [...$allowedFields, 'target_audience']))],
+                "event:{$id}:updated:" . bin2hex(random_bytes(8))
+            );
+            $this->db->commit();
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
 
         return $this->success(null, 'Event updated successfully');
     }
@@ -155,17 +180,30 @@ class EventController {
             return $this->error('Event not found', 404);
         }
 
-        $stmt = $this->db->prepare("DELETE FROM events WHERE id = ? AND school_id = ?");
-        $stmt->execute([$id, $payload['school_id']]);
+        if ($event['status'] === 'cancelled') return $this->success(null, 'Event is already cancelled');
+        $this->db->beginTransaction();
+        try {
+            $stmt = $this->db->prepare("UPDATE events SET status = 'cancelled', updated_at = NOW() WHERE id = ? AND school_id = ?");
+            $stmt->execute([$id, $payload['school_id']]);
+            $this->logAudit($payload['user_id'], 'event_cancel', "Cancelled event ID: {$id}");
+            (new DomainEventService($this->db))->append(
+                (int)$payload['school_id'], (int)$payload['user_id'], 'event', (string)$id,
+                'event.archived', ['event_id'=>(string)$id, 'status'=>'cancelled'],
+                "event:{$id}:archived"
+            );
+            $this->db->commit();
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
 
-        $this->logAudit($payload['user_id'], 'event_delete', "Deleted event: {$event['title']}");
-
-        return $this->success(null, 'Event deleted successfully');
+        return $this->success(null, 'Event cancelled successfully');
     }
 
     public function getUpcoming($schoolId = null, $limit = 10) {
         $payload = RBACMiddleware::requirePermission('events.view');
-        $schoolId = $schoolId ?? $payload['school_id'];
+        $schoolId = $payload['school_id'];
+        $limit = max(1, min((int)$limit, 100));
         
         $stmt = $this->db->prepare("
             SELECT * FROM events 
@@ -221,6 +259,27 @@ class EventController {
             $code .= $chars[rand(0, strlen($chars) - 1)];
         }
         return $code;
+    }
+
+    private function validate(array $data, bool $partial): ?array {
+        if (!$partial && trim((string)($data['title'] ?? '')) === '') return $this->error('title is required', 422);
+        if (!$partial && trim((string)($data['start_date'] ?? '')) === '') return $this->error('start_date is required', 422);
+        if (isset($data['title']) && (trim((string)$data['title']) === '' || mb_strlen(trim((string)$data['title'])) > 255)) return $this->error('title must be between 1 and 255 characters', 422);
+        foreach (['description'=>10000, 'location'=>255] as $field=>$limit) if (isset($data[$field]) && mb_strlen((string)$data[$field]) > $limit) return $this->error("{$field} is too long", 422);
+        if (isset($data['event_type']) && !in_array($data['event_type'], self::TYPES, true)) return $this->error('Invalid event type', 422);
+        if (isset($data['status']) && !in_array($data['status'], self::STATUSES, true)) return $this->error('Invalid event status', 422);
+        foreach (['start_date', 'end_date'] as $field) if (isset($data[$field]) && !$this->validDate((string)$data[$field])) return $this->error("{$field} must use YYYY-MM-DD", 422);
+        if (isset($data['start_date'], $data['end_date']) && $data['end_date'] < $data['start_date']) return $this->error('end_date cannot be before start_date', 422);
+        if (isset($data['target_audience'])) {
+            if (!is_array($data['target_audience']) || count($data['target_audience']) > count(self::AUDIENCES)) return $this->error('Invalid target audience', 422);
+            foreach ($data['target_audience'] as $audience) if (!is_string($audience) || !in_array($audience, self::AUDIENCES, true)) return $this->error('Invalid target audience', 422);
+        }
+        return null;
+    }
+
+    private function validDate(string $value): bool {
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+        return $date && $date->format('Y-m-d') === $value;
     }
 
     private function logAudit($userId, $action, $details) {
