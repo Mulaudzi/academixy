@@ -10,6 +10,7 @@ require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/ExamGradeWriter.php';
+require_once __DIR__ . '/../services/DomainEventService.php';
 
 class ExamController {
     private $db;
@@ -109,17 +110,19 @@ class ExamController {
     }
 
     public function store($data) {
-        RBACMiddleware::requirePermission('exams.create');
+        $actor=RBACMiddleware::requirePermission('exams.create');
         
-        $required = ['name', 'exam_type', 'subject_id', 'class_id', 'date', 'total_marks', 'school_id'];
+        $required = ['name', 'exam_type', 'subject_id', 'class_id', 'date', 'total_marks'];
         foreach ($required as $field) {
             if (empty($data[$field])) {
                 return $this->error("Field '{$field}' is required", 400);
             }
         }
 
-        $user = AuthMiddleware::authenticate();
+        if(!in_array($data['status']??'scheduled',['scheduled','ongoing','completed','cancelled'],true))return $this->error('Invalid exam status',422);
+        if(!$this->validContext($data,(int)$actor['school_id'],(int)$actor['user_id'],(string)$actor['role']))return $this->error('Subject or class is not available to this user',422);
 
+        $result=(new ExamGradeWriter($this->db,$actor))->transaction(function()use($data,$actor){
         $sql = "INSERT INTO exams (school_id, name, exam_type, subject_id, class_id, date, 
                 start_time, end_time, total_marks, passing_marks, term, academic_year, 
                 exam_code, instructions, status, created_by)
@@ -127,7 +130,7 @@ class ExamController {
         
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
-            $data['school_id'],
+            $actor['school_id'],
             $data['name'],
             $data['exam_type'],
             $data['subject_id'],
@@ -142,19 +145,24 @@ class ExamController {
             $this->generateCode(),
             $data['instructions'] ?? null,
             $data['status'] ?? 'scheduled',
-            $user['user_id']
+            $actor['user_id']
         ]);
 
         $insertId = $this->db->lastInsertId();
-        if ($insertId) {
-            return $this->show($insertId);
-        }
-
-        return $this->error('Failed to create exam', 500);
+        if (!$insertId)return $this->error('Failed to create exam', 500);
+        (new DomainEventService($this->db))->append(
+            (int)$actor['school_id'],(int)$actor['user_id'],'exam',(string)$insertId,'exam.created',
+            ['exam_id'=>(string)$insertId,'class_id'=>(string)$data['class_id'],'subject_id'=>(string)$data['subject_id'],'status'=>(string)($data['status']??'scheduled')],
+            "exam:{$insertId}:created"
+        );
+        return $this->success(['id'=>(string)$insertId],'Exam created successfully');
+        });
+        return ($result['success']??false)?$this->show($result['data']['id']):$result;
     }
 
     public function update($id, $data) {
         $actor=RBACMiddleware::requirePermission('exams.update');
+        if(isset($data['status'])&&!in_array($data['status'],['scheduled','ongoing','completed','cancelled'],true))return $this->error('Invalid exam status',422);
         return (new ExamGradeWriter($this->db,$actor))->transaction(function()use($id,$data,$actor){
         
         $stmt = $this->db->prepare("SELECT * FROM exams WHERE id = ? AND school_id = ? FOR UPDATE");
@@ -197,6 +205,12 @@ class ExamController {
         $stmt = $this->db->prepare($sql);
 
         if ($stmt->execute($values)) {
+            $event=(($current['status']??null)!=='completed'&&($data['status']??null)==='completed')?'exam.completed':'exam.updated';
+            (new DomainEventService($this->db))->append(
+                (int)$actor['school_id'],(int)$actor['user_id'],'exam',(string)$id,$event,
+                ['exam_id'=>(string)$id,'changed_fields'=>array_values(array_keys(array_intersect_key($data,array_flip($allowedFields)))),'status'=>(string)($data['status']??$current['status'])],
+                "exam:{$id}:{$event}:".bin2hex(random_bytes(8))
+            );
             return $this->show($id);
         }
 
@@ -205,20 +219,35 @@ class ExamController {
     }
 
     public function destroy($id) {
-        RBACMiddleware::requirePermission('exams.delete');
-        
-        $stmt = $this->db->prepare("DELETE FROM exams WHERE id = ?");
-
-        if ($stmt->execute([$id])) {
-            return $this->success(null, 'Exam deleted successfully');
-        }
-
-        return $this->error('Failed to delete exam', 500);
+        $actor=RBACMiddleware::requirePermission('exams.delete');
+        return (new ExamGradeWriter($this->db,$actor))->transaction(function()use($id,$actor){
+            $stmt=$this->db->prepare('SELECT id,status FROM exams WHERE id=? AND school_id=? FOR UPDATE');
+            $stmt->execute([$id,$actor['school_id']]);$exam=$stmt->fetch(PDO::FETCH_ASSOC);
+            if(!$exam)return $this->error('Exam not found',404);
+            if($exam['status']!=='cancelled'){
+                $this->db->prepare("UPDATE exams SET status='cancelled',updated_at=NOW() WHERE id=? AND school_id=?")->execute([$id,$actor['school_id']]);
+                (new DomainEventService($this->db))->append(
+                    (int)$actor['school_id'],(int)$actor['user_id'],'exam',(string)$id,'exam.archived',
+                    ['exam_id'=>(string)$id,'previous_status'=>(string)$exam['status']],"exam:{$id}:archived"
+                );
+            }
+            return $this->success(null,'Exam archived successfully');
+        });
     }
 
     public function enterMarks($examId, $data) {
         RBACMiddleware::requirePermission('grades.create');
         return (new ExamGradeWriter($this->db,AuthMiddleware::authenticate()))->batch($examId,$data);
+    }
+
+    private function validContext(array $data,int $schoolId,int $userId,string $role):bool {
+        $sql='SELECT 1 FROM subjects s JOIN classes c ON c.school_id=s.school_id WHERE s.id=? AND c.id=? AND s.school_id=?';
+        $values=[$data['subject_id'],$data['class_id'],$schoolId];
+        if($role==='teacher'){
+            $sql.=' AND EXISTS(SELECT 1 FROM teachers t JOIN teacher_classes tc ON tc.teacher_id=t.id JOIN teacher_subjects ts ON ts.teacher_id=t.id WHERE t.user_id=? AND tc.class_id=c.id AND ts.subject_id=s.id)';
+            $values[]=$userId;
+        }
+        $stmt=$this->db->prepare($sql);$stmt->execute($values);return(bool)$stmt->fetchColumn();
     }
 
     private function calculateGrade($percentage) {

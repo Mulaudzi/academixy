@@ -1,6 +1,7 @@
 <?php
 /** Shared exam-score contract. Existing ambiguous results are never adjudicated here. */
 require_once __DIR__.'/ApiResponse.php';
+require_once __DIR__.'/DomainEventService.php';
 class GradeWriteFailure extends RuntimeException {
     public function __construct(string $message,public int $status=422){parent::__construct($message);}
 }
@@ -86,10 +87,20 @@ class ExamGradeWriter {
             if(array_key_exists('remarks',$mark)){$remarks=', remarks=?';$values[]=$mark['remarks'];}
             $values[]=$existing['id'];$values[]=$this->actor['school_id'];
             $this->db->prepare("UPDATE grades SET marks_obtained=?,percentage=?,grade_letter=?,graded_by=?,updated_at=NOW(){$remarks} WHERE id=? AND school_id=?")->execute($values);
-            return (int)$existing['id'];
+            $id=(int)$existing['id'];
+            $this->event($id,$exam,(int)$mark['student_id'],'grade.updated',"grade:{$id}:updated:".bin2hex(random_bytes(8)));
+            return $id;
         }
         $this->db->prepare('INSERT INTO grades(school_id,student_id,exam_id,subject_id,class_id,marks_obtained,percentage,grade_letter,remarks,term,academic_year,graded_by,grade_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([$this->actor['school_id'],$mark['student_id'],$exam['id'],$exam['subject_id'],$exam['class_id'],$score,$percentage,$letter,$mark['remarks']??null,$exam['term'],$exam['academic_year'],$this->actor['user_id'],substr(bin2hex(random_bytes(7)),0,13)]);
-        return (int)$this->db->lastInsertId();
+        $id=(int)$this->db->lastInsertId();
+        $this->event($id,$exam,(int)$mark['student_id'],'grade.created',"grade:{$id}:created");
+        return $id;
+    }
+    private function event(int $id,array $exam,int $student,string $type,string $key):void {
+        (new DomainEventService($this->db))->append(
+            (int)$this->actor['school_id'],(int)$this->actor['user_id'],'grade',(string)$id,$type,
+            ['grade_id'=>(string)$id,'exam_id'=>(string)$exam['id'],'student_id'=>(string)$student,'class_id'=>(string)$exam['class_id'],'subject_id'=>(string)$exam['subject_id']],$key
+        );
     }
     public static function remarks(array $data):void {
         if(array_key_exists('remarks',$data)&&$data['remarks']!==null&&(!is_string($data['remarks'])||strlen($data['remarks'])>65535))throw new GradeWriteFailure('Remarks must be text of at most 65535 bytes');

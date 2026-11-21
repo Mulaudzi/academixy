@@ -10,6 +10,7 @@ require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/ExamGradeWriter.php';
+require_once __DIR__ . '/../services/DomainEventService.php';
 
 class GradeController {
     private $db;
@@ -158,6 +159,7 @@ class GradeController {
                 if(!is_scalar($pct)||is_bool($pct)||!is_numeric($pct)||(float)$pct<0||(float)$pct>100||(float)$pct!=round((float)$pct,2))throw new GradeWriteFailure('Percentage must be between zero and 100 with at most two decimal places');
                 $q=$this->db->prepare('INSERT INTO grades(school_id,student_id,subject_id,class_id,marks_obtained,percentage,grade_letter,remarks,term,academic_year,graded_by,grade_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');
                 $q->execute([$actor['school_id'],$data['student_id'],$data['subject_id'],$data['class_id'],$score,$pct,ExamGradeWriter::letter((float)$pct),$data['remarks']??null,$data['term']??1,$data['academic_year']??date('Y'),$actor['user_id'],$this->generateCode()]);$id=$this->db->lastInsertId();
+                $this->event($actor,(int)$id,$data,'grade.created',"grade:{$id}:created");
             }
             return $this->show($id);
         });
@@ -184,36 +186,31 @@ class GradeController {
                 [$score]=ExamGradeWriter::score($data['marks_obtained']??$current['marks_obtained'],9999.99);$pct=$data['percentage']??$current['percentage']??0;
                 if(!is_scalar($pct)||is_bool($pct)||!is_numeric($pct)||(float)$pct<0||(float)$pct>100||(float)$pct!=round((float)$pct,2))throw new GradeWriteFailure('Percentage must be between zero and 100 with at most two decimal places');
                 $this->db->prepare('UPDATE grades SET marks_obtained=?,percentage=?,grade_letter=?,remarks=?,graded_by=?,updated_at=NOW() WHERE id=? AND school_id=?')->execute([$score,$pct,ExamGradeWriter::letter((float)$pct),array_key_exists('remarks',$data)?$data['remarks']:$current['remarks'],$actor['user_id'],$id,$actor['school_id']]);
+                $this->event($actor,(int)$id,$current,'grade.updated',"grade:{$id}:updated:".bin2hex(random_bytes(8)));
             }
             return $this->show($id);
         });
     }
 
     public function destroy($id) {
-        $payload = RBACMiddleware::requirePermission('grades.delete');
-        
-        // CRITICAL: Verify grade exists and belongs to user's school
-        $stmt = $this->db->prepare("SELECT * FROM grades WHERE id = ? AND school_id = ?");
-        $stmt->execute([$id, $payload['school_id']]);
-        $grade = $stmt->fetch();
-        
-        if (!$grade) {
-            return $this->error('Grade not found or access denied', 404);
-        }
+        $actor=RBACMiddleware::requirePermission('grades.delete');$writer=new ExamGradeWriter($this->db,$actor);
+        return $writer->transaction(function()use($id,$actor){
+            $stmt=$this->db->prepare('SELECT * FROM grades WHERE id=? AND school_id=? FOR UPDATE');
+            $stmt->execute([$id,$actor['school_id']]);$grade=$stmt->fetch(PDO::FETCH_ASSOC);
+            if(!$grade)return $this->error('Grade not found or access denied',404);
+            if(($grade['status']??null)!=='deleted'){
+                $this->db->prepare("UPDATE grades SET status='deleted',updated_at=NOW() WHERE id=? AND school_id=?")->execute([$id,$actor['school_id']]);
+                $this->event($actor,(int)$id,$grade,'grade.archived',"grade:{$id}:archived");
+            }
+            return $this->success(null,'Grade archived successfully');
+        });
+    }
 
-        // CRITICAL: Only admin/principal can delete grades, or teacher who created it
-        if ($payload['role'] === ROLE_TEACHER && $grade['graded_by'] !== $payload['user_id']) {
-            return $this->error('Can only delete grades you created', 403);
-        }
-
-        // CRITICAL: Use soft delete (status = 'deleted') instead of hard delete
-        $stmt = $this->db->prepare("UPDATE grades SET status = 'deleted', updated_at = NOW() WHERE id = ?");
-
-        if ($stmt->execute([$id])) {
-            return $this->success(null, 'Grade deleted successfully');
-        }
-
-        return $this->error('Failed to delete grade', 500);
+    private function event(array $actor,int $id,array $record,string $type,string $key):void {
+        (new DomainEventService($this->db))->append(
+            (int)$actor['school_id'],(int)$actor['user_id'],'grade',(string)$id,$type,
+            ['grade_id'=>(string)$id,'exam_id'=>isset($record['exam_id'])?(string)$record['exam_id']:null,'student_id'=>(string)$record['student_id'],'class_id'=>(string)$record['class_id'],'subject_id'=>(string)$record['subject_id']],$key
+        );
     }
 
     public function getStudentReport($studentId, $params = []) {
