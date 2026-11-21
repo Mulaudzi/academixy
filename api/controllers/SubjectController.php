@@ -9,6 +9,7 @@ require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/DomainEventService.php';
 
 class SubjectController {
     private $db;
@@ -65,9 +66,9 @@ class SubjectController {
         $sql = "SELECT t.id, t.first_name, t.last_name, t.employee_id
                 FROM teachers t
                 INNER JOIN teacher_subjects ts ON t.id = ts.teacher_id
-                WHERE ts.subject_id = ?";
+                WHERE ts.subject_id = ? AND t.school_id = ?";
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$id]);
+        $stmt->execute([$id, $payload['school_id']]);
         $subject['teachers'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return ApiResponse::wrap($subject, 'subjects');
@@ -83,27 +84,28 @@ class SubjectController {
             }
         }
 
-        $sql = "INSERT INTO subjects (school_id, name, code, subject_code, description, credits, is_elective, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-        
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute([
-            $payload['school_id'],
-            $data['name'],
-            $data['code'] ?? null,
-            $this->generateCode(),
-            $data['description'] ?? null,
-            $data['credits'] ?? 1,
-            (int)($data['is_elective'] ?? false),
-            $data['status'] ?? 'active'
-        ]);
-
-        $insertId = $this->db->lastInsertId();
-        if ($insertId) {
+        $this->db->beginTransaction();
+        try {
+            $sql = "INSERT INTO subjects (school_id, name, code, subject_code, description, credits, is_elective, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+            $subjectCode=$this->generateCode();
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute([
+                $payload['school_id'], $data['name'], $data['code'] ?? null, $subjectCode,
+                $data['description'] ?? null, $data['credits'] ?? 1,
+                (int)($data['is_elective'] ?? false), $data['status'] ?? 'active'
+            ]);
+            $insertId=(int)$this->db->lastInsertId();
+            (new DomainEventService($this->db))->append(
+                (int)$payload['school_id'],(int)$payload['user_id'],'subject',(string)$insertId,'subject.created',
+                ['subject_id'=>$insertId,'subject_code'=>$subjectCode,'source'=>'manual'],"subject:$insertId:created"
+            );
+            $this->db->commit();
             return $this->show($insertId);
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
         }
-
-        return $this->error('Failed to create subject', 500);
     }
 
     public function update($id, $data) {
@@ -131,54 +133,75 @@ class SubjectController {
             return $this->error('No valid fields to update', 400);
         }
 
-        $values[] = $id;
-
-        $sql = "UPDATE subjects SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ?";
-        $stmt = $this->db->prepare($sql);
-        
-        if ($stmt->execute($values)) {
+        $this->db->beginTransaction();
+        try {
+            $values[]=$id;$values[]=$payload['school_id'];
+            $sql = "UPDATE subjects SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ? AND school_id = ?";
+            $stmt=$this->db->prepare($sql);$stmt->execute($values);
+            (new DomainEventService($this->db))->append(
+                (int)$payload['school_id'],(int)$payload['user_id'],'subject',(string)$id,'subject.updated',
+                ['subject_id'=>(int)$id,'changed_fields'=>array_values(array_keys(array_intersect_key($data,array_flip($allowedFields))))],
+                'subject:'.$id.':updated:'.bin2hex(random_bytes(8))
+            );
+            $this->db->commit();
             return $this->show($id);
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
         }
-
-        return $this->error('Failed to update subject', 500);
     }
 
     public function destroy($id) {
-        RBACMiddleware::requirePermission('subjects.delete');
-        
-        $stmt = $this->db->prepare("DELETE FROM subjects WHERE id = ?");
-        
-        if ($stmt->execute([$id])) {
-            return $this->success(null, 'Subject deleted successfully');
+        $payload=RBACMiddleware::requirePermission('subjects.delete');
+        $stmt=$this->db->prepare('SELECT id FROM subjects WHERE id=? AND school_id=?');$stmt->execute([$id,$payload['school_id']]);
+        if(!$stmt->fetchColumn())return $this->error('Subject not found',404);
+        $this->db->beginTransaction();
+        try {
+            $this->db->prepare("UPDATE subjects SET status='inactive',updated_at=NOW() WHERE id=? AND school_id=?")->execute([$id,$payload['school_id']]);
+            (new DomainEventService($this->db))->append(
+                (int)$payload['school_id'],(int)$payload['user_id'],'subject',(string)$id,'subject.archived',
+                ['subject_id'=>(int)$id],"subject:$id:archived"
+            );
+            $this->db->commit();
+            return $this->success(null,'Subject archived successfully');
+        } catch (Throwable $e) {
+            if($this->db->inTransaction())$this->db->rollBack();
+            throw $e;
         }
-
-        return $this->error('Failed to delete subject', 500);
     }
 
     public function assignTeacher($subjectId, $teacherId) {
-        RBACMiddleware::requirePermission('subjects.update');
-        
-        $sql = "INSERT IGNORE INTO teacher_subjects (teacher_id, subject_id) VALUES (?, ?)";
-        $stmt = $this->db->prepare($sql);
-
-        if ($stmt->execute([$teacherId, $subjectId])) {
-            return $this->success(null, 'Teacher assigned successfully');
-        }
-
-        return $this->error('Failed to assign teacher', 500);
+        $payload=RBACMiddleware::requirePermission('subjects.update');
+        if(!$this->sameSchoolPair($subjectId,$teacherId,(int)$payload['school_id']))return $this->error('Subject or teacher not found',404);
+        $this->db->beginTransaction();
+        try {
+            $stmt=$this->db->prepare('INSERT IGNORE INTO teacher_subjects (teacher_id, subject_id) VALUES (?, ?)');$stmt->execute([$teacherId,$subjectId]);
+            if($stmt->rowCount())(new DomainEventService($this->db))->append(
+                (int)$payload['school_id'],(int)$payload['user_id'],'subject',(string)$subjectId,'subject.teacher_assigned',
+                ['subject_id'=>(int)$subjectId,'teacher_id'=>(int)$teacherId],"subject:$subjectId:teacher:$teacherId:assigned"
+            );
+            $this->db->commit();return $this->success(null,'Teacher assigned successfully');
+        } catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
 
     public function removeTeacher($subjectId, $teacherId) {
-        RBACMiddleware::requirePermission('subjects.update');
-        
-        $sql = "DELETE FROM teacher_subjects WHERE teacher_id = ? AND subject_id = ?";
-        $stmt = $this->db->prepare($sql);
+        $payload=RBACMiddleware::requirePermission('subjects.update');
+        if(!$this->sameSchoolPair($subjectId,$teacherId,(int)$payload['school_id']))return $this->error('Subject or teacher not found',404);
+        $this->db->beginTransaction();
+        try {
+            $stmt=$this->db->prepare('DELETE FROM teacher_subjects WHERE teacher_id=? AND subject_id=?');$stmt->execute([$teacherId,$subjectId]);
+            if($stmt->rowCount())(new DomainEventService($this->db))->append(
+                (int)$payload['school_id'],(int)$payload['user_id'],'subject',(string)$subjectId,'subject.teacher_removed',
+                ['subject_id'=>(int)$subjectId,'teacher_id'=>(int)$teacherId],
+                'subject:'.$subjectId.':teacher:'.$teacherId.':removed:'.bin2hex(random_bytes(8))
+            );
+            $this->db->commit();return $this->success(null,'Teacher removed successfully');
+        } catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+    }
 
-        if ($stmt->execute([$teacherId, $subjectId])) {
-            return $this->success(null, 'Teacher removed successfully');
-        }
-
-        return $this->error('Failed to remove teacher', 500);
+    private function sameSchoolPair($subjectId,$teacherId,int $schoolId): bool {
+        $stmt=$this->db->prepare('SELECT 1 FROM subjects s JOIN teachers t ON t.school_id=s.school_id WHERE s.id=? AND t.id=? AND s.school_id=?');
+        $stmt->execute([$subjectId,$teacherId,$schoolId]);return (bool)$stmt->fetchColumn();
     }
 
     private function generateCode() {
