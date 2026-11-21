@@ -97,38 +97,26 @@ export default function Notifications() {
 
   const handleDelete = async (id: string) => {
     try {
-      // Call delete endpoint if available
-      const response = await api.request(`/notifications/${id}`, { method: 'DELETE' });
+      const response = await api.deleteNotification(id);
       if (response && response.success) {
-        const updated = notifications.filter((n) => n.id !== id);
-        setNotifications(updated);
-        toast.success("Notification deleted");
-      } else {
-        // Fallback: just remove from local state
         const updated = notifications.filter((n) => n.id !== id);
         setNotifications(updated);
         toast.success("Notification deleted");
       }
     } catch (error) {
-      // Fallback: just remove from local state
-      const updated = notifications.filter((n) => n.id !== id);
-      setNotifications(updated);
-      toast.success("Notification deleted");
+      console.error("Failed to delete notification:",error);
+      toast.error("Failed to delete notification");
     }
   };
 
   const handleClearAll = async () => {
     try {
-      // Delete each notification
-      for (const notification of notifications) {
-        await api.request(`/notifications/${notification.id}`, { method: 'DELETE' }).catch(() => {});
-      }
+      await api.clearNotifications();
       setNotifications([]);
       toast.success("All notifications cleared");
     } catch (error) {
       console.error("Error clearing notifications:", error);
-      setNotifications([]);
-      toast.success("All notifications cleared");
+      toast.error("Failed to clear notifications");
     }
   };
 

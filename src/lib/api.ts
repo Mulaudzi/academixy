@@ -913,6 +913,8 @@ class ApiService {
   async markAllNotificationsRead() {
     return this.request('/notifications/read-all', { method: 'POST' });
   }
+  async deleteNotification(id:number|string){return this.delete(`/notifications/${id}`);}
+  async clearNotifications(){return this.delete('/notifications');}
 
   // Setup/Seed
   async seedDatabase() {

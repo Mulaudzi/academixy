@@ -428,8 +428,8 @@ class AttendanceController {
     private function sendAbsenceNotification($studentId, $date) {
         // Get parent contact info
         $stmt = $this->db->prepare("
-            SELECT u.email, u.phone, p.first_name as parent_name,
-                   s.first_name as student_name, s.last_name as student_last
+            SELECT u.id AS user_id,u.email, u.phone, p.first_name as parent_name,
+                   s.first_name as student_name, s.last_name as student_last,s.school_id
             FROM student_parents sp
             JOIN parents p ON sp.parent_id = p.id
             JOIN users u ON p.user_id = u.id
@@ -443,9 +443,10 @@ class AttendanceController {
             // Queue notification (would integrate with SMS/Email controllers)
             $this->db->prepare("
                 INSERT INTO notifications (
-                    user_id, type, title, message, created_at
-                ) VALUES (?, 'absence', ?, ?, NOW())
+                    school_id,user_id, type, title, message, created_at
+                ) VALUES (?, ?, 'absence', ?, ?, NOW())
             ")->execute([
+                $parent['school_id'],
                 $parent['user_id'] ?? null,
                 'Absence Notification',
                 "{$parent['student_name']} {$parent['student_last']} was marked absent on {$date}"

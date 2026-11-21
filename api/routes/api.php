@@ -427,6 +427,8 @@ function handleRoute($method, $uri, $params) {
         'GET:notifications' => fn($p) => (new NotificationController())->index($p),
         'POST:notifications/{id}/read' => fn($p, $id) => (new NotificationController())->markRead($id),
         'POST:notifications/read-all' => fn($p) => (new NotificationController())->markAllRead(),
+        'DELETE:notifications/{id}' => fn($p, $id) => (new NotificationController())->destroy($id),
+        'DELETE:notifications' => fn($p) => (new NotificationController())->clearAll(),
         
         // ==================== PAYROLL ====================
         'GET:payroll/records' => fn($p) => (new PayrollController())->getRecords($p),

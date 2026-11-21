@@ -30,6 +30,7 @@ class OpportunityController {
             $stmt->execute([$code,$actor['school_id'],$clean['title'],$clean['category'],$clean['description'],$clean['eligibility'],json_encode($clean['audience_roles'],JSON_THROW_ON_ERROR),$clean['opens_at'],$clean['closes_at'],$clean['application_url'],$clean['status'],$actor['user_id'],$clean['status']]);
             $id=(string)$this->db->lastInsertId();
             (new DomainEventService($this->db))->append((int)$actor['school_id'],(int)$actor['user_id'],'opportunity',$id,'opportunity.created',['opportunity_id'=>$id,'status'=>$clean['status'],'audience_roles'=>$clean['audience_roles']],"opportunity:$id:created");
+            if($clean['status']==='published')$this->notifyAudience((int)$actor['school_id'],$id,$clean['title'],$clean['audience_roles']);
             $this->db->commit();return ApiResponse::wrap($this->find($id,(int)$actor['school_id']),'Opportunity created',201);
         }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
@@ -44,6 +45,7 @@ class OpportunityController {
             $stmt->execute([$clean['title'],$clean['category'],$clean['description'],$clean['eligibility'],json_encode($clean['audience_roles'],JSON_THROW_ON_ERROR),$clean['opens_at'],$clean['closes_at'],$clean['application_url'],$clean['status'],$publish?1:0,$existing['id'],$actor['school_id']]);
             $event=$publish?'opportunity.published':'opportunity.updated';$version=(new DateTimeImmutable())->format('YmdHis.u');
             (new DomainEventService($this->db))->append((int)$actor['school_id'],(int)$actor['user_id'],'opportunity',(string)$existing['id'],$event,['opportunity_id'=>(string)$existing['id'],'status'=>$clean['status'],'audience_roles'=>$clean['audience_roles']],"opportunity:{$existing['id']}:$event:$version");
+            if($publish)$this->notifyAudience((int)$actor['school_id'],(string)$existing['id'],$clean['title'],$clean['audience_roles']);
             $this->db->commit();return ApiResponse::wrap($this->find((string)$existing['id'],(int)$actor['school_id']),'Opportunity updated');
         }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
@@ -76,6 +78,10 @@ class OpportunityController {
     private function find(string $id,int $schoolId): ?array {$key=ctype_digit($id)?'id':'opportunity_code';$stmt=$this->db->prepare("SELECT * FROM opportunities WHERE $key=? AND school_id=?");$stmt->execute([$id,$schoolId]);$row=$stmt->fetch(PDO::FETCH_ASSOC);if(!$row)return null;$this->present($row);return $row;}
     private function present(array &$row): void {$row['audience_roles']=json_decode($row['audience_roles'],true,512,JSON_THROW_ON_ERROR);foreach(['opens_at','closes_at'] as $field)if(!empty($row[$field]))$row[$field]=substr($row[$field],0,10);}
     private function code(): string {return substr(bin2hex(random_bytes(7)),0,13);}
+    private function notifyAudience(int $schoolId,string $opportunityId,string $title,array $roles): void {
+        $placeholders=implode(',',array_fill(0,count($roles),'?'));$query=$this->db->prepare("SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.school_id=? AND u.status='active' AND r.role_name IN ($placeholders)");$query->execute([$schoolId,...$roles]);$insert=$this->db->prepare("INSERT INTO notifications(school_id,user_id,type,title,message,data) VALUES(?,?,'opportunity',?,?,?)");
+        foreach($query->fetchAll(PDO::FETCH_COLUMN) as $userId)$insert->execute([$schoolId,$userId,'New opportunity: '.$title,'A new opportunity matching your role has been published.',json_encode(['opportunity_id'=>$opportunityId],JSON_THROW_ON_ERROR)]);
+    }
     private function invalid(string $message): never {http_response_code(422);throw new InvalidArgumentException($message);}
     private function error(string $message,int $status): array {http_response_code($status);return ['success'=>false,'message'=>$message,'data'=>null];}
 }

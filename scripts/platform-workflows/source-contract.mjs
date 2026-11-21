@@ -14,6 +14,7 @@ const student=read('api/controllers/StudentController.php');
 const admission=read('api/controllers/AdmissionController.php');
 const peopleImport=read('api/controllers/PeopleImportController.php');
 const classes=read('api/controllers/ClassController.php');
+const notifications=read('api/controllers/NotificationController.php');
 const sha=value=>crypto.createHash('sha256').update(value).digest('hex');
 const last=manifest.migrations.at(-1);
 const checks=[
@@ -26,6 +27,7 @@ const checks=[
   ['routes expose scoped lifecycle',routes.includes("'GET:opportunities'")&&routes.includes("'POST:opportunities'")&&routes.includes("'PUT:opportunities/{id}'")&&routes.includes("'DELETE:opportunities/{id}'")],
   ['UI supports draft publication lifecycle',page.includes("options:['draft','published','archived']")&&page.includes('Audience roles')],
   ['authoritative workflows emit durable events',student.includes("'student.created'")&&admission.includes("'admission.enrolled'")&&peopleImport.includes("'people_import.committed'")&&classes.includes("'class.created'")],
+  ['published opportunities update related user notifications',controller.includes('notifyAudience')&&controller.includes('INSERT INTO notifications')&&notifications.includes('FROM notifications WHERE user_id=? AND school_id=?')&&!notifications.includes('sample notifications')],
 ];
 for(const [name,ok] of checks)console.log(`${ok?'PASS':'FAIL'} ${name}`);
 process.exit(checks.every(([,ok])=>ok)?0:1);
