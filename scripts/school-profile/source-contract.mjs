@@ -49,5 +49,6 @@ if(!pricingPages.every(source=>source.includes('School co-branding')&&source.inc
 for(const guard of ['useRequestLease(String(currentSchoolId))','if(busy)return','submittedSchool={...school}','activeSchool.current===schoolId','<fieldset disabled={busy}'])if(!settingsUi.includes(guard))throw Error(`School settings lifecycle guard is missing: ${guard}`);
 if(!resourcePages.every(source=>source.includes('schoolTerminology')))throw Error('Core directory pages do not apply school-type terminology');
 if(!menu.includes('terms.assessmentPlural')||!menu.includes('terms.gradePlural'))throw Error('Academic navigation does not apply assessment and result terminology');
+if(!/label: "Settings",\s*href: "\/dashboard\/settings",\s*roles: \["developer", "owner", "master", "admin"\]/.test(menu))throw Error('Authorized owners cannot navigate to school branding and type settings');
 if(!contactPages.every(source=>source.includes('schoolTerminology')))throw Error('Communication recipient pages do not apply school-type terminology');
 console.log('school profile source contract: PASS');

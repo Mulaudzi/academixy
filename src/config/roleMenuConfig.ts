@@ -442,7 +442,7 @@ export const menuItems: MenuItem[] = [
     icon: Settings, 
     label: "Settings", 
     href: "/dashboard/settings",
-    roles: ["developer", "master", "admin"],
+    roles: ["developer", "owner", "master", "admin"],
   },
   {
     icon: Settings,
