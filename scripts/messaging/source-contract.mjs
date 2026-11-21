@@ -16,6 +16,7 @@ const notifications=await readFile('src/pages/Notifications.tsx','utf8');
 const campaignController=await readFile('api/controllers/CampaignController.php','utf8');
 const chatPanel=await readFile('src/components/chat/ChatPanelWithPolling.tsx','utf8');
 const apiHooks=await readFile('src/hooks/useApi.ts','utf8');
+const menu=await readFile('src/config/roleMenuConfig.ts','utf8');
 for(const permission of ['templates.view','templates.create','templates.update','templates.delete'])assert.match(controller,new RegExp(permission.replace('.','\\.')));
 assert.match(controller,/WHERE school_id = \?/);assert.match(controller,/\$user\['school_id'\]/);assert.doesNotMatch(controller,/\$data\['school_id'\]/);
 for(const route of ['GET:templates','GET:templates/placeholders','POST:templates','PUT:templates/{id}','DELETE:templates/{id}'])assert.ok(routes.includes(`'${route}'`));
@@ -31,6 +32,7 @@ assert.doesNotMatch(notifications,/Math\.random|source \|\| "System"/);assert.ma
 assert.match(controller,/\$finalStatus = \$sentCount > 0 && \$failedCount === 0 \? 'sent' : 'failed'/);
 assert.match(controller,/'from' => \['email' => getenv\('SMTP_FROM_EMAIL'\)/);
 assert.match(chat,/requirePermission\('chat\.view'\)/);assert.match(chat,/requirePermission\('chat\.send'\)/);assert.match(chat,/ct\.school_id=\?/);assert.match(chat,/u\.school_id=\?/);assert.match(chat,/STARTER_ROLES=\['admin','master','developer','owner','teacher','staff'\]/);assert.match(chatPanel,/starterRoles=\['admin','master','developer','owner','teacher','staff'\]/);
+assert.match(menu,/label: "Communication",\s*roles: \["developer", "owner", "master", "admin"\]/);assert.match(menu,/label: "Communications Hub",\s*roles: \["developer", "owner", "master", "admin"\]/);
 for(const event of ['chat.thread_created','chat.message_sent','chat.message_deleted'])assert.ok(chat.includes(`'${event}'`));
 assert.match(chat,/ORDER BY id FOR UPDATE/);assert.match(chat,/Conversation already available/);assert.match(chat,/COUNT\(\*\) FROM chat_participants participants/);
 for(const guard of ['Message must be text of at most 10000 characters','Reply target is not available in this thread','Attachment must reference a saved school upload'])assert.ok(chat.includes(guard));

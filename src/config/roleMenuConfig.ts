@@ -266,7 +266,7 @@ export const menuItems: MenuItem[] = [
   {
     icon: MessageSquare,
     label: "Communication",
-    roles: ["developer", "master", "admin"],
+    roles: ["developer", "owner", "master", "admin"],
     children: [
       { label: "Templates", href: "/dashboard/templates" },
       { label: "Prepare SMS/Email", href: "/dashboard/bulk-messaging" },
@@ -276,7 +276,7 @@ export const menuItems: MenuItem[] = [
   {
     icon: Send,
     label: "Communications Hub",
-    roles: ["developer", "master", "admin"],
+    roles: ["developer", "owner", "master", "admin"],
     children: [
       { label: "Contacts", href: "/communications/contacts" },
       { label: "Campaigns", href: "/communications/campaigns" },
