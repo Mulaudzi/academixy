@@ -10,6 +10,7 @@ const checks=[
  ['node','scripts/driver-incidents/source-contract.mjs'],
  ['node','scripts/experience/source-contract.mjs'],
  ['node','scripts/messaging/source-contract.mjs'],
+ ['php','scripts/messaging/contact-field-validator.test.php'],
  ['node','scripts/people-import/source-contract.mjs'],
  ['php','scripts/people-import/field-validator.test.php'],
  ['node','scripts/platform-workflows/source-contract.mjs'],

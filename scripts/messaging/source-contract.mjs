@@ -14,6 +14,7 @@ const contacts=await readFile('src/pages/Communications/Contacts.tsx','utf8');
 const logs=await readFile('src/pages/NotificationLogs.tsx','utf8');
 const notifications=await readFile('src/pages/Notifications.tsx','utf8');
 const campaignController=await readFile('api/controllers/CampaignController.php','utf8');
+const contactController=await readFile('api/controllers/ContactController.php','utf8');
 const chatPanel=await readFile('src/components/chat/ChatPanelWithPolling.tsx','utf8');
 const apiHooks=await readFile('src/hooks/useApi.ts','utf8');
 const menu=await readFile('src/config/roleMenuConfig.ts','utf8');
@@ -61,4 +62,5 @@ assert.match(campaignController,/SELECT COUNT\(\*\) FROM campaign_recipients WHE
 assert.match(campaignController,/DELETE FROM campaigns WHERE id = \? AND school_id = \? AND status = 'draft'/);
 assert.match(contacts,/useRequestLease/);assert.match(contacts,/Promise\.all/);assert.match(contacts,/selectedGroup===null\?'\/contacts'/);assert.doesNotMatch(contacts,/group_id=\$\{selectedGroup \|\| ''\}/);assert.match(contacts,/role="alert"/);
 assert.match(contacts,/handleCreateGroup/);assert.match(contacts,/\/contact-groups`?/);assert.match(contacts,/\/contacts\/\$\{created\.data\.id\}/);assert.match(contacts,/aria-label="Add contact to group"/);
+assert.match(contactController,/ContactFieldValidator::validate/);assert.match(contactController,/\$contact = \$this->validateContact\(\$data\)/);assert.match(contactController,/CSV requires first_name and either phone or email columns/);
 console.log('messaging source contract: PASS (local communication management remains available; provider delivery remains fail-closed)');

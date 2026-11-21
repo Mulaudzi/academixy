@@ -6,6 +6,7 @@
 
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../middleware/ModuleScope.php';
+require_once __DIR__ . '/../services/ContactFieldValidator.php';
 
 class ContactController {
     private $db;
@@ -24,31 +25,7 @@ class ContactController {
     }
 
     private function validateContact(array $data, array $current = []): array {
-        $value = static function(string $key) use ($data, $current): string {
-            return trim((string)(array_key_exists($key, $data) ? $data[$key] : ($current[$key] ?? '')));
-        };
-        $contact = [
-            'first_name' => $value('first_name'),
-            'last_name' => $value('last_name'),
-            'email' => $value('email'),
-            'phone' => $value('phone'),
-            'contact_type' => $value('contact_type') ?: 'parent',
-            'relationship' => $value('relationship'),
-            'notes' => $value('notes'),
-        ];
-        if ($contact['first_name'] === '' || ($contact['phone'] === '' && $contact['email'] === '')) {
-            throw new InvalidArgumentException('First name and either phone or email are required');
-        }
-        if ($contact['email'] !== '' && !filter_var($contact['email'], FILTER_VALIDATE_EMAIL)) {
-            throw new InvalidArgumentException('Contact email is invalid');
-        }
-        if (!in_array($contact['contact_type'], ['parent', 'student', 'staff', 'external'], true)) {
-            throw new InvalidArgumentException('Contact type is invalid');
-        }
-        foreach (['first_name' => 100, 'last_name' => 100, 'email' => 255, 'phone' => 50, 'relationship' => 50] as $field => $limit) {
-            if (strlen($contact[$field]) > $limit) throw new InvalidArgumentException("{$field} exceeds {$limit} characters");
-        }
-        return $contact;
+        return ContactFieldValidator::validate($data, $current);
     }
 
     /**
@@ -273,7 +250,7 @@ class ContactController {
         if ($file['size'] > 1048576) return $this->apiError('CSV exceeds 1MB limit',413);
         $handle = fopen($file['tmp_name'], 'r');
         $header = fgetcsv($handle);
-        if (!$header || !in_array('first_name',$header,true) || !in_array('phone',$header,true)) { fclose($handle); return $this->apiError('Required CSV columns missing',422); }
+        if (!$header || !in_array('first_name',$header,true) || (!in_array('phone',$header,true) && !in_array('email',$header,true))) { fclose($handle); return $this->apiError('CSV requires first_name and either phone or email columns',422); }
         $schoolColumn = array_search('school_id',$header,true);
         while (($row=fgetcsv($handle)) !== false) {
             if (count($row) !== count($header)) { fclose($handle); return $this->apiError('Invalid CSV row',422); }
@@ -305,26 +282,23 @@ class ContactController {
 
                     try {
                         $data = array_combine($header, $row);
-
-                        if (empty($data['first_name']) || empty($data['phone'])) {
-                            $skipped++;
-                            $errors[] = "Row $row_num: Missing first_name or phone";
-                            continue;
-                        }
+                        $contact = $this->validateContact($data);
 
                         $stmt = $this->db->prepare("
                             INSERT INTO contacts 
-                            (school_id, first_name, last_name, email, phone, contact_type, created_by, created_at)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
+                            (school_id, first_name, last_name, email, phone, contact_type, relationship, notes, created_by, created_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
                         ");
 
                         $stmt->execute([
                             $school_id,
-                            $data['first_name'],
-                            $data['last_name'] ?? null,
-                            $data['email'] ?? null,
-                            $data['phone'],
-                            $data['contact_type'] ?? 'parent',
+                            $contact['first_name'],
+                            $contact['last_name'] ?: null,
+                            $contact['email'] ?: null,
+                            $contact['phone'] ?: null,
+                            $contact['contact_type'],
+                            $contact['relationship'] ?: null,
+                            $contact['notes'] ?: null,
                             $this->actor['user_id']
                         ]);
 
@@ -341,7 +315,7 @@ class ContactController {
                         $imported++;
                     } catch (Throwable $e) {
                         $skipped++;
-                        $errors[] = "Row $row_num: Invalid contact data";
+                        $errors[] = "Row $row_num: " . ($e instanceof InvalidArgumentException ? $e->getMessage() : 'Invalid contact data');
                     }
 
                     $row_num++;
