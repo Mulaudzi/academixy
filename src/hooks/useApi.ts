@@ -1,5 +1,5 @@
 import type { ChatThread, ChatMessage } from "@/lib/chat-types";
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { api } from '@/lib/api';
 
 interface UseApiState<T> {
@@ -332,30 +332,37 @@ export function useChat() {
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
+  const threadsRequest=useRef<AbortController|null>(null);
+  const messagesRequest=useRef<AbortController|null>(null);
+  useEffect(()=>()=>{threadsRequest.current?.abort();messagesRequest.current?.abort();},[]);
 
   const fetchThreads = useCallback(async () => {
+    threadsRequest.current?.abort();const controller=new AbortController();threadsRequest.current=controller;
     try {
-      const response = await api.getChatThreads();
-      if (response.success && response.data) {
+      const response = await api.getChatThreads(controller.signal);
+      if (!controller.signal.aborted && threadsRequest.current===controller && response.success && response.data) {
         setThreads(Array.isArray(response.data) ? response.data : []);
       }
     } catch (err) {
-      console.error('Failed to fetch chat threads:', err);
+      if(!controller.signal.aborted)console.error('Failed to fetch chat threads:', err);
+    } finally {
+      if(threadsRequest.current===controller)threadsRequest.current=null;
     }
   }, []);
 
   const fetchMessages = useCallback(async (threadId: number, params?: { limit?: number; before?: number }) => {
+    messagesRequest.current?.abort();const controller=new AbortController();messagesRequest.current=controller;
     setLoading(true);
     try {
-      const response = await api.getChatMessages(threadId, params);
-      if (response.success && response.data) {
+      const response = await api.getChatMessages(threadId, params, controller.signal);
+      if (!controller.signal.aborted && messagesRequest.current===controller && response.success && response.data) {
         const data = response.data as Record<string, Record<string, unknown>[]>;
         setMessages((data?.messages || (Array.isArray(data) ? data : [])) as ChatMessage[]);
       }
     } catch (err) {
-      console.error('Failed to fetch messages:', err);
+      if(!controller.signal.aborted)console.error('Failed to fetch messages:', err);
     } finally {
-      setLoading(false);
+      if(messagesRequest.current===controller){messagesRequest.current=null;setLoading(false);}
     }
   }, []);
 

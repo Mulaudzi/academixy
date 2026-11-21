@@ -758,12 +758,12 @@ class ApiService {
   }
 
   // Chat
-  async getChatThreads() {
-    return this.request('/chat/threads');
+  async getChatThreads(signal?: AbortSignal) {
+    return this.request('/chat/threads', {signal});
   }
 
-  async getChatMessages(threadId: number, params?: { limit?: number; before?: number }) {
-    return this.request(`/chat/threads/${threadId}/messages`, { params });
+  async getChatMessages(threadId: number, params?: { limit?: number; before?: number }, signal?: AbortSignal) {
+    return this.request(`/chat/threads/${threadId}/messages`, { params, signal });
   }
 
   async sendChatMessage(threadId: number, message: string, attachment?: string) {
@@ -774,7 +774,7 @@ class ApiService {
     return this.request('/chat/threads', { method: 'POST', body: { participant_ids: participantIds, name } });
   }
 
-  async getChatParticipants<T = unknown>() { return this.request<T>('/chat/participants'); }
+  async getChatParticipants<T = unknown>(signal?: AbortSignal) { return this.request<T>('/chat/participants',{signal}); }
 
   // Communication
   async getTemplates<T = unknown>() {

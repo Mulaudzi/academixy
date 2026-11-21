@@ -12,6 +12,8 @@ const bulk=await readFile('src/pages/BulkMessaging.tsx','utf8');
 const campaigns=await readFile('src/pages/Communications/Campaigns.tsx','utf8');
 const contacts=await readFile('src/pages/Communications/Contacts.tsx','utf8');
 const campaignController=await readFile('api/controllers/CampaignController.php','utf8');
+const chatPanel=await readFile('src/components/chat/ChatPanelWithPolling.tsx','utf8');
+const apiHooks=await readFile('src/hooks/useApi.ts','utf8');
 for(const permission of ['templates.view','templates.create','templates.update','templates.delete'])assert.match(controller,new RegExp(permission.replace('.','\\.')));
 assert.match(controller,/WHERE school_id = \?/);assert.match(controller,/\$user\['school_id'\]/);assert.doesNotMatch(controller,/\$data\['school_id'\]/);
 for(const route of ['GET:templates','GET:templates/placeholders','POST:templates','PUT:templates/{id}','DELETE:templates/{id}'])assert.ok(routes.includes(`'${route}'`));
@@ -21,6 +23,8 @@ assert.match(routes,/GET:communication\/delivery-status/);assert.match(page,/add
 assert.match(chat,/requirePermission\('chat\.view'\)/);assert.match(chat,/requirePermission\('chat\.send'\)/);assert.match(chat,/ct\.school_id=\?/);assert.match(chat,/u\.school_id=\?/);assert.match(chat,/\['admin','master','developer','teacher','staff'\]/);
 for(const event of ['chat.thread_created','chat.message_sent','chat.message_deleted'])assert.ok(chat.includes(`'${event}'`));
 for(const guard of ['Message must be text of at most 10000 characters','Reply target is not available in this thread','Attachment must reference a saved school upload'])assert.ok(chat.includes(guard));
+for(const guard of ['if(!id||isCreatingThread)return','if(!isCreatingThread)setNewThreadOpen(open)','<fieldset disabled={isCreatingThread}'])assert.ok(chatPanel.includes(guard));
+assert.match(apiHooks,/messagesRequest\.current\?\.abort\(\)/);assert.match(apiHooks,/messagesRequest\.current===controller/);
 assert.match(chat,/ct\.school_id=\? FOR UPDATE/);assert.doesNotMatch(chat,/\['message_id'[^\n]*(message_text|content|body|attachment)/);
 assert.match(rbac,/'chat\.view' => \[ROLE_STAFF,/);assert.match(rbac,/'chat\.send' => \[ROLE_STAFF,/);
 assert.doesNotMatch(modules,/messaging:\s*\[[^\]]*['"]\/communications['"]/s);assert.match(modules,/messaging:\s*\[['"]\/communications\/credits['"]\]/);

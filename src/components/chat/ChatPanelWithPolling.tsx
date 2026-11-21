@@ -47,6 +47,7 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
   const [localThreads, setLocalThreads] = useState<ChatThread[]>([]);
   const [participants,setParticipants]=useState<ChatParticipant[]>([]);
   const [newThreadOpen,setNewThreadOpen]=useState(false);
+  const [isCreatingThread,setIsCreatingThread]=useState(false);
   const [participantId,setParticipantId]=useState('');
   const [newMessage, setNewMessage] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -64,10 +65,12 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
 
   // Fetch threads on mount and when panel opens
   useEffect(() => {
+    const controller=new AbortController();
     if (isOpen) {
       fetchThreads();
-      if(['admin','master','developer','teacher','staff'].includes(user?.role??''))api.getChatParticipants<ChatParticipant[]>().then(response=>setParticipants(response.data)).catch(()=>setParticipants([]));
+      if(['admin','master','developer','teacher','staff'].includes(user?.role??''))api.getChatParticipants<ChatParticipant[]>(controller.signal).then(response=>{if(!controller.signal.aborted)setParticipants(response.data);}).catch(()=>{if(!controller.signal.aborted)setParticipants([]);});
     }
+    return()=>controller.abort();
   }, [isOpen, fetchThreads, user?.role]);
 
   // Update local threads when API returns data
@@ -147,7 +150,7 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
     }
   }, [newMessage, activeThread, user, sendMessage]);
 
-  const handleCreateThread=async()=>{const id=Number(participantId);if(!id)return;const result=await createThread([id]);if(!result.success){toast.error(result.error??'Unable to start conversation');return;}setNewThreadOpen(false);setParticipantId('');toast.success('Conversation started');};
+  const handleCreateThread=async()=>{const id=Number(participantId);if(!id||isCreatingThread)return;setIsCreatingThread(true);try{const result=await createThread([id]);if(!result.success){toast.error(result.error??'Unable to start conversation');return;}setNewThreadOpen(false);setParticipantId('');toast.success('Conversation started');}finally{setIsCreatingThread(false);}};
 
   const handleThreadChange = (thread: ChatThread) => {
     setActiveThread(thread);
@@ -183,8 +186,8 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
               <span className="font-display font-semibold">Messages</span>
               {isPolling && <RefreshCw className="w-3 h-3 animate-spin text-muted-foreground" />}
             </div>
-            {['admin','master','developer','teacher','staff'].includes(user?.role??'')&&<Button aria-label="Start conversation" variant="ghost" size="icon" onClick={()=>setNewThreadOpen(true)}><Plus className="h-5 w-5"/></Button>}
-            <Button variant="ghost" size="icon" onClick={onClose}>
+            {['admin','master','developer','teacher','staff'].includes(user?.role??'')&&<Button aria-label="Start conversation" variant="ghost" size="icon" disabled={isCreatingThread} onClick={()=>setNewThreadOpen(true)}><Plus className="h-5 w-5"/></Button>}
+            <Button variant="ghost" size="icon" disabled={isCreatingThread} onClick={onClose}>
               <ChevronDown className="w-5 h-5 rotate-90" />
             </Button>
           </div>
@@ -325,7 +328,7 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
           </div>
         </motion.div>
       )}
-      <Dialog open={newThreadOpen} onOpenChange={setNewThreadOpen}><DialogContent><DialogHeader><DialogTitle>Start a conversation</DialogTitle></DialogHeader><Select value={participantId} onValueChange={setParticipantId}><SelectTrigger><SelectValue placeholder="Choose a student or colleague"/></SelectTrigger><SelectContent>{participants.map(person=><SelectItem key={person.id} value={String(person.id)}>{person.first_name} {person.last_name} · {person.role}</SelectItem>)}</SelectContent></Select><Button disabled={!participantId} onClick={()=>void handleCreateThread()}>Start conversation</Button></DialogContent></Dialog>
+      <Dialog open={newThreadOpen} onOpenChange={open=>{if(!isCreatingThread)setNewThreadOpen(open);}}><DialogContent><DialogHeader><DialogTitle>Start a conversation</DialogTitle></DialogHeader><fieldset disabled={isCreatingThread} className="space-y-4"><Select value={participantId} onValueChange={setParticipantId}><SelectTrigger><SelectValue placeholder="Choose a student or colleague"/></SelectTrigger><SelectContent>{participants.map(person=><SelectItem key={person.id} value={String(person.id)}>{person.first_name} {person.last_name} · {person.role}</SelectItem>)}</SelectContent></Select><Button disabled={!participantId||isCreatingThread} onClick={()=>void handleCreateThread()}>{isCreatingThread?'Starting…':'Start conversation'}</Button></fieldset></DialogContent></Dialog>
     </AnimatePresence>
   );
 };
