@@ -952,7 +952,8 @@ const Register = () => {
                       <div className="border-t pt-3">
                         <p className="text-xs text-muted-foreground font-body">School</p>
                         <p className="font-medium text-foreground">{formData.schoolName}</p>
-                        <p className="text-sm text-muted-foreground">{formData.city}, {formData.province}</p>
+                        <p className="text-sm text-muted-foreground">{formData.schoolType ? schoolTypeLabels[formData.schoolType] : "School type not selected"} · {formData.city}, {formData.province}</p>
+                        {formData.schoolRegistration.trim() && <p className="text-sm text-muted-foreground">Registration: {formData.schoolRegistration.trim()}</p>}
                       </div>
                       <div className="border-t pt-3">
                         <p className="text-xs text-muted-foreground font-body">Subscription Plan</p>
@@ -970,7 +971,7 @@ const Register = () => {
                       <div className="border-t pt-3">
                         <p className="text-xs text-muted-foreground font-body">Organization</p>
                         <p className="font-medium text-foreground">{formData.organizationName}</p>
-                        <p className="text-sm text-muted-foreground">{formData.numberOfSchools} schools expected</p>
+                        <p className="text-sm text-muted-foreground">{formData.schoolType ? schoolTypeLabels[formData.schoolType] : "Campus type not selected"} · {formData.numberOfSchools} schools expected</p>
                       </div>
                       <div className="border-t pt-3">
                         <p className="text-xs text-muted-foreground font-body">Subscription Plan</p>
@@ -987,7 +988,7 @@ const Register = () => {
                   <CheckCircle2 className="w-5 h-5 text-success flex-shrink-0 mt-0.5" />
                   <div>
                     <p className="font-medium text-foreground text-sm">30-Day Free Trial</p>
-                    <p className="text-xs text-muted-foreground">No credit card required. Full access to all features.</p>
+                    <p className="text-xs text-muted-foreground">No credit card required. Delivery providers and optional modules still depend on school configuration.</p>
                   </div>
                 </div>
               </div>
@@ -1038,9 +1039,9 @@ const Register = () => {
               <div className="p-4 rounded-lg bg-muted/50 border border-border mb-8">
                 <p className="text-sm font-medium text-foreground mb-2">Next Steps:</p>
                 <ul className="text-sm text-muted-foreground space-y-1 text-left">
-                  <li>✓ Check your email for confirmation</li>
+                  <li>✓ Sign in with the administrator account you created</li>
                   <li>✓ Redirecting to login in 3 seconds...</li>
-                  <li>✓ Set up your classes and users</li>
+                  <li>✓ Use guided setup to add classes and people</li>
                 </ul>
               </div>
 
