@@ -7,6 +7,7 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
+require_once __DIR__ . '/../services/ContactSyncService.php';
 
 require_once __DIR__.'/../services/CoreAccount.php';
 class TeacherController {
@@ -238,6 +239,7 @@ class TeacherController {
         }
 
         $this->logAudit($payload['user_id'], 'teacher_create', "Created teacher: {$employeeId}");
+        (new ContactSyncService($this->db))->sync((int)$payload['school_id'],(int)$payload['user_id'],'teacher',(int)$teacherId,$userId?(int)$userId:null,$data);
 
         // Fetch and return the created teacher with code
         $stmt = $this->db->prepare("SELECT * FROM teachers WHERE id = ? AND school_id = ?");

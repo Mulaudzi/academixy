@@ -141,6 +141,15 @@
         "canonical-pre-academic-import-manifest.json": "925bb1f2b69841a5819203bf326f7d4cbec8c7947368e8e3ba5c34787047653c"
       },
       "kind": "php"
+    },
+    {
+      "file": "migrations/20261121_contact_sync.php",
+      "version": "20261121_contact_sync",
+      "sha256": "a57af0a3950b1e579f474a0c570dd30890b54208a5ec726a0badf0e02e65ccb7",
+      "dependencies": {
+        "canonical-pre-contact-sync-manifest.json": "b8036930180fa77f290b0be852f0afc1b224cfbcc80782b261302e804f51407d"
+      },
+      "kind": "php"
     }
   ]
 }

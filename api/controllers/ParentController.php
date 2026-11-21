@@ -9,6 +9,7 @@ require_once __DIR__ . '/../middleware/AuthMiddleware.php';require_once __DIR__ 
 require_once __DIR__ . '/../services/IdentifierService.php';require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 
 require_once __DIR__.'/../services/CoreAccount.php';
+require_once __DIR__.'/../services/ContactSyncService.php';
 
 class ParentController {
     private $db;
@@ -161,6 +162,7 @@ class ParentController {
         $id = $this->db->lastInsertId();
         $accountId=CoreAccount::link($this->db,$data,$payload,'parent');
         $this->db->prepare('UPDATE parents SET user_id=? WHERE id=?')->execute([$accountId,$id]);
+        (new ContactSyncService($this->db))->sync((int)$payload['school_id'],(int)$payload['user_id'],'parent',(int)$id,$accountId,$data);
         $this->logAudit($payload['user_id'], 'parent_create', "Created parent: {$parentId}");
         
         $this->db->commit();

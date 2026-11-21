@@ -9,6 +9,7 @@ require_once __DIR__ . '/../middleware/AuthMiddleware.php';require_once __DIR__ 
 require_once __DIR__ . '/../services/IdentifierService.php';require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 
 require_once __DIR__.'/../services/CoreAccount.php';
+require_once __DIR__.'/../services/ContactSyncService.php';
 class StaffController {
     private $db;
     private $auth;
@@ -160,6 +161,7 @@ class StaffController {
         $id = $this->db->lastInsertId();
         $userId=CoreAccount::link($this->db,$data,$actor,'staff');
         $this->db->prepare('UPDATE staff SET user_id=? WHERE id=?')->execute([$userId,$id]);
+        (new ContactSyncService($this->db))->sync((int)$actor['school_id'],(int)$actor['user_id'],'staff',(int)$id,$userId,$data);
         $this->db->commit();
         if ($id) {
             $this->logAudit('staff.created', 'staff', $id);

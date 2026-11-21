@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Plus, Trash2, Edit2, Upload, Search, Filter } from 'lucide-react';
+import { Plus, Trash2, Edit2, Upload, Search } from 'lucide-react';
+import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -20,10 +21,11 @@ import { PageLoadingFallback } from '@/components/errors/PageLoadingFallback';
 interface Contact {
   id: number;
   first_name: string;
-  last_name: string;
-  email: string;
-  phone: string;
+  last_name: string | null;
+  email: string | null;
+  phone: string | null;
   contact_type: 'parent' | 'student' | 'staff' | 'external';
+  source_type?: 'student' | 'parent' | 'teacher' | 'staff' | 'driver' | 'manual' | 'external';
   relationship?: string;
   is_opted_out: boolean;
 }
@@ -41,6 +43,9 @@ export default function ContactsPage() {
   const [loading, setLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [contactFilter, setContactFilter] = useState<'all' | Contact['contact_type']>('all');
   const [selectedGroup, setSelectedGroup] = useState<number | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [formData, setFormData] = useState({
@@ -76,25 +81,53 @@ export default function ContactsPage() {
 
   const handleAddContact = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
     try {
-      await api.post('/contacts', {
-        ...formData,
-      });
+      if (editingId) await api.put(`/contacts/${editingId}`, formData);
+      else await api.post('/contacts', formData);
       setFormData({ first_name: '', last_name: '', email: '', phone: '', contact_type: 'parent', relationship: '' });
+      setEditingId(null);
       setShowModal(false);
-      fetchData();
+      await fetchData();
+      toast.success(editingId ? 'Contact updated' : 'Contact added');
     } catch (error) {
       console.error('Error adding contact:', error);
+      toast.error(error instanceof Error ? error.message : 'Unable to save contact');
+    } finally {
+      setSaving(false);
     }
+  };
+
+  const openAddContact = () => {
+    setEditingId(null);
+    setFormData({ first_name: '', last_name: '', email: '', phone: '', contact_type: 'parent', relationship: '' });
+    setShowModal(true);
+  };
+
+  const openEditContact = (contact: Contact) => {
+    if (contact.source_type && !['manual', 'external'].includes(contact.source_type)) {
+      toast.info('Edit this linked contact from the corresponding person profile.');
+      return;
+    }
+    setEditingId(contact.id);
+    setFormData({
+      first_name: contact.first_name ?? '', last_name: contact.last_name ?? '',
+      email: contact.email ?? '', phone: contact.phone ?? '',
+      contact_type: contact.contact_type, relationship: contact.relationship ?? '',
+    });
+    setShowModal(true);
   };
 
   const handleDeleteContact = async (id: number) => {
     if (confirm('Are you sure you want to delete this contact?')) {
       try {
         await api.delete(`/contacts/${id}`);
-        fetchData();
+        await fetchData();
+        toast.success('Contact deleted');
       } catch (error) {
         console.error('Error deleting contact:', error);
+        toast.error(error instanceof Error ? error.message : 'Unable to delete contact');
       }
     }
   };
@@ -116,12 +149,15 @@ export default function ContactsPage() {
     }
   };
 
-  const filteredContacts = contacts.filter(c =>
-    c.first_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    c.last_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    c.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    c.phone.includes(searchTerm)
-  );
+  const filteredContacts = contacts.filter(c => {
+    const search = searchTerm.toLowerCase();
+    return (contactFilter === 'all' || c.contact_type === contactFilter) && (
+      (c.first_name ?? '').toLowerCase().includes(search) ||
+      (c.last_name ?? '').toLowerCase().includes(search) ||
+      (c.email ?? '').toLowerCase().includes(search) ||
+      (c.phone ?? '').includes(search)
+    );
+  });
 
   if (loading && contacts.length === 0) {
     return <PageLoadingFallback title="Contacts" />;
@@ -146,7 +182,7 @@ export default function ContactsPage() {
             </Button>
             <Button
               variant="gold"
-              onClick={() => setShowModal(true)}
+              onClick={openAddContact}
             >
               <Plus className="w-4 h-4 mr-2" /> Add Contact
             </Button>
@@ -214,9 +250,18 @@ export default function ContactsPage() {
               className="pl-10"
             />
           </div>
-          <Button variant="outline">
-            <Filter className="w-4 h-4 mr-2" /> Filter
-          </Button>
+          <select
+            aria-label="Filter contacts by type"
+            value={contactFilter}
+            onChange={(event) => setContactFilter(event.target.value as typeof contactFilter)}
+            className="h-10 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+          >
+            <option value="all">All types</option>
+            <option value="parent">Parents</option>
+            <option value="student">Students</option>
+            <option value="staff">Staff</option>
+            <option value="external">External</option>
+          </select>
         </div>
 
         {/* Contacts Table */}
@@ -270,10 +315,10 @@ export default function ContactsPage() {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-2">
-                        <Button size="sm" variant="ghost">
+                        <Button size="sm" variant="ghost" onClick={() => openEditContact(contact)} title={contact.source_type && !['manual', 'external'].includes(contact.source_type) ? 'Edit from person profile' : 'Edit contact'}>
                           <Edit2 className="w-4 h-4" />
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => handleDeleteContact(contact.id)}>
+                        <Button size="sm" variant="ghost" disabled={Boolean(contact.source_type && !['manual', 'external'].includes(contact.source_type))} onClick={() => handleDeleteContact(contact.id)} title={contact.source_type && !['manual', 'external'].includes(contact.source_type) ? 'Linked contacts cannot be deleted' : 'Delete contact'}>
                           <Trash2 className="w-4 h-4 text-destructive" />
                         </Button>
                       </div>
@@ -289,7 +334,7 @@ export default function ContactsPage() {
       {showModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl shadow-lg max-w-md w-full p-6">
-            <h2 className="text-2xl font-bold text-slate-900 mb-4">Add Contact</h2>
+            <h2 className="text-2xl font-bold text-slate-900 mb-4">{editingId ? 'Edit Contact' : 'Add Contact'}</h2>
             <form onSubmit={handleAddContact} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <input
@@ -343,13 +388,15 @@ export default function ContactsPage() {
               <div className="flex gap-3 pt-4">
                 <button
                   type="submit"
+                  disabled={saving}
                   className="flex-1 bg-indigo-600 text-white py-2 rounded-lg hover:bg-indigo-700 transition font-medium"
                 >
-                  Add Contact
+                  {saving ? 'Saving…' : editingId ? 'Save Changes' : 'Add Contact'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowModal(false)}
+                  disabled={saving}
+                  onClick={() => { setShowModal(false); setEditingId(null); }}
                   className="flex-1 bg-slate-200 text-slate-700 py-2 rounded-lg hover:bg-slate-300 transition font-medium"
                 >
                   Cancel

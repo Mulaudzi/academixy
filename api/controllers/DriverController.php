@@ -6,6 +6,7 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/ContactSyncService.php';
 require_once __DIR__ . '/UploadController.php';
 
 class DriverController {
@@ -99,9 +100,10 @@ class DriverController {
             }
 
             // Check if user exists
-            $userStmt = $this->db->prepare("SELECT id FROM users WHERE id = ? AND school_id = ?");
+            $userStmt = $this->db->prepare("SELECT id,first_name,last_name,email,phone FROM users WHERE id = ? AND school_id = ?");
             $userStmt->execute([$params['user_id'], $schoolId]);
-            if (!$userStmt->fetch()) {
+            $account=$userStmt->fetch(PDO::FETCH_ASSOC);
+            if (!$account) {
                 return ApiResponse::error('User not found', 404);
             }
 
@@ -112,6 +114,7 @@ class DriverController {
                 return ApiResponse::error('User is already registered as a driver', 409);
             }
 
+            $this->db->beginTransaction();
             // Insert driver record
             $stmt = $this->db->prepare("
                 INSERT INTO drivers (
@@ -143,11 +146,14 @@ class DriverController {
             ]);
 
             $driverId = $this->db->lastInsertId();
+            (new ContactSyncService($this->db))->sync((int)$schoolId,(int)$payload['user_id'],'driver',(int)$driverId,(int)$params['user_id'],$account);
+            $this->db->commit();
 
             return ApiResponse::success([
                 'driver_id' => $driverId
             ], 'Driver registered successfully', 201);
         } catch (Exception $e) {
+            if($this->db->inTransaction())$this->db->rollBack();
             return ApiResponse::error('Error registering driver: ' . $e->getMessage(), 500);
         }
     }

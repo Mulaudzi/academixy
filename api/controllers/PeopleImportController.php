@@ -5,6 +5,7 @@ require_once __DIR__.'/../services/ApiResponse.php';
 require_once __DIR__.'/../services/CoreAccount.php';
 require_once __DIR__.'/../services/JsonTextField.php';
 require_once __DIR__.'/../services/DomainEventService.php';
+require_once __DIR__.'/../services/ContactSyncService.php';
 
 /** Atomic, replay-safe CSV imports for people and foundational academic records. */
 class PeopleImportController {
@@ -167,25 +168,27 @@ class PeopleImportController {
             $number='STU'.date('Y').strtoupper(bin2hex(random_bytes(5)));$q=$this->db->prepare("INSERT INTO students(student_id,user_id,school_id,first_name,last_name,date_of_birth,gender,grade,class_id,address,medical_info,emergency_contact,student_code,status,admission_date,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'active',NOW(),NOW())");
             $q->execute([$number,$user,$school,$data['first_name'],$data['last_name'],$data['date_of_birth']?:null,$data['gender']?:null,$data['grade']?:'Grade 1',$data['class_id']??null,$data['address']?:null,JsonTextField::encodeNullable($data['medical_info']?:null),$data['emergency_contact']?:null,$code]);$id=(int)$this->db->lastInsertId();
             if(!empty($data['parent_id']))$this->db->prepare('INSERT INTO student_parents(student_id,parent_id,relation) VALUES(?,?,?)')->execute([$id,$data['parent_id'],$data['relationship']?:'guardian']);
+            (new ContactSyncService($this->db))->sync($school,(int)$actor['user_id'],'student',$id,$user,$data);
             return ['row'=>$item['row'],'code'=>$code,'record_id'=>$number];
         }
         if($resource==='teachers'){
             $number='TCH'.date('Y').strtoupper(bin2hex(random_bytes(5)));$q=$this->db->prepare("INSERT INTO teachers(employee_id,user_id,school_id,first_name,last_name,email,phone,qualification,specialization,experience_years,hire_date,teacher_code,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'active',NOW())");
-            $q->execute([$number,$user,$school,$data['first_name'],$data['last_name'],$data['email']?:null,$data['phone']?:null,$data['qualification']?:null,$data['specialization']?:null,$data['experience_years']?:0,$data['hire_date']?:date('Y-m-d'),$code]);return ['row'=>$item['row'],'code'=>$code,'record_id'=>$number];
+            $q->execute([$number,$user,$school,$data['first_name'],$data['last_name'],$data['email']?:null,$data['phone']?:null,$data['qualification']?:null,$data['specialization']?:null,$data['experience_years']?:0,$data['hire_date']?:date('Y-m-d'),$code]);$id=(int)$this->db->lastInsertId();(new ContactSyncService($this->db))->sync($school,(int)$actor['user_id'],'teacher',$id,$user,$data);return ['row'=>$item['row'],'code'=>$code,'record_id'=>$number];
         }
         if($resource==='parents'){
             $number='PAR'.date('Y').strtoupper(bin2hex(random_bytes(5)));$q=$this->db->prepare("INSERT INTO parents(parent_id,user_id,school_id,first_name,last_name,email,phone,alternate_phone,occupation,address,city,postal_code,preferred_contact,parent_code,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'email',?,'active',NOW())");
             $q->execute([$number,$user,$school,$data['first_name'],$data['last_name'],$data['email']?:null,$data['phone']?:null,$data['alternate_phone']?:null,$data['occupation']?:null,$data['address']?:null,$data['city']?:null,$data['postal_code']?:null,$code]);$id=(int)$this->db->lastInsertId();
             if(!empty($data['student_id']))$this->db->prepare('INSERT INTO student_parents(student_id,parent_id,relation) VALUES(?,?,?)')->execute([$data['student_id'],$id,$data['relationship']?:'guardian']);
+            (new ContactSyncService($this->db))->sync($school,(int)$actor['user_id'],'parent',$id,$user,$data);
             return ['row'=>$item['row'],'code'=>$code,'record_id'=>$number];
         }
         if($resource==='drivers'){
             $q=$this->db->prepare("INSERT INTO drivers(user_id,school_id,license_number,license_class,license_expiry_date,blood_type,emergency_contact_name,emergency_contact_phone,employment_date,employment_status,years_experience,drivers_code,created_at) VALUES(?,?,?,?,?,?,?,?,?,'active',?,?,NOW())");
             $q->execute([$user,$school,$data['license_number'],$data['license_class']?:'C',$data['license_expiry_date'],$data['blood_type']?:null,$data['emergency_contact_name'],$data['emergency_contact_phone'],$data['employment_date']?:date('Y-m-d'),$data['years_experience']?:0,$code]);
-            return ['row'=>$item['row'],'code'=>$code,'record_id'=>(string)$this->db->lastInsertId()];
+            $id=(int)$this->db->lastInsertId();(new ContactSyncService($this->db))->sync($school,(int)$actor['user_id'],'driver',$id,$user,$data);return ['row'=>$item['row'],'code'=>$code,'record_id'=>(string)$id];
         }
         $number='STF'.date('Y').strtoupper(bin2hex(random_bytes(5)));$q=$this->db->prepare("INSERT INTO staff(employee_id,user_id,school_id,first_name,last_name,email,phone,department,position,hire_date,address,staff_code,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'active',NOW())");
-        $q->execute([$number,$user,$school,$data['first_name'],$data['last_name'],$data['email']?:null,$data['phone']?:null,$data['department']?:null,$data['position']?:null,$data['hire_date']?:date('Y-m-d'),$data['address']?:null,$code]);return ['row'=>$item['row'],'code'=>$code,'record_id'=>$number];
+        $q->execute([$number,$user,$school,$data['first_name'],$data['last_name'],$data['email']?:null,$data['phone']?:null,$data['department']?:null,$data['position']?:null,$data['hire_date']?:date('Y-m-d'),$data['address']?:null,$code]);$id=(int)$this->db->lastInsertId();(new ContactSyncService($this->db))->sync($school,(int)$actor['user_id'],'staff',$id,$user,$data);return ['row'=>$item['row'],'code'=>$code,'record_id'=>$number];
     }
     private function codeId(string $table,string $column,string $value,int $school): ?int {$allowed=['classes'=>'class_code','teachers'=>'teacher_code','parents'=>'parent_code','students'=>'student_code'];if(($allowed[$table]??null)!==$column)return null;$q=$this->db->prepare("SELECT id FROM `{$table}` WHERE `{$column}`=? AND school_id=? ORDER BY id LIMIT 2");$q->execute([$value,$school]);$ids=$q->fetchAll(PDO::FETCH_COLUMN);if(count($ids)>1)throw new DomainException("{$column} is ambiguous in this school; repair duplicate stable codes before importing");return $ids?(int)$ids[0]:null;}
     private function safePreview(array $rows): array {return array_map(function($item){$values=$item['values'];unset($values['password'],$values['class_id'],$values['teacher_id'],$values['parent_id'],$values['student_id']);return ['row'=>$item['row'],'values'=>$values];},$rows);}

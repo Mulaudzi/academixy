@@ -9,6 +9,7 @@ require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/JsonTextField.php';
 require_once __DIR__ . '/../services/DomainEventService.php';
+require_once __DIR__ . '/../services/ContactSyncService.php';
 
 require_once __DIR__.'/../services/CoreAccount.php';
 class StudentController {
@@ -302,6 +303,8 @@ class StudentController {
         }
 
         $this->logAudit($payload['user_id'], 'student_create', "Created student: {$studentId}");
+
+        (new ContactSyncService($this->db))->sync((int)$payload['school_id'],(int)$payload['user_id'],'student',(int)$id,$userId?(int)$userId:null,$data);
 
         (new DomainEventService($this->db))->append(
             (int)$payload['school_id'],(int)$payload['user_id'],'student',(string)$id,'student.created',
