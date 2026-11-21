@@ -21,6 +21,8 @@ export default function Pricing() {
           "Basic attendance tracking",
           "Simple gradebook",
           "Student and staff records",
+          "School co-branding",
+          "Permission-aware writing suggestions",
           "Basic reports",
           "Mobile app access",
           "Email support",
@@ -62,7 +64,6 @@ export default function Pricing() {
         excluded: [
           "Multi-school analytics",
           "Multi-campus support",
-          "White-label branding",
         ],
       },
       cta: "Start Trial",
@@ -79,11 +80,9 @@ export default function Pricing() {
         included: [
           "Unlimited students",
           "Everything in Prestige",
-          "AI-powered predictions",
           "Multi-campus support",
           "Health & clinic module",
           "Alumni management",
-          "White-label branding",
           "Dedicated account manager",
           "24/7 phone support",
           "Custom integrations",

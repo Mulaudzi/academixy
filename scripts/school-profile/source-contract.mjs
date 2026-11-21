@@ -26,6 +26,7 @@ const settingsValidator=await read('api/services/SchoolSettingsValidator.php');
 const authProvider=await read('src/contexts/AuthProvider.tsx');
 const resourcePages=await Promise.all(['Students','Classes','Subjects','Teachers','Parents','Admissions','Assignments','Exams','Grades','Dashboard'].map(name=>read(`src/pages/${name}.tsx`)));
 const contactPages=await Promise.all(['src/pages/Communications/Contacts.tsx','src/pages/BulkMessaging.tsx'].map(read));
+const pricingPages=await Promise.all(['src/pages/Pricing.tsx','src/components/landing/PricingSection.tsx'].map(read));
 for(const [name,source,parts] of [
   ['registration',registration,['RegistrationValidator::normalize','RegistrationValidator::validate','school_type',"$registrationNumber = trim",'$stmt->execute([$registrationNumber])',"$registrationNumber !== '' ? $registrationNumber : null"]],
   ['auth',auth,['s.school_type',"SELECT s.id,s.name,s.school_type",'private function normalizeEmail',"$email = $this->normalizeEmail($data['email'] ?? '')", "$data['email'] = $this->normalizeEmail($data['email'] ?? '')"]],
@@ -43,6 +44,8 @@ if(!settingsUi.includes('await refreshUser?.()')||!authProvider.includes('const 
 for(const part of ['getSchoolSettings','useRequestLease','/dashboard/settings?tab=school','/dashboard/people-import','/communications/onboarding','This score reflects saved profile data only'])if(!profileSetup.includes(part))throw Error(`Real setup checklist is missing ${part}`);
 for(const fake of ['2024-01-','handleToggleComplete','unlock all features','access to all premium features'])if(profileSetup.includes(fake))throw Error(`Setup checklist still contains fabricated state: ${fake}`);
 if(!settingsUi.includes('useSearchParams')||!settingsUi.includes("searchParams.get('tab')"))throw Error('Setup actions cannot open the requested settings area');
+if(pricingPages.some(source=>source.includes('White-label branding')||source.includes('AI-powered predictions')))throw Error('Pricing claims unsupported white-label or predictive behavior');
+if(!pricingPages.every(source=>source.includes('School co-branding')&&source.includes('Permission-aware writing suggestions')))throw Error('Pricing does not describe the implemented branding and assistance model');
 for(const guard of ['useRequestLease(String(currentSchoolId))','if(busy)return','submittedSchool={...school}','activeSchool.current===schoolId','<fieldset disabled={busy}'])if(!settingsUi.includes(guard))throw Error(`School settings lifecycle guard is missing: ${guard}`);
 if(!resourcePages.every(source=>source.includes('schoolTerminology')))throw Error('Core directory pages do not apply school-type terminology');
 if(!menu.includes('terms.assessmentPlural')||!menu.includes('terms.gradePlural'))throw Error('Academic navigation does not apply assessment and result terminology');
