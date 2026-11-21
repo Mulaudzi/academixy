@@ -96,6 +96,15 @@
         "canonical-pre-people-import-manifest.json": "d3c22d28ae4186e793dac48770f802f9fb807b2cd82a632eee5b02da07768e7e"
       },
       "kind": "php"
+    },
+    {
+      "file": "migrations/20261121_driver_incident_requests.php",
+      "version": "20261121_driver_incident_requests",
+      "sha256": "d1be91d24530e32c9aa198f7fbefd55b4a4987752efd64359e49c18503b9be7c",
+      "dependencies": {
+        "canonical-pre-driver-incidents-manifest.json": "fb21282730e2a6292c368f630b99de50fdb93d7548ef0bce40dc729bd63f1445"
+      },
+      "kind": "php"
     }
   ]
 }

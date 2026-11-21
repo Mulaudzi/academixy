@@ -279,7 +279,7 @@ function handleRoute($method, $uri, $params) {
         'PUT:drivers/{id}' => fn($p, $id) => (new DriverController())->updateDriverProfile($id, $p),
         'GET:drivers/{id}/documents' => fn($p, $id) => (new DriverController())->getDriverDocuments($id),
         'POST:drivers/{id}/documents' => fn($p, $id) => (new DriverController())->uploadDocument($id, $p),
-        'POST:drivers/{id}/incidents' => fn($p, $id) => (new DriverController())->reportIncident($p),
+        'POST:drivers/{id}/incidents' => fn($p, $id) => (new DriverController())->reportIncident($id, $p),
         'GET:drivers/{id}/incidents' => fn($p, $id) => (new DriverController())->getDriverIncidents($id),
         'GET:drivers/{id}/performance' => fn($p, $id) => (new DriverController())->getPerformanceMetrics($id),
         'GET:drivers/{id}/schedule' => fn($p, $id) => (new DriverController())->getDriverTodaySchedule(),

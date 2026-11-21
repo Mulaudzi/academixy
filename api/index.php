@@ -141,11 +141,16 @@ try {
             $peopleImportUnknown=http_response_code()===503 && $method==='POST'
                 && preg_match('#^/imports/(?:students|teachers|parents|staff)/commit$#D',$uri)
                 && ($response['data']['outcome']??null)==='OUTCOME_UNKNOWN';
+            $driverIncidentUnknown=http_response_code()===503 && $method==='POST'
+                && preg_match('#^/drivers/[0-9]+/incidents$#D',$uri)
+                && ($response['data']['outcome']??null)==='OUTCOME_UNKNOWN';
             $legacyUri='/'.trim($uri,'/');
             $singleUnknown=$legacyUnknown && preg_match('#^/uploads/(?:file|(?:photo|document)/[a-z]+/[A-Za-z0-9_-]+)$#D',$legacyUri)
                 && ($response['data']['outcome']??null)==='OUTCOME_UNKNOWN';
             $batchUnknown=$legacyUnknown && preg_match('#^/uploads/(?:batch|multiple/[a-z]+/[A-Za-z0-9_-]+)$#D',$legacyUri) && is_array($response['data']??null);
-            if ($peopleImportUnknown) {
+            if ($driverIncidentUnknown) {
+                $response=['success'=>false,'message'=>'The incident outcome could not be confirmed. Retry with the same Idempotency-Key; do not submit a replacement report.','data'=>['outcome'=>'OUTCOME_UNKNOWN','retry_with_same_idempotency_key'=>true]];
+            } elseif ($peopleImportUnknown) {
                 $response=['success'=>false,'message'=>'The import outcome could not be confirmed. Retry the same import token to reconcile it; do not start a replacement import.','data'=>['outcome'=>'OUTCOME_UNKNOWN']];
             } elseif ($photoUnknown) {
                 $response=['success'=>false,'message'=>'We could not confirm whether your photo was saved. Reload your current photo before trying again.','data'=>['outcome'=>'OUTCOME_UNKNOWN']];
