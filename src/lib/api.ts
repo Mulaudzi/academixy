@@ -834,10 +834,6 @@ class ApiService {
     return this.request('/reports/academic', { params });
   }
 
-  async getPredictions(schoolId: number) {
-    return this.request(`/analytics/predictions/${schoolId}`);
-  }
-
   // Admissions
   async getAdmissions(params?: { status?: string; school_id?: number }) {
     return this.request('/admissions', { params });

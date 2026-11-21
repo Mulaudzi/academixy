@@ -221,7 +221,6 @@ class TestController {
             ['method' => 'GET', 'path' => '/reports/attendance', 'controller' => 'ReportController', 'action' => 'getAttendanceReport', 'auth_required' => true],
             ['method' => 'GET', 'path' => '/reports/financial', 'controller' => 'ReportController', 'action' => 'getFinancialReport', 'auth_required' => true],
             ['method' => 'GET', 'path' => '/reports/academic', 'controller' => 'ReportController', 'action' => 'getAcademicReport', 'auth_required' => true],
-            ['method' => 'GET', 'path' => '/analytics/predictions/{id}', 'controller' => 'ReportController', 'action' => 'getPredictions', 'auth_required' => true],
             
             // Admissions
             ['method' => 'GET', 'path' => '/admissions', 'controller' => 'AdmissionController', 'action' => 'index', 'auth_required' => true],
