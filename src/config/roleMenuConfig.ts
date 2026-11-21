@@ -269,7 +269,7 @@ export const menuItems: MenuItem[] = [
     roles: ["developer", "master", "admin"],
     children: [
       { label: "Templates", href: "/dashboard/templates" },
-      { label: "Bulk Send SMS/Email", href: "/dashboard/bulk-messaging" },
+      { label: "Prepare SMS/Email", href: "/dashboard/bulk-messaging" },
       { label: "Notification Logs", href: "/dashboard/notification-logs" },
     ],
   },

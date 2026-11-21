@@ -9,7 +9,10 @@ export const moduleAvailability: Readonly<Record<OptionalModule, boolean>> = Obj
 const modulePaths: Readonly<Record<OptionalModule, readonly string[]>> = {
   finance: ['/dashboard/finance', '/dashboard/fees', '/dashboard/invoices', '/dashboard/payments', '/dashboard/accounting'],
   payroll: ['/dashboard/payroll'],
-  messaging: ['/communications', '/dashboard/notifications', '/dashboard/templates', '/dashboard/bulk-messaging', '/dashboard/notification-logs'],
+  // Contacts, templates, campaign drafts, internal notifications and the bulk
+  // composer remain useful without a delivery provider. Only credit settlement
+  // is unavailable while external messaging is disabled.
+  messaging: ['/communications/credits'],
 };
 
 export function optionalModuleForPath(pathname: string): OptionalModule | null {

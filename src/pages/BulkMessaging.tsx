@@ -6,7 +6,6 @@ import {
   Mail,
   MessageSquare,
   CheckCircle2,
-  AlertCircle,
   FileText,
   Loader2,
   GraduationCap,
@@ -79,11 +78,10 @@ const BulkMessaging = () => {
   const [messageType, setMessageType] = useState<"sms" | "email">("sms");
   
   // Recipients state
-  const [recipientType, setRecipientType] = useState<"everyone" | "grade" | "class" | "specific" | "custom">("everyone");
+  const [recipientType, setRecipientType] = useState<"everyone" | "grade" | "class" | "specific">("everyone");
   const [selectedGrades, setSelectedGrades] = useState<string[]>([]);
   const [selectedClasses, setSelectedClasses] = useState<string[]>([]);
   const [selectedRecipients, setSelectedRecipients] = useState<Recipient[]>([]);
-  const [customGroup, setCustomGroup] = useState<string>("");
   
   // Data from API
   const [grades, setGrades] = useState<{ id: string; entity_code?: string; name: string; count: number }[]>([]);
@@ -216,11 +214,6 @@ const BulkMessaging = () => {
         }, 0);
       case "specific":
         return selectedRecipients.length;
-      case "custom":
-        // Custom groups like "overdue fees" - estimate
-        if (customGroup === "overdue_fees") return Math.floor(allRecipients.length * 0.1);
-        if (customGroup === "at_risk") return Math.floor(allRecipients.length * 0.05);
-        return 0;
       default:
         return 0;
     }
@@ -285,6 +278,10 @@ const BulkMessaging = () => {
   );
 
   const handleSend = async () => {
+    if (!deliveryEnabled) {
+      toast({title:"Delivery is disabled",description:"This draft is safe to review, but no external SMS or email provider is enabled.",variant:"destructive"});
+      return;
+    }
     if (totalRecipients === 0) {
       toast({
         title: "No Recipients",
@@ -339,14 +336,9 @@ const BulkMessaging = () => {
           }));
           break;
         default:
-          // For grade/class/custom, we'd need to filter recipients accordingly
-          recipientList = allRecipients.slice(0, totalRecipients).map((r) => ({
-            id: r.id,
-            name: r.name,
-            email: r.email,
-            phone: r.phone,
-            type: r.type,
-          }));
+          // The server resolves grade/class membership inside the active school.
+          // Never approximate those recipients from a client-side slice.
+          recipientList = [];
       }
 
       // Simulate progress while sending
@@ -355,7 +347,6 @@ const BulkMessaging = () => {
       }, 500);
 
       const response = await api.sendBulkMessage({
-        school_id: 1,
         type: messageType,
         subject: messageType === "email" ? subject : undefined,
         content: message,
@@ -365,7 +356,6 @@ const BulkMessaging = () => {
           type: recipientType,
           grades: selectedGrades,
           classes: selectedClasses,
-          custom_group: customGroup,
         },
       });
 
@@ -384,7 +374,6 @@ const BulkMessaging = () => {
         setSelectedGrades([]);
         setSelectedClasses([]);
         setSelectedRecipients([]);
-        setCustomGroup("");
         setMessage("");
         setSubject("");
         setSelectedTemplate("");
@@ -560,12 +549,11 @@ const BulkMessaging = () => {
             className="space-y-6"
           >
             <Tabs value={recipientType} onValueChange={(v) => setRecipientType(v as typeof recipientType)}>
-              <TabsList className="grid w-full grid-cols-5">
+              <TabsList className="grid w-full grid-cols-4">
                 <TabsTrigger value="everyone">Everyone</TabsTrigger>
                 <TabsTrigger value="grade">By Grade</TabsTrigger>
                 <TabsTrigger value="class">By Class</TabsTrigger>
                 <TabsTrigger value="specific">Specific</TabsTrigger>
-                <TabsTrigger value="custom">Custom Group</TabsTrigger>
               </TabsList>
 
               <TabsContent value="everyone" className="mt-4">
@@ -606,7 +594,7 @@ const BulkMessaging = () => {
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                       {grades.map((grade) => (
                         <div
-                          key={grade.entity_code}
+                          key={grade.id}
                           onClick={() => toggleGrade(grade.id)}
                           className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-all ${
                             selectedGrades.includes(grade.id)
@@ -643,7 +631,7 @@ const BulkMessaging = () => {
                       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                         {classes.map((cls) => (
                           <div
-                            key={cls.entity_code}
+                            key={cls.id}
                             onClick={() => toggleClass(cls.id)}
                             className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-all ${
                               selectedClasses.includes(cls.id)
@@ -685,7 +673,7 @@ const BulkMessaging = () => {
                     <div className="flex items-center gap-2 flex-wrap">
                       {selectedRecipients.map((r) => (
                         <Badge
-                          key={`${r.type}-${r.entity_code}`}
+                          key={`${r.type}-${r.id}`}
                           variant="secondary"
                           className="cursor-pointer hover:bg-destructive/20"
                           onClick={() => toggleRecipient(r)}
@@ -698,7 +686,7 @@ const BulkMessaging = () => {
                       <div className="divide-y">
                         {filteredRecipients.slice(0, 50).map((r) => (
                           <div
-                            key={`${r.type}-${r.entity_code}`}
+                            key={`${r.type}-${r.id}`}
                             onClick={() => toggleRecipient(r)}
                             className={`flex items-center justify-between p-3 cursor-pointer transition-colors ${
                               selectedRecipients.some((sr) => sr.id === r.id && sr.type === r.type)
@@ -728,42 +716,6 @@ const BulkMessaging = () => {
                 </Card>
               </TabsContent>
 
-              <TabsContent value="custom" className="mt-4">
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                      <AlertCircle className="w-5 h-5" />
-                      Custom Groups
-                    </CardTitle>
-                    <CardDescription>Select a predefined custom group</CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="grid gap-3">
-                      {([
-                        { id: "overdue_fees", name: "Parents with Overdue Fees", icon: AlertTriangle, count: Math.floor(allRecipients.length * 0.1) },
-                        { id: "at_risk", name: "At-Risk Students (Low Attendance)", icon: AlertCircle, count: Math.floor(allRecipients.length * 0.05) },
-                        { id: "new_admissions", name: "New Admissions (This Term)", icon: UserCheck, count: Math.floor(allRecipients.length * 0.08) },
-                      ] as {id: string; entity_code?: string; name: string; icon: import('lucide-react').LucideIcon; count: number}[]).map((group) => (
-                        <div
-                          key={group.entity_code}
-                          onClick={() => setCustomGroup(group.id)}
-                          className={`flex items-center justify-between p-4 rounded-lg border cursor-pointer transition-all ${
-                            customGroup === group.entity_code
-                              ? "border-primary bg-primary/5"
-                              : "border-border hover:border-primary/50"
-                          }`}
-                        >
-                          <div className="flex items-center gap-3">
-                            <group.icon className={`w-5 h-5 ${customGroup === group.entity_code ? "text-primary" : "text-muted-foreground"}`} />
-                            <span className="font-medium">{group.name}</span>
-                          </div>
-                          <Badge variant="secondary">{group.count}</Badge>
-                        </div>
-                      ))}
-                    </div>
-                  </CardContent>
-                </Card>
-              </TabsContent>
             </Tabs>
 
             <div className="flex items-center justify-between">
@@ -802,7 +754,7 @@ const BulkMessaging = () => {
                       {templates
                         .filter((t) => t.type === messageType)
                         .map((t) => (
-                          <SelectItem key={t.entity_code} value={String(t.id)}>
+                          <SelectItem key={t.id} value={String(t.id)}>
                             {t.name}
                           </SelectItem>
                         ))}
@@ -845,7 +797,7 @@ const BulkMessaging = () => {
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <span className="text-sm text-muted-foreground">Insert placeholder:</span>
-                    {["{student_name}", "{parent_name}", "{class}", "{date}", "{amount}", "{balance}"].map((p) => (
+                    {["{student_name}", "{parent_name}", "{name}", "{email}", "{phone}", "{date}", "{time}"].map((p) => (
                       <Badge
                         key={p}
                         variant="outline"
@@ -943,7 +895,7 @@ const BulkMessaging = () => {
                 <div className="space-y-3">
                   {previewRecipients.map((r) => (
                     <div
-                      key={`${r.type}-${r.entity_code}`}
+                      key={`${r.type}-${r.id}`}
                       className="flex items-center justify-between p-3 bg-muted/50 rounded-lg"
                     >
                       <div>

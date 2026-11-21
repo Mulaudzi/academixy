@@ -32,6 +32,7 @@ export default function CampaignBuilder() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [groups, setGroups] = useState<ContactGroup[]>([]);
   const [loading, setLoading] = useState(false);
+  const [deliveryEnabled,setDeliveryEnabled]=useState(false);
   const [showBuilder, setShowBuilder] = useState(false);
   const [selectedTab, setSelectedTab] = useState<'sms' | 'email' | 'both'>('email');
   const [selectedGroups, setSelectedGroups] = useState<number[]>([]);
@@ -48,11 +49,14 @@ export default function CampaignBuilder() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const campaignsRes = await api.get<{campaigns: Campaign[]}>('/campaigns');
+      const [campaignsRes,groupsRes,delivery]=await Promise.all([
+        api.get<{campaigns: Campaign[]}>('/campaigns'),
+        api.get<{groups: ContactGroup[]}>('/contact-groups'),
+        api.getCommunicationDeliveryStatus(),
+      ]);
       setCampaigns(campaignsRes.data?.campaigns || []);
-
-      const groupsRes = await api.get<{groups: ContactGroup[]}>('/contact-groups');
       setGroups(groupsRes.data?.groups || []);
+      setDeliveryEnabled(delivery.data.enabled);
     } catch (error) {
       console.error('Error fetching data:', error);
     } finally {
@@ -91,6 +95,7 @@ export default function CampaignBuilder() {
   };
 
   const handleSendCampaign = async (campaignId: number) => {
+    if(!deliveryEnabled){alert('External SMS/email delivery is not enabled. You can continue reviewing this draft.');return;}
     if (confirm('Are you sure you want to send this campaign?')) {
       try {
         await api.post(`/campaigns/${campaignId}/send`);
@@ -153,6 +158,7 @@ export default function CampaignBuilder() {
             <Send className="w-4 h-4 mr-2" /> New Campaign
           </Button>
         </div>
+        {!deliveryEnabled&&<div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">Campaign drafting and recipient preparation are available. External delivery is disabled, so drafts cannot be sent yet.</div>}
 
         {/* Stats */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -246,8 +252,9 @@ export default function CampaignBuilder() {
                         {campaign.status === 'draft' && (
                           <button
                             onClick={() => handleSendCampaign(campaign.id)}
-                            className="p-2 hover:bg-slate-100 rounded-lg transition text-green-600"
-                            title="Send"
+                            disabled={!deliveryEnabled}
+                            className="p-2 hover:bg-slate-100 rounded-lg transition text-green-600 disabled:cursor-not-allowed disabled:opacity-40"
+                            title={deliveryEnabled?'Send':'Delivery is disabled'}
                           >
                             <Send size={16} />
                           </button>
