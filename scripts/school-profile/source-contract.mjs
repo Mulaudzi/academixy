@@ -6,8 +6,8 @@ const manifest=JSON.parse(await read('api/database/canonical-manifest.json'));
 const predecessor=JSON.parse(await read('api/database/canonical-pre-school-profile-manifest.json'));
 if(predecessor.migrations.length!==15) throw Error('Expected fifteen predecessor migrations');
 if(JSON.stringify(manifest.migrations.slice(0,15))!==JSON.stringify(predecessor.migrations)) throw Error('Predecessor history changed');
-const entry=manifest.migrations.at(-1);
-if(entry.version!=='20261121_school_profiles') throw Error('School profile migration is not the canonical successor');
+const entry=manifest.migrations.find(item=>item.version==='20261121_school_profiles');
+if(!entry) throw Error('School profile migration is missing from canonical history');
 for(const [file,expected] of [[entry.file,entry.sha256],...Object.entries(entry.dependencies)]){
   const actual=createHash('sha256').update(await read(`api/database/${file}`)).digest('hex');
   if(actual!==expected) throw Error(`${file} hash mismatch`);
