@@ -7,6 +7,7 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/ContactSyncService.php';
+require_once __DIR__ . '/../services/DomainEventService.php';
 require_once __DIR__ . '/UploadController.php';
 
 class DriverController {
@@ -147,14 +148,18 @@ class DriverController {
 
             $driverId = $this->db->lastInsertId();
             (new ContactSyncService($this->db))->sync((int)$schoolId,(int)$payload['user_id'],'driver',(int)$driverId,(int)$params['user_id'],$account);
+            (new DomainEventService($this->db))->append(
+                (int)$schoolId,(int)$payload['user_id'],'driver',(string)$driverId,'driver.created',
+                ['driver_id'=>(string)$driverId,'user_id'=>(string)$params['user_id']],"driver:{$driverId}:created"
+            );
             $this->db->commit();
 
             return ApiResponse::success([
                 'driver_id' => $driverId
             ], 'Driver registered successfully', 201);
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             if($this->db->inTransaction())$this->db->rollBack();
-            return ApiResponse::error('Error registering driver: ' . $e->getMessage(), 500);
+            return ApiResponse::error('Unable to register driver', 500);
         }
     }
 
@@ -165,13 +170,6 @@ class DriverController {
         try {
             $payload = RBACMiddleware::requirePermission('drivers.update');
             $schoolId = $payload['school_id'];
-
-            // Check if driver exists
-            $checkStmt = $this->db->prepare("SELECT id FROM drivers WHERE id = ? AND school_id = ?");
-            $checkStmt->execute([$id, $schoolId]);
-            if (!$checkStmt->fetch()) {
-                return ApiResponse::error('Driver not found', 404);
-            }
 
             // Update driver fields
             $updates = [];
@@ -201,18 +199,28 @@ class DriverController {
             }
 
             $this->db->beginTransaction();
+            $checkStmt = $this->db->prepare("SELECT id,created_at,updated_at FROM drivers WHERE id = ? AND school_id = ? FOR UPDATE");
+            $checkStmt->execute([$id, $schoolId]);$before=$checkStmt->fetch(PDO::FETCH_ASSOC);
+            if (!$before) {$this->db->rollBack();return ApiResponse::error('Driver not found', 404);}
             $values[] = $id;
             $values[] = $schoolId;
             $query = "UPDATE drivers SET " . implode(", ", $updates) . " WHERE id = ? AND school_id = ?";
             $stmt = $this->db->prepare($query);
             $stmt->execute($values);
             (new ContactSyncService($this->db))->syncSourceRecord((int)$schoolId,(int)$payload['user_id'],'driver',(int)$id);
+            $changed=array_values(array_intersect(['license_number','license_expiry_date','blood_type','employment_status','license_class','emergency_contact_name','emergency_contact_phone','employment_date'],array_keys($params)));
+            $eventValues=array_intersect_key($params,array_flip($changed));
+            (new DomainEventService($this->db))->append(
+                (int)$schoolId,(int)$payload['user_id'],'driver',(string)$id,'driver.updated',
+                ['driver_id'=>(string)$id,'changed_fields'=>$changed],
+                "driver:{$id}:updated:".hash('sha256',json_encode([$eventValues,$before['updated_at']??$before['created_at']],JSON_THROW_ON_ERROR))
+            );
             $this->db->commit();
 
             return ApiResponse::success([], 'Driver updated successfully');
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             if($this->db->inTransaction())$this->db->rollBack();
-            return ApiResponse::error('Error updating driver: ' . $e->getMessage(), 500);
+            return ApiResponse::error('Unable to update driver', 500);
         }
     }
 
@@ -223,14 +231,20 @@ class DriverController {
         $user=RBACMiddleware::requirePermission('drivers.delete');
         $this->db->beginTransaction();
         try {
-            $q=$this->db->prepare("UPDATE drivers SET employment_status='inactive' WHERE id=? AND school_id=?");
-            $q->execute([$id,$user['school_id']]);
+            $q=$this->db->prepare("SELECT id,employment_status FROM drivers WHERE id=? AND school_id=? FOR UPDATE");$q->execute([$id,$user['school_id']]);$driver=$q->fetch(PDO::FETCH_ASSOC);
+            if(!$driver){$this->db->rollBack();return ApiResponse::error('Driver not found',404);}
+            if($driver['employment_status']==='inactive'){$this->db->rollBack();return ApiResponse::error('Driver is already inactive',409);}
+            $q=$this->db->prepare("UPDATE drivers SET employment_status='inactive' WHERE id=? AND school_id=?");$q->execute([$id,$user['school_id']]);
             (new ContactSyncService($this->db))->setSourceActive((int)$user['school_id'],'driver',(int)$id,false);
+            (new DomainEventService($this->db))->append(
+                (int)$user['school_id'],(int)$user['user_id'],'driver',(string)$id,'driver.archived',
+                ['driver_id'=>(string)$id],"driver:{$id}:archived"
+            );
             $this->db->commit();
             return ApiResponse::success(null,'Driver archived');
         } catch (Throwable $e) {
             if($this->db->inTransaction())$this->db->rollBack();
-            throw $e;
+            return ApiResponse::error('Unable to archive driver',500);
         }
     }
     public function getDriverDocuments($id) {
