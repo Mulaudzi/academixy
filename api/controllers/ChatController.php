@@ -159,6 +159,21 @@ class ChatController {
 
         try {
             $type = count($participants) > 1 ? 'group' : 'direct';
+            if($type==='direct'){
+                $pair=[(int)$user['user_id'],(int)$participants[0]];sort($pair);
+                $lock=$this->db->prepare("SELECT id FROM users WHERE school_id=? AND status='active' AND id IN (?,?) ORDER BY id FOR UPDATE");
+                $lock->execute([(int)$user['school_id'],$pair[0],$pair[1]]);
+                if(count($lock->fetchAll(PDO::FETCH_COLUMN))!==2)throw new RuntimeException('Conversation participants changed');
+                $existing=$this->db->prepare("SELECT ct.id FROM chat_threads ct
+                    JOIN chat_participants first_participant ON first_participant.thread_id=ct.id AND first_participant.user_id=?
+                    JOIN chat_participants second_participant ON second_participant.thread_id=ct.id AND second_participant.user_id=?
+                    WHERE ct.school_id=? AND ct.type='direct' AND ct.is_active=TRUE
+                      AND (SELECT COUNT(*) FROM chat_participants participants WHERE participants.thread_id=ct.id)=2
+                    ORDER BY ct.id LIMIT 1");
+                $existing->execute([$pair[0],$pair[1],(int)$user['school_id']]);
+                $existingThread=$existing->fetchColumn();
+                if($existingThread){$this->db->commit();return ApiResponse::wrap(['thread_id'=>(int)$existingThread,'reused'=>true], 'Conversation already available');}
+            }
             
             $sql = "INSERT INTO chat_threads (school_id, type, name, created_by) VALUES (?, ?, ?, ?)";
             $stmt = $this->db->prepare($sql);
@@ -185,7 +200,7 @@ class ChatController {
             (new DomainEventService($this->db))->append((int)$user['school_id'],(int)$user['user_id'],'chat_thread',(string)$threadId,'chat.thread_created',['thread_id'=>(string)$threadId,'type'=>$type,'participant_count'=>count($participants)+1],"chat-thread:{$threadId}:created");
 
             $this->db->commit();
-            return ApiResponse::wrap(['thread_id' => $threadId], 'Thread created');
+            return ApiResponse::wrap(['thread_id' => $threadId, 'reused' => false], 'Thread created');
 
         } catch (Throwable $e) {
             if($this->db->inTransaction())$this->db->rollBack();

@@ -22,6 +22,7 @@ assert.match(guard,/'messaging' => 'MESSAGING_MODULE_ENABLED'/);assert.doesNotMa
 assert.match(routes,/GET:communication\/delivery-status/);assert.match(page,/addPlaceholder/);
 assert.match(chat,/requirePermission\('chat\.view'\)/);assert.match(chat,/requirePermission\('chat\.send'\)/);assert.match(chat,/ct\.school_id=\?/);assert.match(chat,/u\.school_id=\?/);assert.match(chat,/\['admin','master','developer','teacher','staff'\]/);
 for(const event of ['chat.thread_created','chat.message_sent','chat.message_deleted'])assert.ok(chat.includes(`'${event}'`));
+assert.match(chat,/ORDER BY id FOR UPDATE/);assert.match(chat,/Conversation already available/);assert.match(chat,/COUNT\(\*\) FROM chat_participants participants/);
 for(const guard of ['Message must be text of at most 10000 characters','Reply target is not available in this thread','Attachment must reference a saved school upload'])assert.ok(chat.includes(guard));
 for(const guard of ['if(!id||isCreatingThread)return','if(!isCreatingThread)setNewThreadOpen(open)','<fieldset disabled={isCreatingThread}'])assert.ok(chatPanel.includes(guard));
 assert.match(apiHooks,/messagesRequest\.current\?\.abort\(\)/);assert.match(apiHooks,/messagesRequest\.current===controller/);
