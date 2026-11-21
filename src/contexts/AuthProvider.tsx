@@ -222,6 +222,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const refreshUser = useCallback(async () => {
+    const [profile, schools] = await Promise.all([
+      api.me(),
+      api.get<{id:number;name:string;school_type:SchoolType|null}[]>('/auth/schools'),
+    ]);
+    setUser(profile.data);
+    if (profile.data.school_id) setCurrentSchoolId(profile.data.school_id);
+    setAvailableSchools(Array.isArray(schools.data) ? schools.data : []);
+  }, []);
+
   const switchSchool = async (schoolId: number) => {
     const controller = beginSessionRequest();
     // Suspend protected views and school metadata before changing authority.
@@ -256,6 +266,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       logout,
       switchRole,
       switchSchool,
+      refreshUser,
       currentSchoolId,
       availableSchools,
     }}>

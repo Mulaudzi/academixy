@@ -30,7 +30,7 @@ const brandFields=['brand_primary','brand_secondary','brand_accent'] as const;
 const capabilityLabels={parents:'Parents / guardians',health:'Health records',discipline:'Discipline',transport:'Transport',alumni:'Alumni'} as const;
 
 export default function Settings(){
-  const{user,currentSchoolId}=useAuth();
+  const{user,currentSchoolId,refreshUser}=useAuth();
   const admin=['admin','master','developer','owner'].includes(user?.role??'');
   const[tab,setTab]=useState('account');
   const[school,setSchool]=useState<Record<string,string>>({});
@@ -39,7 +39,7 @@ export default function Settings(){
   const[error,setError]=useState('');const[message,setMessage]=useState('');const[busy,setBusy]=useState(false);const[add,setAdd]=useState(false);
   const load=useCallback(async()=>{if(!admin)return;try{const[s,p,u]=await Promise.all([api.getSchoolSettings(currentSchoolId),api.getSecuritySettings(currentSchoolId),api.get('/users?limit=100')]);const data=s.data as Record<string,string>,type=isSchoolType(data.school_type)?data.school_type:null,defaults=defaultSchoolCapabilities(type);for(const name of schoolCapabilityNames){const key=`capability_${name}`;if(data[key]===undefined)data[key]=defaults[name]?'1':'0';}setSchool(data);setSecurity(p.data as typeof security);setUsers(rowsFrom(u));}catch(e){setError(e instanceof Error?e.message:'Unable to load settings');}},[admin,currentSchoolId]);
   useEffect(()=>{void load();},[load]);
-  async function save(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');setMessage('');try{if(tab==='school'){const keys=[...schoolFields.map(field=>field.key),'student_count','school_type',...brandFields,...schoolCapabilityNames.map(name=>`capability_${name}`)];await api.updateSchoolSettings(currentSchoolId,Object.fromEntries(keys.map(key=>[key,school[key]??''])));}else await api.updateSecuritySettings(currentSchoolId,security);setMessage('Settings saved. Sign in again to apply branding and navigation defaults everywhere.');await load();}catch(problem){setError(problem instanceof Error?problem.message:'Unable to save');}finally{setBusy(false);}}
+  async function save(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');setMessage('');try{if(tab==='school'){const keys=[...schoolFields.map(field=>field.key),'student_count','school_type',...brandFields,...schoolCapabilityNames.map(name=>`capability_${name}`)];await api.updateSchoolSettings(currentSchoolId,Object.fromEntries(keys.map(key=>[key,school[key]??''])));await refreshUser?.();setMessage('School profile, branding and navigation defaults are now applied.');}else{await api.updateSecuritySettings(currentSchoolId,security);setMessage('Security settings saved.');}await load();}catch(problem){setError(problem instanceof Error?problem.message:'Unable to save');}finally{setBusy(false);}}
 
   return <DashboardLayout><div className="space-y-6">
     <h1 className="text-3xl font-bold">Settings</h1>

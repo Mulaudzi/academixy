@@ -21,6 +21,7 @@ const pdfReview=await read('src/components/settings/PdfOnboardingReview.tsx');
 const pdfText=await read('src/lib/pdfText.ts');
 const pdfProposals=await read('src/lib/schoolDocumentProposals.ts');
 const settingsValidator=await read('api/services/SchoolSettingsValidator.php');
+const authProvider=await read('src/contexts/AuthProvider.tsx');
 for(const [name,source,parts] of [
   ['registration',registration,['RegistrationValidator::validate','school_type']],
   ['auth',auth,['s.school_type',"SELECT s.id,s.name,s.school_type"]],
@@ -34,4 +35,5 @@ for(const guard of ['Website must be a valid http or https URL','Year founded mu
   if(!(`${settings}\n${settingsValidator}\n${pdfReview}\n${pdfText}`).includes(guard)) throw Error(`School profile guard is missing ${guard}`);
 }
 if(!pdfReview.includes('readTextPdf')||!pdfText.includes("item.hasEOL?'\\n':' '")||!pdfProposals.includes('schoolDocumentProposals')) throw Error('Line-preserving PDF proposal extraction is missing');
+if(!settingsUi.includes('await refreshUser?.()')||!authProvider.includes('const refreshUser = useCallback')||!authProvider.includes('setAvailableSchools'))throw Error('Saved branding and school type do not refresh the active UI');
 console.log('school profile source contract: PASS');

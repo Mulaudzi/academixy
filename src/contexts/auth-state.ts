@@ -28,6 +28,7 @@ export interface AuthContextType {
   logout: () => void;
   switchRole: (role: UserRole) => void;
   switchSchool: (schoolId: number) => Promise<void>;
+  refreshUser?: () => Promise<void>;
   currentSchoolId: number;
   availableSchools: { id: number; name: string; school_type: SchoolType | null }[];
 }
