@@ -29,7 +29,7 @@ const contactPages=await Promise.all(['src/pages/Communications/Contacts.tsx','s
 for(const [name,source,parts] of [
   ['registration',registration,['RegistrationValidator::normalize','RegistrationValidator::validate','school_type',"$registrationNumber = trim",'$stmt->execute([$registrationNumber])',"$registrationNumber !== '' ? $registrationNumber : null"]],
   ['auth',auth,['s.school_type',"SELECT s.id,s.name,s.school_type",'private function normalizeEmail',"$email = $this->normalizeEmail($data['email'] ?? '')", "$data['email'] = $this->normalizeEmail($data['email'] ?? '')"]],
-  ['settings',settings,['RegistrationValidator::SCHOOL_TYPES',"'school_type'"]],
+  ['settings',settings,['RegistrationValidator::SCHOOL_TYPES',"'school_type'",'registration_number=? AND id<>?','School registration number is already registered']],
   ['ui',ui,['schoolTypeLabels','school_type: formData.schoolType','school_registration: registrationType === "individual" ? formData.schoolRegistration.trim() || undefined : undefined']],
 ]) for(const part of parts) if(!source.includes(part)) throw Error(`${name} is missing ${part}`);
 for(const field of ['registration_number','principal_name','student_count','year_founded','website']) {
