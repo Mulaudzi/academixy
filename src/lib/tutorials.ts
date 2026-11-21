@@ -9,8 +9,8 @@ export const tutorials:Tutorial[]=[
  {id:1,title:'Getting Started with Academixy',description:'Learn the basics and navigate through the system',icon:'🚀',duration:'8 min',roles:allRoles,steps:[
   {title:'Welcome to Academixy',content:'This is your school management platform. Manage people, academics, operations and communications from one workspace.',action:'Start Here',path:'/dashboard'},
   {title:'Dashboard Overview',content:'Your dashboard shows current school metrics and the actions available to your role.',action:'View Dashboard',path:'/dashboard'},
-  {title:'Student Management',content:'Add, import and manage learner records, relationships and enrolments.',action:'Go to Students',path:'/dashboard/students'},
-  {title:'Communications Hub',content:'Use the communications workspace when the module is enabled for your school.',action:'View Communications',path:'/communications'},
+  {title:'Your Account',content:'Review your own account details and the settings available to your role.',action:'Open Account Settings',path:'/dashboard/settings'},
+  {title:'Opportunity Hub',content:'See current opportunities, competitions, jobs, workshops and applications published for your role.',action:'View Opportunities',path:'/dashboard/opportunities'},
  ]},
  {id:2,title:'Communications Mastery',description:'Learn contacts, templates and campaigns',icon:'💬',duration:'5 min',roles:schoolLeaders,steps:[
   {title:'Adding Contacts',content:'Import contacts or add them individually, then organise them into school-scoped groups.',action:'Add Contacts',path:'/communications/contacts'},
