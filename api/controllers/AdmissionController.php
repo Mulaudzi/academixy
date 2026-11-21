@@ -21,19 +21,13 @@ class AdmissionController {
     }
 
     public function index($params = []) {
+        $actor=RBACMiddleware::requirePermission('admissions.view');
         $page = isset($params['page']) ? (int)$params['page'] : 1;
         $limit = isset($params['limit']) ? min((int)$params['limit'], 100) : 20;
         $offset = ($page - 1) * $limit;
         $status = isset($params['status']) ? trim($params['status']) : '';
-        $schoolId = isset($params['school_id']) ? (int)$params['school_id'] : null;
-
-        $where = "WHERE 1=1";
-        $bindParams = [];
-
-        if ($schoolId) {
-            $where .= " AND school_id = ?";
-            $bindParams[] = $schoolId;
-        }
+        $where = "WHERE school_id = ?";
+        $bindParams = [$actor['school_id']];
 
         if ($status) {
             $where .= " AND status = ?";
@@ -62,13 +56,14 @@ class AdmissionController {
     }
 
     public function show($id) {
+        $actor=RBACMiddleware::requirePermission('admissions.view');
         $sql = "SELECT a.*, CONCAT(u.first_name, ' ', u.last_name) as decision_by_name
                 FROM admissions a
                 LEFT JOIN users u ON a.decision_by = u.id
-                WHERE a.id = ?";
+                WHERE a.id = ? AND a.school_id=?";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$id]);
+        $stmt->execute([$id,$actor['school_id']]);
         $admission = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$admission) {
@@ -80,19 +75,23 @@ class AdmissionController {
     }
 
     public function store($data) {
+        $actor=RBACMiddleware::requirePermission('admissions.create');
+        foreach(['first_name','last_name','grade_applying','parent_name','parent_phone']as$field)if(!is_string($data[$field]??null)||trim($data[$field])==='')return $this->error("Field '{$field}' is required",422);
         $dateOfBirth = $data['date_of_birth'] ?? null;
         if ($dateOfBirth === '') $dateOfBirth = null;
         if ($dateOfBirth !== null && !$this->validDateOfBirth($dateOfBirth)) return $this->error('Date of birth must be a valid date and cannot be in the future', 422);
         $applicationNumber = 'APP' . date('Y') . str_pad(rand(1, 99999), 5, '0', STR_PAD_LEFT);
         $admissionCode = $this->generateCode();
 
+        $this->db->beginTransaction();
+        try{
         $sql = "INSERT INTO admissions (school_id, application_number, first_name, last_name, date_of_birth, gender, grade_applying, academic_year, parent_name, parent_email, parent_phone, address, previous_school, documents, admission_code, status)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')";
         
         $stmt = $this->db->prepare($sql);
         $documents = json_encode($data['documents'] ?? []);
         $stmt->execute([
-            $data['school_id'],
+            $actor['school_id'],
             $applicationNumber,
             $data['first_name'],
             $data['last_name'],
@@ -110,20 +109,20 @@ class AdmissionController {
         ]);
 
         $insertId = $this->db->lastInsertId();
-        if ($insertId) {
-            return $this->show($insertId);
-        }
-
-        return $this->error('Failed to submit application', 500);
+        if(!$insertId)return $this->error('Failed to submit application',500);
+        (new DomainEventService($this->db))->append(
+            (int)$actor['school_id'],(int)$actor['user_id'],'admission',(string)$insertId,'admission.created',
+            ['admission_id'=>(string)$insertId,'status'=>'pending'],"admission:{$insertId}:created"
+        );
+        $this->db->commit();return $this->show($insertId);
+        }finally{if($this->db->inTransaction())$this->db->rollBack();}
     }
 
     public function updateStatus($id, $data) {
-        RBACMiddleware::requirePermission('admissions.update');
-        $user = AuthMiddleware::authenticate();
-        if (empty($data['school_id'])) return $this->error('school_id is required',400);
+        $actor=RBACMiddleware::requirePermission('admissions.update');
         $statuses=['pending','under_review','interview_scheduled','accepted','rejected','waitlisted'];
         if (!isset($data['status']) || !in_array($data['status'],$statuses,true)) return $this->error('Invalid status',400);
-        $schoolId=(int)$data['school_id'];
+        $schoolId=(int)$actor['school_id'];
         $ownsTransaction=!$this->db->inTransaction();
         try {
             if($ownsTransaction)$this->db->beginTransaction();
@@ -135,8 +134,13 @@ class AdmissionController {
             if($application['status']==='enrolled')return $this->error('An enrolled application cannot be reopened',409);
             $note=date('Y-m-d H:i')." - Status changed to: ".$data['status'].(!empty($data['notes'])?" - ".$data['notes']:'');
             $stmt=$this->db->prepare("UPDATE admissions SET status=?,decision_date=CURDATE(),decision_by=?,notes=CONCAT(IFNULL(notes,''),'\\n',?),updated_at=NOW() WHERE id=? AND school_id=?");
-            if(!$stmt->execute([$data['status'],$user['user_id'],$note,$id,$schoolId]))return $this->error('Failed to update status',500);
-            $this->logAudit('admission.status_changed','admissions',$id,$user['user_id'],$schoolId);
+            if(!$stmt->execute([$data['status'],$actor['user_id'],$note,$id,$schoolId]))return $this->error('Failed to update status',500);
+            $this->logAudit('admission.status_changed','admissions',$id,$actor['user_id'],$schoolId);
+            (new DomainEventService($this->db))->append(
+                $schoolId,(int)$actor['user_id'],'admission',(string)$id,'admission.status_changed',
+                ['admission_id'=>(string)$id,'previous_status'=>(string)$application['status'],'status'=>(string)$data['status']],
+                "admission:{$id}:status:".bin2hex(random_bytes(8))
+            );
             if($ownsTransaction)$this->db->commit();
             return $this->show($id);
         } finally {
@@ -145,56 +149,37 @@ class AdmissionController {
     }
 
     public function destroy($id, $schoolId = null) {
-        RBACMiddleware::requirePermission('admissions.delete');
-        
-        // SECURITY: Verify school_id ownership if provided
-        if ($schoolId) {
-            $stmt = $this->db->prepare("DELETE FROM admissions WHERE id = ? AND school_id = ?");
-            if ($stmt->execute([$id, $schoolId])) {
-                return $this->success(null, 'Admission deleted successfully');
-            }
-        } else {
-            $stmt = $this->db->prepare("DELETE FROM admissions WHERE id = ?");
-            if ($stmt->execute([$id])) {
-                return $this->success(null, 'Admission deleted successfully');
-            }
-        }
-
-        return $this->error('Failed to delete admission', 500);
+        $actor=RBACMiddleware::requirePermission('admissions.delete');$schoolId=(int)$actor['school_id'];
+        $this->db->beginTransaction();
+        try{
+            $stmt=$this->db->prepare('SELECT id,status FROM admissions WHERE id=? AND school_id=? FOR UPDATE');$stmt->execute([$id,$schoolId]);$admission=$stmt->fetch(PDO::FETCH_ASSOC);
+            if(!$admission)return $this->error('Application not found',404);
+            if($admission['status']==='enrolled')return $this->error('An enrolled application cannot be deleted',409);
+            (new DomainEventService($this->db))->append($schoolId,(int)$actor['user_id'],'admission',(string)$id,'admission.deleted',['admission_id'=>(string)$id],"admission:{$id}:deleted");
+            $this->db->prepare('DELETE FROM admissions WHERE id=? AND school_id=?')->execute([$id,$schoolId]);
+            $this->db->commit();return $this->success(null,'Admission deleted successfully');
+        }finally{if($this->db->inTransaction())$this->db->rollBack();}
     }
 
     public function scheduleInterview($id, $data) {
-        RBACMiddleware::requirePermission('admissions.update');
-
-        // SECURITY: school_id is MANDATORY
-        if (!isset($data['school_id']) || empty($data['school_id'])) {
-            return $this->error('school_id is required', 400);
-        }
-        
-        $schoolId = (int)$data['school_id'];
+        $actor=RBACMiddleware::requirePermission('admissions.update');$schoolId=(int)$actor['school_id'];
+        $date=DateTimeImmutable::createFromFormat('!Y-m-d',(string)($data['interview_date']??''));if(!$date||$date->format('Y-m-d')!==($data['interview_date']??''))return $this->error('Invalid interview date',422);
 
         $sql = "UPDATE admissions SET interview_date = ?, status = 'interview_scheduled', updated_at = NOW() WHERE id = ? AND school_id = ?";
+        $this->db->beginTransaction();
+        try{$lock=$this->db->prepare('SELECT id FROM admissions WHERE id=? AND school_id=? FOR UPDATE');$lock->execute([$id,$schoolId]);if(!$lock->fetchColumn())return $this->error('Application not found',404);
         $stmt = $this->db->prepare($sql);
-
-        if ($stmt->execute([$data['interview_date'], $id, $schoolId])) {
-            return $this->show($id);
+        if($stmt->execute([$data['interview_date'],$id,$schoolId])&&$stmt->rowCount()){
+            (new DomainEventService($this->db))->append($schoolId,(int)$actor['user_id'],'admission',(string)$id,'admission.interview_scheduled',['admission_id'=>(string)$id,'interview_date'=>$data['interview_date']],"admission:{$id}:interview:".bin2hex(random_bytes(8)));
+            $this->db->commit();return $this->show($id);
         }
-
         return $this->error('Failed to schedule interview', 500);
+        }finally{if($this->db->inTransaction())$this->db->rollBack();}
     }
 
     public function enroll($id, $schoolId = null) {
-        RBACMiddleware::requirePermission('admissions.enroll');
-        $user = AuthMiddleware::authenticate();
-
-        // SECURITY: Verify school_id ownership if provided
-        if ($schoolId) {
-            $stmt = $this->db->prepare("SELECT * FROM admissions WHERE id = ? AND status = 'accepted' AND school_id = ?");
-            $stmt->execute([$id, $schoolId]);
-        } else {
-            $stmt = $this->db->prepare("SELECT * FROM admissions WHERE id = ? AND status = 'accepted'");
-            $stmt->execute([$id]);
-        }
+        $actor=RBACMiddleware::requirePermission('admissions.enroll');$schoolId=(int)$actor['school_id'];
+        $stmt=$this->db->prepare("SELECT * FROM admissions WHERE id=? AND status='accepted' AND school_id=?");$stmt->execute([$id,$schoolId]);
         
         $admission = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -240,9 +225,13 @@ class AdmissionController {
             $stmt = $this->db->prepare("UPDATE admissions SET status = 'enrolled', updated_at = NOW() WHERE id = ?");
             $stmt->execute([$id]);
 
-            $this->logAudit('admission.enrolled', 'admissions', $id, $user['user_id'], (int)$admission['school_id']);
+            $this->logAudit('admission.enrolled', 'admissions', $id, $actor['user_id'], (int)$admission['school_id']);
             (new DomainEventService($this->db))->append(
-                (int)$admission['school_id'],(int)$user['user_id'],'admission',(string)$id,'admission.enrolled',
+                (int)$admission['school_id'],(int)$actor['user_id'],'student',(string)$newStudentId,'student.created',
+                ['student_id'=>(string)$newStudentId,'source'=>'admission','admission_id'=>(string)$id],"student:{$newStudentId}:created"
+            );
+            (new DomainEventService($this->db))->append(
+                (int)$admission['school_id'],(int)$actor['user_id'],'admission',(string)$id,'admission.enrolled',
                 ['admission_id'=>(string)$id,'student_id'=>(string)$newStudentId,'student_code'=>$studentCode],
                 "admission:{$id}:enrolled"
             );
@@ -259,6 +248,7 @@ class AdmissionController {
     }
 
     public function getStats($schoolId) {
+        $actor=RBACMiddleware::requirePermission('admissions.view');$schoolId=(int)$actor['school_id'];
         $sql = "SELECT 
                 COUNT(*) as total,
                 COUNT(CASE WHEN status = 'pending' THEN 1 END) as pending,
