@@ -9,6 +9,7 @@ require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/ProviderDisableGuard.php';
+require_once __DIR__ . '/../services/MessageTemplateValidator.php';
 require_once __DIR__ . '/../config/email.php';
 
 class CommunicationController {
@@ -21,7 +22,7 @@ class CommunicationController {
     // Templates
     public function getTemplates() {
         $actor=RBACMiddleware::requirePermission('templates.view');
-        $sql = "SELECT id,template_code AS entity_code,name,type,subject,content,content AS body,variables AS placeholders,IF(is_active,'active','inactive') AS status,created_at FROM message_templates WHERE school_id = ? ORDER BY name";
+        $sql = "SELECT id,template_code AS entity_code,name,type,category,subject,content,content AS body,variables AS placeholders,IF(is_active,'active','inactive') AS status,created_at FROM message_templates WHERE school_id = ? ORDER BY name";
         $stmt = $this->db->prepare($sql);
         $stmt->execute([$actor['school_id']]);
         $templates = $stmt->fetchAll(\PDO::FETCH_ASSOC);
@@ -34,24 +35,24 @@ class CommunicationController {
     }
 
     public function createTemplate($data) {
-        RBACMiddleware::requirePermission('templates.create');
-        $user = AuthMiddleware::authenticate();
+        $actor=RBACMiddleware::requirePermission('templates.create');
         $validated=$this->validateTemplate($data);if(isset($validated['error']))return $this->error($validated['error'],422);
 
-        $sql = "INSERT INTO message_templates (school_id, name, type, subject, content, variables, created_by, template_code)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        $sql = "INSERT INTO message_templates (school_id, name, type, category, subject, content, variables, created_by, template_code)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $variables = json_encode($validated['variables'],JSON_THROW_ON_ERROR);
         $templateCode = $this->generateCode();
         $stmt->execute([
-            $user['school_id'],
+            $actor['school_id'],
             $validated['name'],
             $validated['type'],
+            $validated['category'],
             $validated['subject'],
             $validated['content'],
             $variables,
-            $user['user_id'],
+            $actor['user_id'],
             $templateCode
         ]);
 
@@ -60,8 +61,8 @@ class CommunicationController {
 
     public function updateTemplate($id,$data) {
         $actor=RBACMiddleware::requirePermission('templates.update');$validated=$this->validateTemplate($data);if(isset($validated['error']))return $this->error($validated['error'],422);
-        $q=$this->db->prepare('UPDATE message_templates SET name=?,type=?,subject=?,content=?,variables=?,is_active=?,updated_at=NOW() WHERE id=? AND school_id=?');
-        $q->execute([$validated['name'],$validated['type'],$validated['subject'],$validated['content'],json_encode($validated['variables'],JSON_THROW_ON_ERROR),$validated['status']==='active'?1:0,$id,$actor['school_id']]);
+        $q=$this->db->prepare('UPDATE message_templates SET name=?,type=?,category=?,subject=?,content=?,variables=?,is_active=?,updated_at=NOW() WHERE id=? AND school_id=?');
+        $q->execute([$validated['name'],$validated['type'],$validated['category'],$validated['subject'],$validated['content'],json_encode($validated['variables'],JSON_THROW_ON_ERROR),$validated['status']==='active'?1:0,$id,$actor['school_id']]);
         return $q->rowCount()?ApiResponse::success(['id'=>(int)$id],'Template updated'):$this->error('Template not found',404);
     }
 
@@ -74,19 +75,10 @@ class CommunicationController {
 
     public function deliveryStatus() {RBACMiddleware::requirePermission('communication.view');return ApiResponse::success(ProviderDisableGuard::deliveryReadiness());}
 
-    private function placeholderNames(): array {return ['student_name','parent_name','name','email','phone','date','time'];}
+    private function placeholderNames(): array {return MessageTemplateValidator::placeholders();}
 
     private function validateTemplate(array $data): array {
-        $name=trim((string)($data['name']??''));$type=$data['type']??'';$subject=trim((string)($data['subject']??''));$content=trim((string)($data['content']??$data['body']??''));$status=$data['status']??'active';
-        if($name===''||mb_strlen($name)>100)return ['error'=>'Template name is required and must not exceed 100 characters'];
-        if(!in_array($type,['sms','email'],true))return ['error'=>'Template type must be sms or email'];
-        if($content===''||mb_strlen($content)>10000)return ['error'=>'Template content is required and must not exceed 10000 characters'];
-        if($type==='email'&&($subject===''||mb_strlen($subject)>255))return ['error'=>'Email subject is required and must not exceed 255 characters'];
-        if($type==='sms'&&mb_strlen($subject)>255)return ['error'=>'Subject must not exceed 255 characters'];
-        if(!in_array($status,['active','inactive'],true))return ['error'=>'Invalid template status'];
-        preg_match_all('/\{([a-z_]+)\}/',$subject.' '.$content,$matches);$variables=array_values(array_unique($matches[1]??[]));$unsupported=array_values(array_diff($variables,$this->placeholderNames()));
-        if($unsupported)return ['error'=>'Unsupported placeholders: '.implode(', ',$unsupported)];
-        return compact('name','type','subject','content','status','variables');
+        return MessageTemplateValidator::validate($data);
     }
 
     // Get recipient options (grades, classes, custom groups)

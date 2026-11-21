@@ -22,3 +22,5 @@ api/database/migrations/20261112_grade_revisions.php -text
 
 api/database/migrations/20261117_upload_replays.php -text
 api/database/canonical-pre-replay-manifest.json -text
+api/database/migrations/20261122_message_template_categories.php -text
+api/database/canonical-pre-message-template-category-manifest.json -text

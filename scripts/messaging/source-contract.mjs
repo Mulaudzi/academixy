@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 const controller=await readFile('api/controllers/CommunicationController.php','utf8');
 const routes=await readFile('api/routes/api.php','utf8');
@@ -18,10 +19,23 @@ const contactController=await readFile('api/controllers/ContactController.php','
 const chatPanel=await readFile('src/components/chat/ChatPanelWithPolling.tsx','utf8');
 const apiHooks=await readFile('src/hooks/useApi.ts','utf8');
 const menu=await readFile('src/config/roleMenuConfig.ts','utf8');
+const manifest=JSON.parse(await readFile('api/database/canonical-manifest.json','utf8'));
+const categoryHistory=JSON.parse(await readFile('api/database/canonical-pre-message-template-category-manifest.json','utf8'));
+const categoryMigration=await readFile('api/database/migrations/20261122_message_template_categories.php','utf8');
+const templateValidator=await readFile('api/services/MessageTemplateValidator.php','utf8');
+const digest=value=>createHash('sha256').update(value).digest('hex');
+const categoryEntry=manifest.migrations.find(entry=>entry.version==='20261122_message_template_categories');
+assert.equal(categoryHistory.migrations.length,19);assert.deepEqual(manifest.migrations.slice(0,19),categoryHistory.migrations);
+assert.equal(categoryEntry?.sha256,digest(categoryMigration));assert.equal(categoryEntry?.dependencies?.['canonical-pre-message-template-category-manifest.json'],digest(await readFile('api/database/canonical-pre-message-template-category-manifest.json','utf8')));
+assert.match(categoryMigration,/ADD COLUMN category VARCHAR\(50\) NOT NULL DEFAULT 'General'/);
+assert.match(controller,/MessageTemplateValidator::validate/);assert.match(templateValidator,/Unsupported placeholders/);assert.match(templateValidator,/Invalid placeholder syntax/);
 for(const permission of ['templates.view','templates.create','templates.update','templates.delete'])assert.match(controller,new RegExp(permission.replace('.','\\.')));
 assert.match(controller,/WHERE school_id = \?/);assert.match(controller,/\$user\['school_id'\]/);assert.doesNotMatch(controller,/\$data\['school_id'\]/);
 for(const route of ['GET:templates','GET:templates/placeholders','POST:templates','PUT:templates/{id}','DELETE:templates/{id}'])assert.ok(routes.includes(`'${route}'`));
 assert.match(page,/getTemplatePlaceholders/);assert.match(page,/content: newTemplate\.body/);assert.match(page,/addPlaceholder/);
+assert.ok((page.match(/error instanceof Error \? error\.message/g)||[]).length>=2,'template mutations must surface server validation errors');
+assert.match(controller,/SELECT id,template_code AS entity_code,name,type,category/);assert.match(controller,/INSERT INTO message_templates \(school_id, name, type, category/);assert.match(controller,/SET name=\?,type=\?,category=\?/);
+assert.match(page,/category:editingTemplate\.category\?\?'General'/);assert.match(page,/value=\{editingTemplate\.category\?\?'General'\}/);
 assert.match(guard,/'messaging' => 'MESSAGING_MODULE_ENABLED'/);assert.doesNotMatch(guard,/'messaging' => \[[^\]]*'templates'/s);assert.match(guard,/'messaging' => \['messaging\/send', 'communication\/bulk-send', 'credits'\]/);assert.match(guard,/campaigns\/\[\^\/\]\+\/send/);
 assert.match(routes,/GET:communication\/delivery-status/);assert.match(page,/addPlaceholder/);
 assert.match(guard,/deliveryReadiness/);assert.match(guard,/configuration_required/);assert.match(guard,/channelReady/);
@@ -46,7 +60,7 @@ assert.match(hub,/Draft and review only/);assert.match(hub,/getCommunicationDeli
 assert.match(bulk,/if \(!deliveryChannels\[messageType\]\)/);assert.doesNotMatch(bulk,/school_id:\s*1/);assert.doesNotMatch(bulk,/allRecipients\.slice\(0, totalRecipients\)/);assert.match(bulk,/recipientList = \[\]/);
 assert.match(bulk,/deliveryChannels\[messageType\]/);assert.match(bulk,/if\(progressInterval\)clearInterval\(progressInterval\)/);assert.match(bulk,/data\?\.sent \?\? 0/);
 assert.match(bulk,/getTemplatePlaceholders<Placeholder\[\]>/);assert.match(bulk,/placeholders\.map\(\(\{ token \}\)/);
-for(const token of ['student_name','parent_name','name','email','phone','date','time'])assert.ok(controller.includes(`'${token}'`));
+for(const token of ['student_name','parent_name','name','email','phone','date','time'])assert.ok(templateValidator.includes(`'${token}'`));
 for(const token of ['{class}','{amount}','{balance}'])assert.ok(!bulk.includes(token));
 assert.match(campaigns,/disabled=\{!deliveryEnabled\|\|sendingCampaignId!==null\|\|deletingCampaignId!==null\}/);assert.match(campaigns,/Campaign drafting and recipient preparation are available/);
 for(const handler of ['handleViewAnalytics','handleDuplicate','handleDelete'])assert.ok(campaigns.includes(handler));

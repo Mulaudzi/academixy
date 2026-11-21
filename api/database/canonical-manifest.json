@@ -150,6 +150,15 @@
         "canonical-pre-contact-sync-manifest.json": "b8036930180fa77f290b0be852f0afc1b224cfbcc80782b261302e804f51407d"
       },
       "kind": "php"
+    },
+    {
+      "file": "migrations/20261122_message_template_categories.php",
+      "version": "20261122_message_template_categories",
+      "sha256": "919665ee222c3eadfa8107859f68388e3ba5c703777666c443b15d2538ec3870",
+      "dependencies": {
+        "canonical-pre-message-template-category-manifest.json": "77c9acd9c644d62315d34dd9aa549b7cf433f36f3ae7dfe76ebe899cacc9ba87"
+      },
+      "kind": "php"
     }
   ]
 }
