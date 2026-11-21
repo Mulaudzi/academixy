@@ -45,7 +45,7 @@ final class ContactFieldValidator
         if (!in_array($contact['contact_type'], ['parent', 'student', 'staff', 'external'], true)) {
             throw new InvalidArgumentException('Contact type is invalid');
         }
-        foreach (['first_name' => 100, 'last_name' => 100, 'email' => 255, 'phone' => 20, 'relationship' => 50] as $field => $limit) {
+        foreach (['first_name' => 100, 'last_name' => 100, 'email' => 255, 'phone' => 50, 'relationship' => 50] as $field => $limit) {
             if (mb_strlen($contact[$field]) > $limit) {
                 throw new InvalidArgumentException("{$field} exceeds {$limit} characters");
             }
