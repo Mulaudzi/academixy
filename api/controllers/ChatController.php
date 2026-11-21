@@ -7,6 +7,7 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/DomainEventService.php';
 
 class ChatController {
     private $db;
@@ -38,8 +39,8 @@ class ChatController {
         
         // Get participants for each thread
         foreach ($threads as &$thread) {
-            $pStmt = $this->db->prepare("SELECT u.id, u.first_name, u.last_name, u.avatar FROM users u INNER JOIN chat_participants cp ON u.id = cp.user_id WHERE cp.thread_id = ?");
-            $pStmt->execute([$thread['id']]);
+            $pStmt = $this->db->prepare("SELECT u.id, u.first_name, u.last_name, u.avatar FROM users u INNER JOIN chat_participants cp ON u.id = cp.user_id WHERE cp.thread_id = ? AND u.school_id=?");
+            $pStmt->execute([$thread['id'],$schoolId]);
             $thread['participants'] = $pStmt->fetchAll(PDO::FETCH_ASSOC);
         }
 
@@ -95,10 +96,17 @@ class ChatController {
             return $this->error('Access denied', 403);
         }
 
-        if (empty($data['message']) && empty($data['attachment'])) {
+        $message=$data['message']??null;$attachment=$data['attachment']??null;$attachmentType=$data['attachment_type']??null;$reply=$data['reply_to_id']??null;
+        if($message!==null&&(!is_string($message)||mb_strlen(trim($message))>10000))return $this->error('Message must be text of at most 10000 characters',422);
+        if($attachment!==null&&(!is_string($attachment)||strlen($attachment)>255||!preg_match('#^/(?:api/)?uploads/[A-Za-z0-9/_-]+(?:\.[A-Za-z0-9]+)?$#D',$attachment)||str_contains($attachment,'..')))return $this->error('Attachment must reference a saved school upload',422);
+        if($attachmentType!==null&&(!is_string($attachmentType)||!preg_match('/^[a-z0-9.+-]{1,50}$/i',$attachmentType)))return $this->error('Invalid attachment type',422);
+        if (($message===null||trim($message)==='') && ($attachment===null||$attachment==='')) {
             return $this->error('Message or attachment required', 400);
         }
+        if($reply!==null){if(!is_int($reply)&&(!is_string($reply)||!ctype_digit($reply)))return $this->error('Invalid reply target',422);$q=$this->db->prepare('SELECT id FROM chat_messages WHERE id=? AND thread_id=? AND is_deleted=FALSE');$q->execute([$reply,$threadId]);if(!$q->fetchColumn())return $this->error('Reply target is not available in this thread',422);}
 
+        $this->db->beginTransaction();
+        try{
         $sql = "INSERT INTO chat_messages (thread_id, sender_id, message, attachment, attachment_type, reply_to_id)
                 VALUES (?, ?, ?, ?, ?, ?)";
         
@@ -106,9 +114,9 @@ class ChatController {
         $stmt->execute([
             $threadId,
             $user['user_id'],
-            $data['message'] ?? null,
-            $data['attachment'] ?? null,
-            $data['attachment_type'] ?? null,
+            $message!==null?trim($message):null,
+            $attachment,
+            $attachmentType,
             $data['reply_to_id'] ?? null
         ]);
 
@@ -117,16 +125,18 @@ class ChatController {
             // Update thread
             $stmt = $this->db->prepare("UPDATE chat_threads SET updated_at = NOW() WHERE id = ?");
             $stmt->execute([$threadId]);
+            (new DomainEventService($this->db))->append((int)$user['school_id'],(int)$user['user_id'],'chat_message',(string)$messageId,'chat.message_sent',['message_id'=>(string)$messageId,'thread_id'=>(string)$threadId],"chat-message:{$messageId}:sent");
 
             // Get the message
             $stmt = $this->db->prepare("SELECT cm.*, u.first_name, u.last_name, u.avatar FROM chat_messages cm LEFT JOIN users u ON cm.sender_id = u.id WHERE cm.id = ?");
             $stmt->execute([$messageId]);
             $message = $stmt->fetch(PDO::FETCH_ASSOC);
 
-            return ApiResponse::wrap($message, 'chats');
+            $this->db->commit();return ApiResponse::wrap($message, 'chats');
         }
 
         return $this->error('Failed to send message', 500);
+        }finally{if($this->db->inTransaction())$this->db->rollBack();}
     }
 
     public function createThread($data) {
@@ -172,12 +182,14 @@ class ChatController {
                 }
             }
 
+            (new DomainEventService($this->db))->append((int)$user['school_id'],(int)$user['user_id'],'chat_thread',(string)$threadId,'chat.thread_created',['thread_id'=>(string)$threadId,'type'=>$type,'participant_count'=>count($participants)+1],"chat-thread:{$threadId}:created");
+
             $this->db->commit();
             return ApiResponse::wrap(['thread_id' => $threadId], 'Thread created');
 
-        } catch (Exception $e) {
-            $this->db->rollBack();
-            return $this->error($e->getMessage(), 500);
+        } catch (Throwable $e) {
+            if($this->db->inTransaction())$this->db->rollBack();
+            return $this->error('Unable to create conversation', 500);
         }
     }
 
@@ -189,15 +201,18 @@ class ChatController {
 
     public function deleteMessage($messageId) {
         $user = RBACMiddleware::requirePermission('chat.send');
-        
+        $this->db->beginTransaction();
+        try{$stmt=$this->db->prepare('SELECT cm.id,cm.thread_id FROM chat_messages cm JOIN chat_threads ct ON ct.id=cm.thread_id WHERE cm.id=? AND cm.sender_id=? AND ct.school_id=? FOR UPDATE');$stmt->execute([$messageId,$user['user_id'],$user['school_id']]);$message=$stmt->fetch(PDO::FETCH_ASSOC);if(!$message)return $this->error('Cannot delete this message',404);
         $stmt = $this->db->prepare("UPDATE chat_messages SET is_deleted = TRUE WHERE id = ? AND sender_id = ?");
         $stmt->execute([$messageId, $user['user_id']]);
 
         if ($stmt->rowCount() > 0) {
-            return $this->success(null, 'Message deleted');
+            (new DomainEventService($this->db))->append((int)$user['school_id'],(int)$user['user_id'],'chat_message',(string)$messageId,'chat.message_deleted',['message_id'=>(string)$messageId,'thread_id'=>(string)$message['thread_id']],"chat-message:{$messageId}:deleted");
+            $this->db->commit();return $this->success(null, 'Message deleted');
         }
 
         return $this->error('Cannot delete this message', 400);
+        }finally{if($this->db->inTransaction())$this->db->rollBack();}
     }
 
     private function success($data, $message = 'Success') {

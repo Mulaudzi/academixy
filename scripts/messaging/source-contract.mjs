@@ -18,6 +18,9 @@ assert.match(page,/getTemplatePlaceholders/);assert.match(page,/content: newTemp
 assert.match(guard,/'messaging' => 'MESSAGING_MODULE_ENABLED'/);assert.doesNotMatch(guard,/'messaging' => \[[^\]]*'templates'/s);assert.match(guard,/'messaging' => \['messaging\/send', 'communication\/bulk-send', 'credits'\]/);assert.match(guard,/campaigns\/\[\^\/\]\+\/send/);
 assert.match(routes,/GET:communication\/delivery-status/);assert.match(page,/addPlaceholder/);
 assert.match(chat,/requirePermission\('chat\.view'\)/);assert.match(chat,/requirePermission\('chat\.send'\)/);assert.match(chat,/ct\.school_id=\?/);assert.match(chat,/u\.school_id=\?/);assert.match(chat,/\['admin','master','developer','teacher','staff'\]/);
+for(const event of ['chat.thread_created','chat.message_sent','chat.message_deleted'])assert.ok(chat.includes(`'${event}'`));
+for(const guard of ['Message must be text of at most 10000 characters','Reply target is not available in this thread','Attachment must reference a saved school upload'])assert.ok(chat.includes(guard));
+assert.match(chat,/ct\.school_id=\? FOR UPDATE/);assert.doesNotMatch(chat,/\['message_id'[^\n]*(message_text|content|body|attachment)/);
 assert.match(rbac,/'chat\.view' => \[ROLE_STAFF,/);assert.match(rbac,/'chat\.send' => \[ROLE_STAFF,/);
 assert.doesNotMatch(modules,/messaging:\s*\[[^\]]*['"]\/communications['"]/s);assert.match(modules,/messaging:\s*\[['"]\/communications\/credits['"]\]/);
 assert.match(hub,/Draft and review only/);assert.match(hub,/getCommunicationDeliveryStatus/);assert.doesNotMatch(hub,/2,450 contacts|R 2,450 balance|89\.3% open rate/);
