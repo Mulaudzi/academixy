@@ -12,6 +12,7 @@ const bulk=await readFile('src/pages/BulkMessaging.tsx','utf8');
 const campaigns=await readFile('src/pages/Communications/Campaigns.tsx','utf8');
 const contacts=await readFile('src/pages/Communications/Contacts.tsx','utf8');
 const logs=await readFile('src/pages/NotificationLogs.tsx','utf8');
+const notifications=await readFile('src/pages/Notifications.tsx','utf8');
 const campaignController=await readFile('api/controllers/CampaignController.php','utf8');
 const chatPanel=await readFile('src/components/chat/ChatPanelWithPolling.tsx','utf8');
 const apiHooks=await readFile('src/hooks/useApi.ts','utf8');
@@ -26,6 +27,7 @@ assert.match(controller,/ProviderDisableGuard::channelReady\(\$type\)/);assert.d
 assert.match(controller,/getEmailService\(\)->send/);assert.match(controller,/RBACMiddleware::requirePermission\('campaigns\.send'\)/);
 assert.equal((controller.match(/RBACMiddleware::requirePermission\('communication\.view'\)/g)||[]).length,3);
 assert.doesNotMatch(logs,/mockLogs|Retry Queued/);assert.match(logs,/Promise\.all/);assert.match(logs,/\/logs\/sms\?limit=100/);assert.match(logs,/\/logs\/email\?limit=100/);assert.match(logs,/saveCsv\(filtered\)/);assert.match(logs,/useRequestLease/);
+assert.doesNotMatch(notifications,/Math\.random|source \|\| "System"/);assert.match(notifications,/useRequestLease/);assert.match(notifications,/signal:lease\.signal/);assert.match(notifications,/pending\.current\.has\(key\)/);assert.match(notifications,/window\.confirm/);assert.match(notifications,/scopeRef\.current!==submittedScope/);
 assert.match(controller,/\$finalStatus = \$sentCount > 0 && \$failedCount === 0 \? 'sent' : 'failed'/);
 assert.match(controller,/'from' => \['email' => getenv\('SMTP_FROM_EMAIL'\)/);
 assert.match(chat,/requirePermission\('chat\.view'\)/);assert.match(chat,/requirePermission\('chat\.send'\)/);assert.match(chat,/ct\.school_id=\?/);assert.match(chat,/u\.school_id=\?/);assert.match(chat,/\['admin','master','developer','teacher','staff'\]/);
