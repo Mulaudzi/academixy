@@ -1,4 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
+import {useSearchParams} from 'react-router-dom';
 import {DashboardLayout} from '@/components/dashboard/DashboardLayout';
 import {UserAccountSettings} from '@/components/settings/UserAccountSettings';
 import {PdfOnboardingReview} from '@/components/settings/PdfOnboardingReview';
@@ -33,7 +34,9 @@ const capabilityLabels={parents:'Parents / guardians',health:'Health records',di
 export default function Settings(){
   const{user,currentSchoolId,refreshUser}=useAuth();
   const admin=['admin','master','developer','owner'].includes(user?.role??'');
-  const[tab,setTab]=useState('account');
+  const[searchParams]=useSearchParams();
+  const requestedTab=searchParams.get('tab');
+  const[tab,setTab]=useState(()=>admin&&['school','users','security'].includes(requestedTab??'')?requestedTab!:'account');
   const[school,setSchool]=useState<Record<string,string>>({});
   const[security,setSecurity]=useState({session_timeout:1440,password_min_length:10});
   const[users,setUsers]=useState<Row[]>([]);

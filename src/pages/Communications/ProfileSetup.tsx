@@ -1,268 +1,43 @@
-import React, { useState } from 'react';
-import { CheckCircle, Circle, AlertCircle, ChevronRight, Edit2, Clock, Star } from 'lucide-react';
-import { DashboardLayout } from '@/components/dashboard/DashboardLayout';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { PageErrorBoundary } from '@/components/errors/PageErrorBoundary';
+import {useCallback,useEffect,useMemo,useState} from 'react';
+import {CheckCircle2,Circle,FileSpreadsheet,FileText,GraduationCap,Palette,RefreshCw,School,Users} from 'lucide-react';
+import {useNavigate} from 'react-router-dom';
+import {DashboardLayout} from '@/components/dashboard/DashboardLayout';
+import {Card,CardContent} from '@/components/ui/card';
+import {Button} from '@/components/ui/button';
+import {Progress} from '@/components/ui/progress';
+import {PageErrorBoundary} from '@/components/errors/PageErrorBoundary';
+import {PageLoadingFallback} from '@/components/errors/PageLoadingFallback';
+import {useAuth} from '@/contexts/AuthContext';
+import {useRequestLease} from '@/hooks/useRequestLease';
+import api from '@/lib/api';
 
-export default function ProfileSetup() {
-  const [items, setItems] = useState([
-    {
-      id: 1,
-      title: 'Complete School Information',
-      description: 'Enter school name, address, contact information, and other basic details',
-      category: 'School Profile',
-      status: 'completed',
-      priority: 'high',
-      dueDate: '2024-01-10',
-      completedDate: '2024-01-08'
-    },
-    {
-      id: 2,
-      title: 'Upload School Logo',
-      description: 'Upload a clear school logo for branding and identification',
-      category: 'Branding',
-      status: 'completed',
-      priority: 'high',
-      dueDate: '2024-01-15',
-      completedDate: '2024-01-12'
-    },
-    {
-      id: 3,
-      title: 'Add Principal Information',
-      description: 'Include principal name, contact details, and profile photo',
-      category: 'School Profile',
-      status: 'in-progress',
-      priority: 'high',
-      dueDate: '2024-01-20'
-    },
-    {
-      id: 4,
-      title: 'Configure Academic Calendar',
-      description: 'Set up term dates, holidays, and important academic dates',
-      category: 'Settings',
-      status: 'in-progress',
-      priority: 'high',
-      dueDate: '2024-01-25'
-    },
-    {
-      id: 5,
-      title: 'Set Up Grade Structure',
-      description: 'Define grades, streams, and class configurations',
-      category: 'Academic Structure',
-      status: 'pending',
-      priority: 'medium',
-      dueDate: '2024-02-01'
-    },
-    {
-      id: 6,
-      title: 'Configure User Roles',
-      description: 'Set up administrator, teacher, and staff roles with permissions',
-      category: 'Security',
-      status: 'pending',
-      priority: 'medium',
-      dueDate: '2024-02-05'
-    },
-    {
-      id: 7,
-      title: 'Verify Payment Methods',
-      description: 'Add and verify payment methods for tuition and fees',
-      category: 'Finance',
-      status: 'pending',
-      priority: 'medium',
-      dueDate: '2024-02-10'
-    },
-    {
-      id: 8,
-      title: 'Enable Notifications',
-      description: 'Configure email and SMS notification preferences',
-      category: 'Settings',
-      status: 'pending',
-      priority: 'low',
-      dueDate: '2024-02-15'
-    }
-  ]);
+type Settings=Record<string,string>;
+type ChecklistItem={title:string;description:string;complete:boolean;action:string;href:string;icon:typeof School};
+const present=(value:string|undefined)=>Boolean(value?.trim());
+const colour=(value:string|undefined)=>/^#[0-9a-f]{6}$/i.test(value??'');
 
-  const completedCount = items.filter(i => i.status === 'completed').length;
-  const progressPercentage = Math.round((completedCount / items.length) * 100);
-
-  const handleToggleComplete = (id: number) => {
-    setItems(items.map(item =>
-      item.id === id
-        ? {
-            ...item,
-            status: item.status === 'completed' ? 'pending' : 'completed',
-            completedDate: item.status === 'completed' ? null : new Date().toISOString().split('T')[0]
-          }
-        : item
-    ));
-  };
-
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case 'completed':
-        return <CheckCircle size={20} className="text-green-600" />;
-      case 'in-progress':
-        return <Clock size={20} className="text-orange-600 animate-pulse" />;
-      default:
-        return <Circle size={20} className="text-slate-400" />;
-    }
-  };
-
-  const getPriorityBadge = (priority: string) => {
-    const colors: Record<string, string> = {
-      high: 'bg-red-100 text-red-800',
-      medium: 'bg-orange-100 text-orange-800',
-      low: 'bg-blue-100 text-blue-800'
-    };
-    return colors[priority] || colors.low;
-  };
-
-  const categories = [...new Set(items.map(i => i.category))];
-
-  return (
-    <PageErrorBoundary pageName="Profile Setup">
-      <DashboardLayout>
-        <div className="space-y-6">
-        {/* Header */}
-        <div>
-          <h1 className="font-display text-3xl font-bold text-foreground">Profile Setup Checklist</h1>
-          <p className="text-muted-foreground mt-1">Complete your school profile to unlock all features</p>
-        </div>
-
-        {/* Progress Card */}
-        <Card className="bg-gradient-to-r from-primary to-primary/80 border-0 text-primary-foreground">
-          <CardContent className="p-8">
-            <div className="flex justify-between items-start mb-6">
-              <div>
-                <p className="text-primary-foreground/80 text-sm mb-2">PROFILE COMPLETION</p>
-                <h2 className="text-4xl font-bold mb-2">{progressPercentage}%</h2>
-                <p className="text-primary-foreground/80">{completedCount} of {items.length} items completed</p>
-              </div>
-              <Star className="w-12 h-12 text-yellow-400" fill="currentColor" />
-            </div>
-
-            {/* Progress Bar */}
-            <div className="w-full bg-primary-foreground/20 rounded-full h-3">
-              <div
-                className="bg-primary-foreground h-3 rounded-full transition-all duration-500"
-                style={{ width: `${progressPercentage}%` }}
-              />
-            </div>
-
-            {/* Benefits */}
-            <div className="mt-6 text-sm text-primary-foreground/80">
-              <p>✓ Complete profile to access: Advanced analytics, Custom reports, Premium features</p>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Alerts */}
-        {items.some(i => i.status === 'in-progress') && (
-          <div className="bg-orange-50 border border-orange-200 rounded-lg p-4 mb-6 flex items-start gap-3">
-            <AlertCircle size={20} className="text-orange-600 flex-shrink-0 mt-0.5" />
-            <div>
-              <h3 className="font-semibold text-orange-900 mb-1">Items In Progress</h3>
-              <p className="text-orange-800 text-sm">You have {items.filter(i => i.status === 'in-progress').length} item(s) in progress. Complete them to improve your profile score.</p>
-            </div>
-          </div>
-        )}
-
-        {/* Items by Category */}
-        <div className="space-y-8">
-          {categories.map(category => (
-            <div key={category}>
-              <h3 className="text-lg font-semibold text-slate-900 mb-4 flex items-center gap-2">
-                <div className="w-1 h-6 bg-indigo-600 rounded" />
-                {category}
-              </h3>
-
-              <div className="space-y-3">
-                {items
-                  .filter(item => item.category === category)
-                  .map(item => (
-                    <div
-                      key={item.id}
-                      className="bg-white rounded-lg shadow-sm border border-slate-200 p-4 hover:shadow-md transition group"
-                    >
-                      <div className="flex gap-4">
-                        {/* Checkbox */}
-                        <button
-                          onClick={() => handleToggleComplete(item.id)}
-                          className="flex-shrink-0 mt-1 hover:scale-110 transition"
-                        >
-                          {getStatusIcon(item.status)}
-                        </button>
-
-                        {/* Content */}
-                        <div className="flex-1">
-                          <div className="flex items-start justify-between mb-2">
-                            <div>
-                              <h4
-                                className={`font-semibold mb-1 ${
-                                  item.status === 'completed'
-                                    ? 'text-slate-500 line-through'
-                                    : 'text-slate-900'
-                                }`}
-                              >
-                                {item.title}
-                              </h4>
-                              <p
-                                className={`text-sm ${
-                                  item.status === 'completed' ? 'text-slate-400' : 'text-slate-600'
-                                }`}
-                              >
-                                {item.description}
-                              </p>
-                            </div>
-                          </div>
-
-                          {/* Tags and Info */}
-                          <div className="flex items-center gap-2 flex-wrap mt-3">
-                            <span className={`text-xs px-2 py-1 rounded font-medium ${getPriorityBadge(item.priority)}`}>
-                              {item.priority.charAt(0).toUpperCase() + item.priority.slice(1)} Priority
-                            </span>
-                            <span className="text-xs text-slate-500 flex items-center gap-1">
-                              <Clock size={14} />
-                              Due: {item.dueDate}
-                            </span>
-                            {item.status === 'completed' && item.completedDate && (
-                              <span className="text-xs text-green-600 flex items-center gap-1">
-                                <CheckCircle size={14} />
-                                Completed: {item.completedDate}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Action Button */}
-                        <button className="flex-shrink-0 p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition opacity-100">
-                          <ChevronRight size={20} />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Completion Message */}
-        {progressPercentage === 100 && (
-          <Card className="border-success bg-success/5">
-            <CardContent className="p-6 text-center">
-              <CheckCircle className="w-12 h-12 mx-auto text-success mb-4" fill="currentColor" />
-              <h3 className="text-lg font-semibold text-foreground mb-2">Profile Setup Complete!</h3>
-              <p className="text-muted-foreground mb-4">Congratulations! Your school profile is fully set up. You now have access to all premium features.</p>
-              <Button variant="gold">
-                View Dashboard
-              </Button>
-            </CardContent>
-          </Card>
-        )}
-      </div>
-    </DashboardLayout>
-    </PageErrorBoundary>
-  );
+export default function ProfileSetup(){
+ const{user,currentSchoolId}=useAuth(),navigate=useNavigate(),beginLoad=useRequestLease(String(currentSchoolId));
+ const[settings,setSettings]=useState<Settings>({}),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ const leadership=['admin','master','developer','owner'].includes(user?.role??'');
+ const load=useCallback(async()=>{if(!leadership){setLoading(false);return;}const lease=beginLoad('profile-setup');setLoading(true);setError('');try{const response=await api.getSchoolSettings(currentSchoolId,lease.signal);if(lease.current())setSettings(response.data as Settings);}catch(problem){if(lease.current())setError(problem instanceof Error?problem.message:'Unable to load school setup');}finally{if(lease.current())setLoading(false);lease.finish();}},[beginLoad,currentSchoolId,leadership]);
+ useEffect(()=>{void load();},[load]);
+ const items=useMemo<ChecklistItem[]>(()=>[
+  {title:'Choose the school type',description:'Personalises terminology and recommended workflow areas without changing permissions.',complete:present(settings.school_type),action:'Review school type',href:'/dashboard/settings?tab=school',icon:GraduationCap},
+  {title:'Complete school identity',description:'Add the registered name, registration number and principal or institutional head.',complete:['name','registration_number','principal_name'].every(key=>present(settings[key])),action:'Complete identity',href:'/dashboard/settings?tab=school',icon:School},
+  {title:'Complete contact details',description:'Add an email, phone number and physical address for the institution.',complete:['email','phone','address'].every(key=>present(settings[key])),action:'Complete contacts',href:'/dashboard/settings?tab=school',icon:Users},
+  {title:'Apply co-branding',description:'Add the school logo and choose primary, secondary and accent colours. Academixy branding remains visible.',complete:present(settings.logo)&&['brand_primary','brand_secondary','brand_accent'].every(key=>colour(settings[key])),action:'Configure branding',href:'/dashboard/settings?tab=school',icon:Palette},
+ ],[settings]);
+ const completed=items.filter(item=>item.complete).length,progress=Math.round(completed/items.length*100);
+ if(loading)return <PageLoadingFallback title="School setup"/>;
+ return <PageErrorBoundary pageName="Profile Setup"><DashboardLayout><div className="space-y-6">
+  <div><h1 className="text-3xl font-bold">School setup</h1><p className="mt-1 text-muted-foreground">A live checklist based on saved information for the active school.</p></div>
+  {!leadership&&<Card><CardContent className="p-6"><p role="alert">Only school leadership can review or change institutional setup.</p></CardContent></Card>}
+  {leadership&&<>
+   {error&&<div role="alert" className="flex items-center justify-between gap-4 rounded border border-destructive/40 p-4"><span>{error}</span><Button variant="outline" onClick={()=>void load()}><RefreshCw className="mr-2 h-4 w-4"/>Retry</Button></div>}
+   <Card><CardContent className="space-y-3 p-6"><div className="flex items-end justify-between"><div><p className="text-sm text-muted-foreground">Saved profile completion</p><p className="text-3xl font-bold">{progress}%</p></div><p className="text-sm text-muted-foreground">{completed} of {items.length} required areas</p></div><Progress value={progress}/><p className="text-xs text-muted-foreground">This score reflects saved profile data only. It does not unlock permissions, billing or premium features.</p></CardContent></Card>
+   <div className="grid gap-4 md:grid-cols-2">{items.map(item=><Card key={item.title}><CardContent className="flex h-full gap-4 p-5">{item.complete?<CheckCircle2 className="mt-1 h-6 w-6 shrink-0 text-success"/>:<Circle className="mt-1 h-6 w-6 shrink-0 text-muted-foreground"/>}<div className="flex flex-1 flex-col"><div className="mb-2 flex items-center gap-2"><item.icon className="h-4 w-4"/><h2 className="font-semibold">{item.title}</h2></div><p className="mb-4 text-sm text-muted-foreground">{item.description}</p><Button className="mt-auto self-start" variant={item.complete?'outline':'default'} onClick={()=>navigate(item.href)}>{item.complete?'Review':item.action}</Button></div></CardContent></Card>)}</div>
+   <section className="space-y-3"><h2 className="text-xl font-semibold">Reduce setup work</h2><div className="grid gap-4 md:grid-cols-3"><Card><CardContent className="space-y-3 p-5"><FileText className="h-6 w-6"/><h3 className="font-semibold">Prefill from a PDF</h3><p className="text-sm text-muted-foreground">Extract supported school-profile suggestions in the browser, review every field, then save explicitly.</p><Button variant="outline" onClick={()=>navigate('/dashboard/settings?tab=school')}>Review a school PDF</Button></CardContent></Card><Card><CardContent className="space-y-3 p-5"><FileSpreadsheet className="h-6 w-6"/><h3 className="font-semibold">Import school records</h3><p className="text-sm text-muted-foreground">Preview and validate CSV, Excel or structured PDF directories before any records are committed.</p><Button variant="outline" onClick={()=>navigate('/dashboard/people-import')}>Open data import</Button></CardContent></Card><Card><CardContent className="space-y-3 p-5"><GraduationCap className="h-6 w-6"/><h3 className="font-semibold">Follow guided tutorials</h3><p className="text-sm text-muted-foreground">Start an interactive guide that keeps its context while you move through the application.</p><Button variant="outline" onClick={()=>navigate('/communications/onboarding')}>Open tutorials</Button></CardContent></Card></div></section>
+  </>}
+ </div></DashboardLayout></PageErrorBoundary>;
 }

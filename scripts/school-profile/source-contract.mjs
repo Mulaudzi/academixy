@@ -19,6 +19,7 @@ const ui=await read('src/pages/Register.tsx');
 const settingsUi=await read('src/pages/Settings.tsx');
 const menu=await read('src/config/roleMenuConfig.ts');
 const pdfReview=await read('src/components/settings/PdfOnboardingReview.tsx');
+const profileSetup=await read('src/pages/Communications/ProfileSetup.tsx');
 const pdfText=await read('src/lib/pdfText.ts');
 const pdfProposals=await read('src/lib/schoolDocumentProposals.ts');
 const settingsValidator=await read('api/services/SchoolSettingsValidator.php');
@@ -39,6 +40,9 @@ for(const guard of ['Website must be a valid http or https URL','Year founded mu
 }
 if(!pdfReview.includes('readTextPdf')||!pdfText.includes("item.hasEOL?'\\n':' '")||!pdfProposals.includes('schoolDocumentProposals')) throw Error('Line-preserving PDF proposal extraction is missing');
 if(!settingsUi.includes('await refreshUser?.()')||!authProvider.includes('const refreshUser = useCallback')||!authProvider.includes('setAvailableSchools'))throw Error('Saved branding and school type do not refresh the active UI');
+for(const part of ['getSchoolSettings','useRequestLease','/dashboard/settings?tab=school','/dashboard/people-import','/communications/onboarding','This score reflects saved profile data only'])if(!profileSetup.includes(part))throw Error(`Real setup checklist is missing ${part}`);
+for(const fake of ['2024-01-','handleToggleComplete','unlock all features','access to all premium features'])if(profileSetup.includes(fake))throw Error(`Setup checklist still contains fabricated state: ${fake}`);
+if(!settingsUi.includes('useSearchParams')||!settingsUi.includes("searchParams.get('tab')"))throw Error('Setup actions cannot open the requested settings area');
 for(const guard of ['useRequestLease(String(currentSchoolId))','if(busy)return','submittedSchool={...school}','activeSchool.current===schoolId','<fieldset disabled={busy}'])if(!settingsUi.includes(guard))throw Error(`School settings lifecycle guard is missing: ${guard}`);
 if(!resourcePages.every(source=>source.includes('schoolTerminology')))throw Error('Core directory pages do not apply school-type terminology');
 if(!menu.includes('terms.assessmentPlural')||!menu.includes('terms.gradePlural'))throw Error('Academic navigation does not apply assessment and result terminology');
