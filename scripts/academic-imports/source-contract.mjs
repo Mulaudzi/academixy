@@ -17,6 +17,7 @@ const rbac=await read('api/middleware/RBACMiddleware.php');
 const dialog=await read('src/components/core/BulkImportDialog.tsx');
 const workbook=await read('src/pages/PeopleWorkbookImport.tsx');
 const structuredDocument=await read('src/lib/structuredSchoolDocument.ts');
+const pdfText=await read('src/lib/pdfText.ts');
 const apiBoundary=await read('api/index.php');
 for(const resource of ['classes','subjects','admissions']){
   if(!controller.includes(`'${resource}'=>`))throw Error(`${resource} import spec is missing`);
@@ -29,6 +30,6 @@ if(!(await read('src/pages/Classes.tsx')).includes('"importKey": "teacher_code"'
 for(const resource of ['classes','subjects','admissions'])if(!structuredDocument.includes(`'${resource}'`))throw Error(`${resource} multi-sheet workbook support is missing`);
 if(!workbook.includes('system never guesses links between new rows'))throw Error('Workbook reference boundary is not explained');
 for(const guard of ['new RegExp(`BEGIN','more than one ${resource} section','No supported Academixy CSV sections'])if(!structuredDocument.includes(guard))throw Error(`Structured PDF parser guard is missing: ${guard}`);
-for(const guard of ['image-only or scanned PDF','OCR is not enabled','previewSections(sections)'])if(!workbook.includes(guard))throw Error(`Reviewed PDF intake guard is missing: ${guard}`);
+for(const guard of ['image-only or scanned PDF','OCR is not enabled','previewSections(sections)'])if(!(`${workbook}\n${pdfText}`).includes(guard))throw Error(`Reviewed PDF intake guard is missing: ${guard}`);
 for(const guard of ['date_of_birth cannot be in the future','changed after preview','OUTCOME_UNKNOWN','The import creates only the reviewed records'])if(!(`${controller}\n${dialog}`).includes(guard))throw Error(`Academic import guard is missing: ${guard}`);
 console.log('academic import source contract: PASS');

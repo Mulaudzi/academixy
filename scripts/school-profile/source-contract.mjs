@@ -18,6 +18,8 @@ const settings=await read('api/controllers/CoreSettingsController.php');
 const ui=await read('src/pages/Register.tsx');
 const settingsUi=await read('src/pages/Settings.tsx');
 const pdfReview=await read('src/components/settings/PdfOnboardingReview.tsx');
+const pdfText=await read('src/lib/pdfText.ts');
+const pdfProposals=await read('src/lib/schoolDocumentProposals.ts');
 const settingsValidator=await read('api/services/SchoolSettingsValidator.php');
 for(const [name,source,parts] of [
   ['registration',registration,['RegistrationValidator::validate','school_type']],
@@ -26,9 +28,10 @@ for(const [name,source,parts] of [
   ['ui',ui,['schoolTypeLabels','school_type: formData.schoolType']],
 ]) for(const part of parts) if(!source.includes(part)) throw Error(`${name} is missing ${part}`);
 for(const field of ['registration_number','principal_name','student_count','year_founded','website']) {
-  if(!settings.includes(`'${field}'`)||!settingsUi.includes(field)||!pdfReview.includes(`'${field}'`)) throw Error(`Reviewed PDF school profile is missing ${field}`);
+  if(!settings.includes(`'${field}'`)||!settingsUi.includes(field)||!pdfProposals.includes(`'${field}'`)) throw Error(`Reviewed PDF school profile is missing ${field}`);
 }
 for(const guard of ['Website must be a valid http or https URL','Year founded must be between 1600 and the current year','image-only or scanned PDF']) {
-  if(!(`${settings}\n${settingsValidator}\n${pdfReview}`).includes(guard)) throw Error(`School profile guard is missing ${guard}`);
+  if(!(`${settings}\n${settingsValidator}\n${pdfReview}\n${pdfText}`).includes(guard)) throw Error(`School profile guard is missing ${guard}`);
 }
+if(!pdfReview.includes('readTextPdf')||!pdfText.includes("item.hasEOL?'\\n':' '")||!pdfProposals.includes('schoolDocumentProposals')) throw Error('Line-preserving PDF proposal extraction is missing');
 console.log('school profile source contract: PASS');
