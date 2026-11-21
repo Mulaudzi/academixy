@@ -22,11 +22,27 @@ class ExamController {
         $this->auth = new AuthMiddleware();
     }
 
+    private function validate(array $data,bool $create):?array {
+        foreach($create?['name','exam_type','subject_id','class_id','date','total_marks']:[]as$field)if(!isset($data[$field])||trim((string)$data[$field])==='')return $this->error("Field '{$field}' is required",422);
+        if(array_key_exists('name',$data)&&(trim((string)$data['name'])===''||mb_strlen((string)$data['name'])>255))return $this->error('Invalid exam name',422);
+        if(array_key_exists('exam_type',$data)&&!in_array($data['exam_type'],['class_test','mid_term','final','practical','assignment'],true))return $this->error('Invalid exam type',422);
+        if(array_key_exists('status',$data)&&!in_array($data['status'],['scheduled','ongoing','completed','cancelled'],true))return $this->error('Invalid exam status',422);
+        if(array_key_exists('date',$data)){$date=DateTimeImmutable::createFromFormat('!Y-m-d',(string)$data['date']);if(!$date||$date->format('Y-m-d')!==$data['date'])return $this->error('Invalid exam date',422);}
+        foreach(['start_time','end_time']as$field)if(!empty($data[$field])&&!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/D',(string)$data[$field]))return $this->error("Invalid {$field}",422);
+        if(!empty($data['start_time'])&&!empty($data['end_time'])&&$data['start_time']>=$data['end_time'])return $this->error('End time must follow start time',422);
+        if(array_key_exists('total_marks',$data)&&(!is_numeric($data['total_marks'])||(float)$data['total_marks']<=0||(float)$data['total_marks']>9999.99))return $this->error('Invalid total marks',422);
+        if(array_key_exists('passing_marks',$data)&&$data['passing_marks']!==null&&$data['passing_marks']!==''&&(!is_numeric($data['passing_marks'])||(float)$data['passing_marks']<0||(isset($data['total_marks'])&&(float)$data['passing_marks']>(float)$data['total_marks'])) )return $this->error('Invalid passing marks',422);
+        if(array_key_exists('term',$data)&&(filter_var($data['term'],FILTER_VALIDATE_INT)===false||(int)$data['term']<1||(int)$data['term']>4))return $this->error('Invalid term',422);
+        if(array_key_exists('academic_year',$data)&&((int)$data['academic_year']<2000||(int)$data['academic_year']>(int)date('Y')+1))return $this->error('Invalid academic year',422);
+        if(array_key_exists('instructions',$data)&&$data['instructions']!==null&&(!is_string($data['instructions'])||mb_strlen($data['instructions'])>20000))return $this->error('Invalid instructions',422);
+        return null;
+    }
+
     public function index($params = []) {
         $payload = RBACMiddleware::requirePermission('exams.view');
         
-        $page = isset($params['page']) ? (int)$params['page'] : 1;
-        $limit = isset($params['limit']) ? min((int)$params['limit'], 100) : 20;
+        $page = max(1,isset($params['page'])?(int)$params['page']:1);
+        $limit = isset($params['limit'])?min(100,max(1,(int)$params['limit'])):20;
         $offset = ($page - 1) * $limit;
         $classId = isset($params['class_id']) ? (int)$params['class_id'] : null;
         $subjectId = isset($params['subject_id']) ? (int)$params['subject_id'] : null;
@@ -54,7 +70,7 @@ class ExamController {
 
         $sql = "SELECT e.*, 
                 s.name as subject_name, c.name as class_name,
-                (SELECT COUNT(*) FROM grades g WHERE g.exam_id = e.id) as results_count
+                (SELECT COUNT(*) FROM grades g WHERE g.exam_id = e.id AND g.school_id=e.school_id) as results_count
                 FROM exams e
                 LEFT JOIN subjects s ON e.subject_id = s.id
                 LEFT JOIN classes c ON e.class_id = c.id
@@ -97,7 +113,7 @@ class ExamController {
         $where='g.exam_id = ? AND g.school_id = ? AND st.school_id = ?';
         $values=[$id,$payload['school_id'],$payload['school_id']];
         if($payload['role']==='student'){$where.=' AND st.user_id = ?';$values[]=$payload['user_id'];}
-        elseif($payload['role']==='parent'){$where.=' AND st.id IN (SELECT sp.student_id FROM student_parents sp JOIN parents p ON p.id=sp.parent_id WHERE p.user_id=?)';$values[]=$payload['user_id'];}
+        elseif($payload['role']==='parent'){$where.=' AND st.id IN (SELECT sp.student_id FROM student_parents sp JOIN parents p ON p.id=sp.parent_id WHERE p.user_id=? AND p.school_id=?)';$values[]=$payload['user_id'];$values[]=$payload['school_id'];}
         $sql = "SELECT g.*, CONCAT(st.first_name, ' ', st.last_name) as student_name, st.student_id as student_code
                 FROM grades g INNER JOIN students st ON g.student_id = st.id
                 WHERE {$where} ORDER BY st.last_name, st.first_name";
@@ -112,14 +128,7 @@ class ExamController {
     public function store($data) {
         $actor=RBACMiddleware::requirePermission('exams.create');
         
-        $required = ['name', 'exam_type', 'subject_id', 'class_id', 'date', 'total_marks'];
-        foreach ($required as $field) {
-            if (empty($data[$field])) {
-                return $this->error("Field '{$field}' is required", 400);
-            }
-        }
-
-        if(!in_array($data['status']??'scheduled',['scheduled','ongoing','completed','cancelled'],true))return $this->error('Invalid exam status',422);
+        if($error=$this->validate($data,true))return $error;
         if(!$this->validContext($data,(int)$actor['school_id'],(int)$actor['user_id'],(string)$actor['role']))return $this->error('Subject or class is not available to this user',422);
 
         $result=(new ExamGradeWriter($this->db,$actor))->transaction(function()use($data,$actor){
@@ -162,7 +171,7 @@ class ExamController {
 
     public function update($id, $data) {
         $actor=RBACMiddleware::requirePermission('exams.update');
-        if(isset($data['status'])&&!in_array($data['status'],['scheduled','ongoing','completed','cancelled'],true))return $this->error('Invalid exam status',422);
+        if($error=$this->validate($data,false))return $error;
         return (new ExamGradeWriter($this->db,$actor))->transaction(function()use($id,$data,$actor){
         
         $stmt = $this->db->prepare("SELECT * FROM exams WHERE id = ? AND school_id = ? FOR UPDATE");
@@ -171,8 +180,9 @@ class ExamController {
         if (!$current) {
             return $this->error('Exam not found', 404);
         }
+        $merged=array_merge($current,$data);if($error=$this->validate($merged,true))return $error;
 
-        $q=$this->db->prepare('SELECT id FROM grades WHERE exam_id=? LIMIT 1');$q->execute([$id]);$recorded=(bool)$q->fetchColumn();
+        $q=$this->db->prepare('SELECT id FROM grades WHERE exam_id=? AND school_id=? LIMIT 1');$q->execute([$id,$actor['school_id']]);$recorded=(bool)$q->fetchColumn();
         foreach(['school_id','class_id','subject_id','academic_year','term','total_marks']as$key){
             if(array_key_exists($key,$data)&&(string)$data[$key] !== (string)$current[$key]){
                 $same=is_numeric($data[$key])&&is_numeric($current[$key])&&(float)$data[$key]===(float)$current[$key];
@@ -189,9 +199,9 @@ class ExamController {
         ];
 
         foreach ($allowedFields as $field) {
-            if (isset($data[$field])) {
+            if (array_key_exists($field,$data)) {
                 $fields[] = "{$field} = ?";
-                $values[] = $data[$field];
+                $values[] = $data[$field]===''?null:$data[$field];
             }
         }
 
@@ -199,9 +209,9 @@ class ExamController {
             return $this->error('No valid fields to update', 400);
         }
 
-        $values[] = $id;
+        $values[] = $id;$values[]=$actor['school_id'];
 
-        $sql = "UPDATE exams SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ?";
+        $sql = "UPDATE exams SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ? AND school_id=?";
         $stmt = $this->db->prepare($sql);
 
         if ($stmt->execute($values)) {
@@ -244,8 +254,8 @@ class ExamController {
         $sql='SELECT 1 FROM subjects s JOIN classes c ON c.school_id=s.school_id WHERE s.id=? AND c.id=? AND s.school_id=?';
         $values=[$data['subject_id'],$data['class_id'],$schoolId];
         if($role==='teacher'){
-            $sql.=' AND EXISTS(SELECT 1 FROM teachers t JOIN teacher_classes tc ON tc.teacher_id=t.id JOIN teacher_subjects ts ON ts.teacher_id=t.id WHERE t.user_id=? AND tc.class_id=c.id AND ts.subject_id=s.id)';
-            $values[]=$userId;
+            $sql.=' AND EXISTS(SELECT 1 FROM teachers t JOIN teacher_classes tc ON tc.teacher_id=t.id JOIN teacher_subjects ts ON ts.teacher_id=t.id WHERE t.user_id=? AND t.school_id=? AND tc.class_id=c.id AND ts.subject_id=s.id)';
+            $values[]=$userId;$values[]=$schoolId;
         }
         $stmt=$this->db->prepare($sql);$stmt->execute($values);return(bool)$stmt->fetchColumn();
     }
@@ -260,12 +270,7 @@ class ExamController {
     }
 
     private function generateCode() {
-        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-        $code = '';
-        for ($i = 0; $i < 13; $i++) {
-            $code .= $chars[rand(0, strlen($chars) - 1)];
-        }
-        return $code;
+        return substr(bin2hex(random_bytes(7)),0,13);
     }
 
     private function success($data, $message = 'Success', $code = 200) {
