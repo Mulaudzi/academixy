@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+const read=path=>readFile(path,'utf8'),sha=value=>createHash('sha256').update(value).digest('hex');
+const manifest=JSON.parse(await read('api/database/canonical-manifest.json'));
+assert.equal(manifest.migrations.length,13);
+const latest=manifest.migrations.at(-1);assert.equal(latest.version,'20261121_people_imports');
+assert.equal(sha(await read('api/database/'+latest.file)),latest.sha256);
+for(const[file,digest]of Object.entries(latest.dependencies))assert.equal(sha(await read('api/database/'+file)),digest);
+const migration=await read('api/database/'+latest.file),controller=await read('api/controllers/PeopleImportController.php'),dialog=await read('src/components/core/BulkImportDialog.tsx'),routes=await read('api/routes/api.php'),runner=await read('scripts/checkpoint/container-runner.mjs');
+const students=await read('src/pages/Students.tsx'),parents=await read('src/pages/Parents.tsx');
+for(const resource of ['students','teachers','parents','staff'])assert.match(controller,new RegExp("'"+resource+"'=>\\['permission'=>'"+resource+"\\.create'"));
+assert.doesNotMatch(controller,/headers'=>\[[^\]]*'password'/);
+assert.match(controller,/beginTransaction\(\)/);assert.match(controller,/GET_LOCK/);assert.match(controller,/OUTCOME_UNKNOWN/);assert.match(migration,/uq_people_import_request/);
+assert.match(dialog,/\/imports\/\$\{resource\}\/preview/);assert.match(dialog,/\/imports\/\$\{resource\}\/commit/);assert.doesNotMatch(dialog,/for\s*\(let index=0;index<rows\.length/);
+assert.match(routes,/POST:imports\/\{resource\}\/preview/);assert.match(routes,/POST:imports\/\{resource\}\/commit/);assert.match(runner,/\['people-import'/);
+assert.match(students,/"key": "relationship"[\s\S]*?"importOnly": true/);assert.match(parents,/"key": "student_id"[\s\S]*?"importOnly": true[\s\S]*?"key": "relationship"[\s\S]*?"importOnly": true/);
+console.log('PASS people import source structure: 13 pinned migrations, four scoped resources, password-free CSV, transaction/replay guards and Docker integration target; MariaDB proof remains required');

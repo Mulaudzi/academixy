@@ -11,7 +11,7 @@ import { collectReferenceChoices, referenceId } from '@/lib/referenceChoices';
 import { BulkImportDialog } from '@/components/core/BulkImportDialog';
 
 export type Row = Record<string, unknown>;
-export type Field = { key: string; label: string; type?: 'text' | 'number' | 'date' | 'time' | 'email' | 'password' | 'textarea'; required?: boolean; step?: string; createOnly?: boolean; options?: string[]; reference?: string; default?: string };
+export type Field = { key: string; label: string; type?: 'text' | 'number' | 'date' | 'time' | 'email' | 'password' | 'textarea'; required?: boolean; step?: string; createOnly?: boolean; importOnly?: boolean; options?: string[]; reference?: string; default?: string };
 export function rowsFrom(response: unknown): Row[] {
   let data = response as Row;
   while (data && !Array.isArray(data) && data.data) data = data.data as Row;
@@ -72,10 +72,10 @@ function ScopedResourcePage({ title, endpoint, fields, columns, editRoles = ['de
   }
   const reload = useCallback(async () => {
     const lease = beginRead();
-    if (!lease.current() || api.getToken() !== token) return;
+    if (!lease.current() || api.getToken() !== token) return false;
     setRows([]);setHasNext(false);setLoading(true);setError('');
-    try { const response=await api.get(`${endpoint}?limit=50&page=${page}${query ? '&'+query : ''}`,{signal:lease.signal});if (!lease.current() || api.getToken() !== token) return;const items=rowsFrom(response);setRows(items);setHasNext(items.length===50); }
-    catch(e) { if (lease.current() && api.getToken() === token) {setRows([]);setHasNext(false);setError(e instanceof Error ? e.message : 'Unable to load records');} }
+    try { const response=await api.get(`${endpoint}?limit=50&page=${page}${query ? '&'+query : ''}`,{signal:lease.signal});if (!lease.current() || api.getToken() !== token) return false;const items=rowsFrom(response);setRows(items);setHasNext(items.length===50);return true; }
+    catch(e) { if (lease.current() && api.getToken() === token) {setRows([]);setHasNext(false);setError(e instanceof Error ? e.message : 'Unable to load records');}return false; }
     finally { if (lease.current() && api.getToken() === token) setLoading(false);lease.finish(); }
   },[endpoint,page,query,beginRead,token]);
   useEffect(()=>{ void reload(); },[reload]);
@@ -90,7 +90,7 @@ function ScopedResourcePage({ title, endpoint, fields, columns, editRoles = ['de
     choicesReady.current=false;setReferences({});setChoicesLoading(true);setChoicesError(false);setFormError('');
     const loaded: Record<string,Row[]> = {}, collections = new Map<string,Row[]>();
     try {
-      for (const field of fields.filter(f=>!row||!f.createOnly)) if (field.reference) {
+      for (const field of fields.filter(f=>!f.importOnly&&(!row||!f.createOnly))) if (field.reference) {
         if (!current()) return;
         let choices=collections.get(field.reference);
         if (!choices) {
@@ -119,7 +119,7 @@ function ScopedResourcePage({ title, endpoint, fields, columns, editRoles = ['de
     const lease=beginForm();if(!lease.current()||api.getToken()!==token)return;
     formLease.current=lease;await loadChoices(lease,selected);
   }
-  const activeFields=fields.filter(f=>!selected||!f.createOnly);
+  const activeFields=fields.filter(f=>!f.importOnly&&(!selected||!f.createOnly));
   const unavailable=activeFields.filter(field=>field.reference && values[field.key] && !references[field.key]?.some(row=>referenceId(row.id)===referenceId(values[field.key])));
   const optionLabel=(row:Row)=>String(row.name??row.title??row.route_name??row.vehicle_number??`${row.first_name??''} ${row.last_name??''}`).trim()||`Record #${row.id}`;
   const labelCounts=new Map<string,Map<string,number>>();
@@ -135,7 +135,7 @@ function ScopedResourcePage({ title, endpoint, fields, columns, editRoles = ['de
     if (!lease?.current() || api.getToken()!==token || !choicesReady.current || currentMutation()) return;
     if(unavailable.length){setFormError('Choose an available '+unavailable[0].label+' before saving.');return;}
     const payload:Row={};
-    for(const field of fields.filter(f=>!selected||!f.createOnly)){const value=values[field.key]??'';if(value!=='')payload[field.key]=field.type==='number'||field.reference?Number(value):value;else if(field.required){setFormError(field.label+' is required');return;} }
+    for(const field of activeFields){const value=values[field.key]??'';if(value!=='')payload[field.key]=field.type==='number'||field.reference?Number(value):value;else if(field.required){setFormError(field.label+' is required');return;} }
     const release=claimMutation('save');if(!release)return;
     saveLease.current=lease;setFormError('');
     // Closing a dialog discards its UI result; it cannot roll back an accepted server write.
@@ -170,8 +170,8 @@ function ScopedResourcePage({ title, endpoint, fields, columns, editRoles = ['de
     <Input aria-label="Search records" placeholder="Search this page…" value={search} onChange={e=>setSearch(e.target.value)}/>
     {headerExtra}
     {error&&<p role="alert" className="text-destructive">{error}</p>}
-    {loading?<p role="status">Loading…</p>:error&&!rows.length?null:<div className="overflow-auto border rounded-lg"><table className="w-full text-sm"><thead><tr>{columns.map(c=><th key={c.key} className="p-3 text-left">{c.label}</th>)}<th className="p-3 text-left">Actions</th></tr></thead><tbody>{visible.map(row=><tr key={String(row.id)} className="border-t">{columns.map(c=><td key={c.key} className="p-3">{String(row[c.key]??'—')}</td>)}<td className="p-3"><div className="flex flex-wrap gap-2">{editRoles.includes(role)&&<Button size="sm" variant="outline" disabled={mutation==='delete'} onClick={()=>void showForm(row)}>Edit</Button>}{deleteRoles.includes(role)&&<Button size="sm" variant="outline" disabled={mutating||open} onClick={()=>void remove(row)}>Delete</Button>}{actions?.(row,reload)}</div></td></tr>)}</tbody></table>{!visible.length&&<p className="p-4">No records found.</p>}</div>}
+    {loading?<p role="status">Loading…</p>:error&&!rows.length?null:<div className="overflow-auto border rounded-lg"><table className="w-full text-sm"><thead><tr>{columns.map(c=><th key={c.key} className="p-3 text-left">{c.label}</th>)}<th className="p-3 text-left">Actions</th></tr></thead><tbody>{visible.map(row=><tr key={String(row.id)} className="border-t">{columns.map(c=><td key={c.key} className="p-3">{String(row[c.key]??'—')}</td>)}<td className="p-3"><div className="flex flex-wrap gap-2">{editRoles.includes(role)&&<Button size="sm" variant="outline" disabled={mutation==='delete'} onClick={()=>void showForm(row)}>Edit</Button>}{deleteRoles.includes(role)&&<Button size="sm" variant="outline" disabled={mutating||open} onClick={()=>void remove(row)}>Delete</Button>}{actions?.(row,async()=>{await reload();})}</div></td></tr>)}</tbody></table>{!visible.length&&<p className="p-4">No records found.</p>}</div>}
     <div className="flex gap-3 items-center"><Button variant="outline" disabled={page===1||loading} onClick={()=>setPage(p=>p-1)}>Previous</Button><span>Page {page}</span><Button variant="outline" disabled={!hasNext||loading} onClick={()=>setPage(p=>p+1)}>Next</Button></div>
-    <Dialog open={open} onOpenChange={next=>{if(!next)closeForm();}}><DialogContent className="max-h-[85vh] overflow-auto"><DialogHeader><DialogTitle>{selected?'Edit':'Add'} {singularTitle}</DialogTitle></DialogHeader><form onSubmit={save} className="space-y-4"><fieldset disabled={ownSaving} className="space-y-4">{fields.filter(f=>!selected||!f.createOnly).map(field=><div key={field.key}><Label htmlFor={'core-'+field.key}>{field.label}</Label>{field.reference||field.options?<select disabled={!!field.reference&&(choicesLoading||choicesError)} id={'core-'+field.key} required={field.required} className="w-full border rounded-md p-2 bg-background" value={values[field.key]??''} onChange={e=>changeValue(field.key,e.target.value)}><option value="">Select…</option>{field.reference&&!choicesLoading&&!choicesError&&values[field.key]&&unavailable.some(f=>f.key===field.key)&&<option value={values[field.key]} disabled>Unavailable selection — choose another</option>}{field.options?.map(v=><option key={v} value={v}>{v.replace(/_/g,' ')}</option>)}{references[field.key]?.map(row=><option key={String(row.id)} value={String(row.id)}>{choiceLabel(field,row)}</option>)}</select>:field.type==='textarea'?<textarea id={'core-'+field.key} required={field.required} className="w-full border rounded-md p-2 bg-background" value={values[field.key]??''} onChange={e=>changeValue(field.key,e.target.value)}/>:<Input id={'core-'+field.key} type={field.type??'text'} step={field.step} required={field.required} value={values[field.key]??''} onChange={e=>changeValue(field.key,e.target.value)}/>}</div>)}</fieldset>{choicesLoading&&<p role="status">Loading complete choices…</p>}{!choicesLoading&&!choicesError&&unavailable.length>0&&<p role="alert">Choose an available {unavailable[0].label} before saving.</p>}{formError&&<p role="alert" className="text-destructive">{formError}</p>}{choicesError&&<Button type="button" variant="outline" onClick={()=>void retryChoices()}>Retry choices</Button>}{mutating&&!ownSaving&&<p role="status">{saving?'A previous save':'A deletion'} is still pending. This draft can be saved when it finishes.</p>}<Button type="submit" disabled={mutating || choicesLoading || choicesError || unavailable.length>0}>{ownSaving?'Saving…':'Save'}</Button></form></DialogContent></Dialog>
+    <Dialog open={open} onOpenChange={next=>{if(!next)closeForm();}}><DialogContent className="max-h-[85vh] overflow-auto"><DialogHeader><DialogTitle>{selected?'Edit':'Add'} {singularTitle}</DialogTitle></DialogHeader><form onSubmit={save} className="space-y-4"><fieldset disabled={ownSaving} className="space-y-4">{activeFields.map(field=><div key={field.key}><Label htmlFor={'core-'+field.key}>{field.label}</Label>{field.reference||field.options?<select disabled={!!field.reference&&(choicesLoading||choicesError)} id={'core-'+field.key} required={field.required} className="w-full border rounded-md p-2 bg-background" value={values[field.key]??''} onChange={e=>changeValue(field.key,e.target.value)}><option value="">Select…</option>{field.reference&&!choicesLoading&&!choicesError&&values[field.key]&&unavailable.some(f=>f.key===field.key)&&<option value={values[field.key]} disabled>Unavailable selection — choose another</option>}{field.options?.map(v=><option key={v} value={v}>{v.replace(/_/g,' ')}</option>)}{references[field.key]?.map(row=><option key={String(row.id)} value={String(row.id)}>{choiceLabel(field,row)}</option>)}</select>:field.type==='textarea'?<textarea id={'core-'+field.key} required={field.required} className="w-full border rounded-md p-2 bg-background" value={values[field.key]??''} onChange={e=>changeValue(field.key,e.target.value)}/>:<Input id={'core-'+field.key} type={field.type??'text'} step={field.step} required={field.required} value={values[field.key]??''} onChange={e=>changeValue(field.key,e.target.value)}/>}</div>)}</fieldset>{choicesLoading&&<p role="status">Loading complete choices…</p>}{!choicesLoading&&!choicesError&&unavailable.length>0&&<p role="alert">Choose an available {unavailable[0].label} before saving.</p>}{formError&&<p role="alert" className="text-destructive">{formError}</p>}{choicesError&&<Button type="button" variant="outline" onClick={()=>void retryChoices()}>Retry choices</Button>}{mutating&&!ownSaving&&<p role="status">{saving?'A previous save':'A deletion'} is still pending. This draft can be saved when it finishes.</p>}<Button type="submit" disabled={mutating || choicesLoading || choicesError || unavailable.length>0}>{ownSaving?'Saving…':'Save'}</Button></form></DialogContent></Dialog>
   </div></DashboardLayout>;
 }

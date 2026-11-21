@@ -87,6 +87,15 @@
         "canonical-pre-replay-manifest.json": "cd4c0d8fe5979ec6504aec8278e206f28d017b6c8529f86a86c21e83fa40204f"
       },
       "kind": "php"
+    },
+    {
+      "file": "migrations/20261121_people_imports.php",
+      "version": "20261121_people_imports",
+      "sha256": "5d59e672bda87913078ac17591ba9d2da7478da1ee3c681ea1caa10a56ee0f7b",
+      "dependencies": {
+        "canonical-pre-people-import-manifest.json": "d3c22d28ae4186e793dac48770f802f9fb807b2cd82a632eee5b02da07768e7e"
+      },
+      "kind": "php"
     }
   ]
 }

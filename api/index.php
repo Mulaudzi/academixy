@@ -44,7 +44,7 @@ if (in_array($origin, $allowedOrigins)) {
 }
 
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-School-ID, Accept, Origin');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, Idempotency-Key, X-Requested-With, X-School-ID, Accept, Origin');
 header('Access-Control-Allow-Credentials: true');
 header('Access-Control-Max-Age: 86400');
 header('Content-Type: application/json; charset=UTF-8');
@@ -138,11 +138,16 @@ try {
                 && preg_match('#^/users/[0-9]+/avatar$#D',$uri)
                 && ($response['data']['outcome']??null)==='OUTCOME_UNKNOWN';
             $legacyUnknown=http_response_code()===503 && $method==='POST' && ($response['_legacy_upload_uncertain']??false)===true;
+            $peopleImportUnknown=http_response_code()===503 && $method==='POST'
+                && preg_match('#^/imports/(?:students|teachers|parents|staff)/commit$#D',$uri)
+                && ($response['data']['outcome']??null)==='OUTCOME_UNKNOWN';
             $legacyUri='/'.trim($uri,'/');
             $singleUnknown=$legacyUnknown && preg_match('#^/uploads/(?:file|(?:photo|document)/[a-z]+/[A-Za-z0-9_-]+)$#D',$legacyUri)
                 && ($response['data']['outcome']??null)==='OUTCOME_UNKNOWN';
             $batchUnknown=$legacyUnknown && preg_match('#^/uploads/(?:batch|multiple/[a-z]+/[A-Za-z0-9_-]+)$#D',$legacyUri) && is_array($response['data']??null);
-            if ($photoUnknown) {
+            if ($peopleImportUnknown) {
+                $response=['success'=>false,'message'=>'The import outcome could not be confirmed. Retry the same import token to reconcile it; do not start a replacement import.','data'=>['outcome'=>'OUTCOME_UNKNOWN']];
+            } elseif ($photoUnknown) {
                 $response=['success'=>false,'message'=>'We could not confirm whether your photo was saved. Reload your current photo before trying again.','data'=>['outcome'=>'OUTCOME_UNKNOWN']];
             } elseif ($singleUnknown) {
                 $response=['success'=>false,'message'=>'Upload could not be confirmed; refresh files before retrying','data'=>['outcome'=>'OUTCOME_UNKNOWN']];

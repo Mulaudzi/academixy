@@ -48,6 +48,18 @@ const config = {
     {
       "key": "postal_code",
       "label": "Postal code"
+    },
+    {
+      "key": "student_id",
+      "label": "Student",
+      "reference": "/students",
+      "importOnly": true
+    },
+    {
+      "key": "relationship",
+      "label": "Student relationship",
+      "options": ["father", "mother", "guardian", "grandparent", "sibling", "other"],
+      "importOnly": true
     }
   ],
   "columns": [

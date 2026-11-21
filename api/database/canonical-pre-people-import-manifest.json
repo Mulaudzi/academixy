@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "baseline_contract_sha256": "118422a77f40048df928672ea9db2030217895189577aeadde0c2b6cad3de52b",
+  "migrations": [
+    {"version":"20261110_base","file":"schema.sql","kind":"baseline","sha256":"4009034f569311e2681abd4ff4ee4a3a035e5b53aadc4b9039a7cc4c378c87c3"},
+    {"version":"20261110_core","file":"migrations/20261110_core.php","kind":"php","sha256":"b603cfff55222ad4a2b7c3a2b864e071d6e402d87a9b4f4f58efd3fdd5501421","dependencies":{"migration_tasks_table.sql":"f2fe596624064ea10637252dcb02b68c73c66ac3a890a58a45893156b8bc33b4","migration_transportation_system.sql":"44dc56e2ec9706b7acab7e202247f70562a65e537e876908aae552627b39eec8"}},
+    {"version":"20261110_core_integrity","file":"migrations/20261110_core_integrity.php","kind":"php","sha256":"414dc60337e86c71404ca0510307034f49deb87f35e95acd8f4cb20b1c88cde0"},
+    {"version":"20261110_core_sessions","file":"migrations/20261110_core_sessions.php","kind":"php","sha256":"5b6296f825611ce637b9dc68b45c18a8f7490214442e372d82ab73c2d1ddf7fb"},
+    {"version":"20261111_modules","file":"migrations/20261111_modules.sql","kind":"sql","sha256":"430792a4afe006e900cc57316b27736a9e50e4744d77e1cbb56962929462b5dc"},
+    {"version":"20261111_tenant_integrity","file":"migrations/20261111_tenant_integrity.php","kind":"php","sha256":"f3a7c80196f17700843596b0463d07c4ee143a08baa756bbe8b3678eb6860f36"},
+    {"version":"20261112_module_identifiers","file":"migrations/20261112_module_identifiers.php","kind":"php","sha256":"b9e03c54008d118c14a272b3f8960a9c7fb8c96a82ce5ed14c18860ff3a10916","dependencies":{"migration_add_identifier_columns.sql":"e912a264c81b8b6ca68915c6990c42b316d915e42ac03b3594d118cc26e7f795","migration_complete_all_tables.sql":"203603cdd647f794dc8ef4a0fcdaf946501a419dc79a3c5a287f4b70de93b900"}},
+    {"version":"20261112_grade_archive","file":"migrations/20261112_grade_archive.php","kind":"php","sha256":"ee907fd82efa132d9163f8f6db531f8b3ad975971c19e7537e5af9b885e757fb"},
+    {"version":"20261112_grade_identity","file":"migrations/20261112_grade_identity.php","kind":"php","sha256":"29295c6ed180da899c80ddd05411e176fbb038f9d2d7d32061095f5969725d91"},
+    {"version":"20261112_grade_revisions","file":"migrations/20261112_grade_revisions.php","kind":"php","sha256":"b8677a8705a3f0bf43d060f1281b6f4ecaf6c15bac233b266308670d0dc443a7"},
+    {"version":"20261114_upload_operations","file":"migrations/20261114_upload_operations.php","kind":"php","sha256":"40bca656445969302c066e132ec12cb1df4c97c7266d9984aad7b270824a9574","dependencies":{"canonical-pre-upload-manifest.json":"5a49a13b691c9feb6c549b19adf2d176482f580e3ea2f38108432481f695d3ec"}},
+    {"file":"migrations/20261117_upload_replays.php","version":"20261117_upload_replays","sha256":"5c351e9b1f1f468cdd888fb53e1640acfb3d563cd025f47e3d0c2f5346b98657","dependencies":{"canonical-pre-replay-manifest.json":"cd4c0d8fe5979ec6504aec8278e206f28d017b6c8529f86a86c21e83fa40204f"},"kind":"php"}
+  ]
+}

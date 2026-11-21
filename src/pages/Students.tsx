@@ -59,6 +59,12 @@ const config = {
       "createOnly": true
     },
     {
+      "key": "relationship",
+      "label": "Parent relationship",
+      "options": ["father", "mother", "guardian", "grandparent", "sibling", "other"],
+      "importOnly": true
+    },
+    {
       "key": "address",
       "label": "Address"
     },

@@ -23,7 +23,7 @@ function ledger(PDO $db):void {$db->exec('CREATE TABLE schema_migrations(version
 $fresh=database('fresh');
 test('Empty synthetic initialization uses the complete manifest',function()use($fresh,$manifest){
  $r=CanonicalMigrator::apply($fresh);expect(count($r['migrations'])===count($manifest['migrations']));
- // Preserve both historical table deltas before checking the additive replay successor.
+ // Preserve every historical table delta before checking the additive import successor.
  $historicalPath='/opt/academixy/api/database/canonical-pre-upload-manifest.json';
  expect(hash_file('sha256',$historicalPath)==='5a49a13b691c9feb6c549b19adf2d176482f580e3ea2f38108432481f695d3ec','Historical manifest changed');
  $historical=json_decode(file_get_contents($historicalPath),true,512,JSON_THROW_ON_ERROR);
@@ -34,11 +34,17 @@ test('Empty synthetic initialization uses the complete manifest',function()use($
  $replayHistory=json_decode(file_get_contents($replayHistoryPath),true,512,JSON_THROW_ON_ERROR);
  expect(count($replayHistory['migrations'])===11&&array_slice($manifest['migrations'],0,11)===$replayHistory['migrations']);
  $uploadPredecessor=database('uploadpredecessor');CanonicalMigrator::apply($uploadPredecessor,$replayHistory);
- $old=CanonicalMigrator::tables($predecessor);$previous=CanonicalMigrator::tables($uploadPredecessor);$current=CanonicalMigrator::tables($fresh);
+ $peopleHistoryPath='/opt/academixy/api/database/canonical-pre-people-import-manifest.json';
+ expect(hash_file('sha256',$peopleHistoryPath)==='d3c22d28ae4186e793dac48770f802f9fb807b2cd82a632eee5b02da07768e7e','Pre-import manifest changed');
+ $peopleHistory=json_decode(file_get_contents($peopleHistoryPath),true,512,JSON_THROW_ON_ERROR);
+ expect(count($peopleHistory['migrations'])===12&&array_slice($manifest['migrations'],0,12)===$peopleHistory['migrations']);
+ $peoplePredecessor=database('peoplepredecessor');CanonicalMigrator::apply($peoplePredecessor,$peopleHistory);
+ $old=CanonicalMigrator::tables($predecessor);$previous=CanonicalMigrator::tables($uploadPredecessor);$replay=CanonicalMigrator::tables($peoplePredecessor);$current=CanonicalMigrator::tables($fresh);
  expect(count($old)===119,'Unexpected historical canonical table count');
  expect(count($previous)===120&&array_values(array_diff($previous,$old))===['upload_operations']&&array_diff($old,$previous)===[],'Unexpected upload successor table delta');
- expect(count($current)===121&&array_values(array_diff($current,$previous))===['upload_replay_receipts']&&array_diff($previous,$current)===[],'Unexpected replay successor table delta');
- foreach(CanonicalMigrator::schema($uploadPredecessor)as$table=>$sha)expect((CanonicalMigrator::schema($fresh)[$table]??null)===$sha,'Pre-replay definition changed: '.$table);
+ expect(count($replay)===121&&array_values(array_diff($replay,$previous))===['upload_replay_receipts']&&array_diff($previous,$replay)===[],'Unexpected replay successor table delta');
+ expect(count($current)===122&&array_values(array_diff($current,$replay))===['people_imports']&&array_diff($replay,$current)===[],'Unexpected people import successor table delta');
+ foreach(CanonicalMigrator::schema($peoplePredecessor)as$table=>$sha)expect((CanonicalMigrator::schema($fresh)[$table]??null)===$sha,'Pre-import definition changed: '.$table);
  $definitions=CanonicalMigrator::schema($fresh);foreach(CanonicalMigrator::schema($predecessor)as$table=>$sha)expect(($definitions[$table]??null)===$sha,'Historic definition changed: '.$table);
  expect($r['ddl_transactional']===false);return $r;
 });

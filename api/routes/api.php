@@ -12,6 +12,7 @@ require_once __DIR__ . '/../controllers/AttendanceController.php';
 require_once __DIR__ . '/../controllers/InvoiceController.php';
 require_once __DIR__ . '/../controllers/ParentController.php';
 require_once __DIR__ . '/../controllers/StaffController.php';
+require_once __DIR__ . '/../controllers/PeopleImportController.php';
 require_once __DIR__ . '/../controllers/PaymentController.php';
 require_once __DIR__ . '/../controllers/SubjectController.php';
 require_once __DIR__ . '/../controllers/ExamController.php';
@@ -142,6 +143,10 @@ function handleRoute($method, $uri, $params) {
         'GET:staffs/{id}/associations' => fn($p, $id) => (new StaffController())->checkAssociations($id),
         'GET:export/staff/pdf' => fn($p) => (new ExportController())->exportStaffPdf($p),
         'GET:export/staff/csv' => fn($p) => (new ExportController())->exportStaffCsv($p),
+
+        // ==================== PEOPLE CSV IMPORTS ====================
+        'POST:imports/{resource}/preview' => fn($p, $resource) => (new PeopleImportController())->preview($resource, $p),
+        'POST:imports/{resource}/commit' => fn($p, $resource) => (new PeopleImportController())->commit($resource, $p),
         
         // ==================== CLASSES ====================
         'GET:classes' => fn($p) => (new ClassController())->index($p),
