@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { PageErrorBoundary } from '@/components/errors/PageErrorBoundary';
 import { PageLoadingFallback } from '@/components/errors/PageLoadingFallback';
+import {useSuggestionShortcut} from '@/hooks/useSuggestionShortcut';
 
 interface Campaign {
   id: number;
@@ -46,6 +47,8 @@ export default function CampaignBuilder() {
     subject: '',
     message: '',
   });
+  const applySuggestion=React.useCallback((field:string,value:string)=>setFormData(current=>field==='title'?{...current,name:value}:field==='subject'?{...current,subject:value}:field==='content'?{...current,message:value}:current),[]);
+  const suggestion=useSuggestionShortcut('campaign',{title:formData.name,subject:formData.subject,content:formData.message,type:selectedTab},applySuggestion,showBuilder);
 
   useEffect(() => {
     fetchData();
@@ -325,11 +328,12 @@ export default function CampaignBuilder() {
               ))}
             </div>
 
-            <form onSubmit={handleCreateCampaign} className="space-y-6">
+            <form onSubmit={handleCreateCampaign} onKeyDown={suggestion.onKeyDown} className="space-y-6">
               {/* Campaign Name */}
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-2">Campaign Name</label>
                 <input
+                  data-suggestion-field="title"
                   type="text"
                   required
                   value={formData.name}
@@ -344,6 +348,7 @@ export default function CampaignBuilder() {
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-2">Email Subject</label>
                   <input
+                    data-suggestion-field="subject"
                     type="text"
                     value={formData.subject}
                     onChange={(e) => setFormData({...formData, subject: e.target.value})}
@@ -357,6 +362,7 @@ export default function CampaignBuilder() {
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-2">Message</label>
                 <textarea
+                  data-suggestion-field="content"
                   required
                   value={formData.message}
                   onChange={(e) => setFormData({...formData, message: e.target.value})}
@@ -364,6 +370,7 @@ export default function CampaignBuilder() {
                   rows={selectedTab === 'sms' ? 3 : 6}
                   className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
                 />
+                <p className="mt-2 text-xs text-slate-600">Press Ctrl+Space in the name, subject, or message for a school-aware draft suggestion. {suggestion.message}</p>
                 {selectedTab === 'sms' && (
                   <div className="text-sm text-slate-600 mt-2">
                     {formData.message.length}/160 characters
@@ -413,6 +420,7 @@ export default function CampaignBuilder() {
                 <Button
                   type="submit"
                   variant="gold"
+                  disabled={suggestion.busy}
                   className="flex-1"
                 >
                   Create Campaign

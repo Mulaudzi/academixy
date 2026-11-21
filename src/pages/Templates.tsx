@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { motion } from "framer-motion";
 import {
   Search,
@@ -50,6 +50,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import api from "@/lib/api";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {useSuggestionShortcut} from '@/hooks/useSuggestionShortcut';
 
 interface Template {
   id: number;
@@ -83,6 +84,10 @@ const Templates = () => {
     category: "General",
     status: "active",
   });
+  const applyNewSuggestion=useCallback((field:string,value:string)=>setNewTemplate(current=>field==='subject'?{...current,subject:value}:field==='content'?{...current,body:value}:current),[]);
+  const applyEditSuggestion=useCallback((field:string,value:string)=>setEditingTemplate(current=>current?(field==='subject'?{...current,subject:value}:field==='content'?{...current,body:value}:current):current),[]);
+  const newSuggestion=useSuggestionShortcut('message-template',{title:newTemplate.name,category:newTemplate.category,subject:newTemplate.subject,content:newTemplate.body},applyNewSuggestion,isAddOpen);
+  const editSuggestion=useSuggestionShortcut('message-template',{title:editingTemplate?.name,category:editingTemplate?.category,subject:editingTemplate?.subject,content:editingTemplate?.body},applyEditSuggestion,!!editingTemplate);
 
   useEffect(() => {
     loadTemplates();
@@ -194,7 +199,7 @@ const Templates = () => {
                 <DialogTrigger asChild>
                   <Button variant="gold"><Plus className="w-4 h-4 mr-2" />Create Template</Button>
                 </DialogTrigger>
-                <DialogContent className="max-w-2xl">
+                <DialogContent className="max-w-2xl" onKeyDown={newSuggestion.onKeyDown}>
                   <DialogHeader><DialogTitle>Create Message Template</DialogTitle></DialogHeader>
                   <div className="grid gap-4 py-4">
                     <div className="grid grid-cols-2 gap-4">
@@ -223,17 +228,19 @@ const Templates = () => {
                         </Select>
                       </div>
                       {newTemplate.type === "email" && (
-                        <div><Label>Subject</Label><Input value={newTemplate.subject} onChange={e => setNewTemplate({ ...newTemplate, subject: e.target.value })} placeholder="Email subject line" /></div>
+                        <div><Label>Subject</Label><Input data-suggestion-field="subject" value={newTemplate.subject} onChange={e => setNewTemplate({ ...newTemplate, subject: e.target.value })} placeholder="Email subject line" /></div>
                       )}
                     </div>
                     <div>
                       <Label>Message Body</Label>
                       <Textarea 
+                        data-suggestion-field="content"
                         value={newTemplate.body} 
                         onChange={e => setNewTemplate({ ...newTemplate, body: e.target.value })} 
                         placeholder="Use {placeholders} for dynamic content..."
                         rows={6}
                       />
+                      <p className="mt-2 text-xs text-muted-foreground">Press Ctrl+Space in the subject or message for a school-aware draft suggestion. {newSuggestion.message}</p>
                       <p className="text-xs text-muted-foreground mt-2">Insert a supported placeholder:</p>
                       <div className="mt-2 flex flex-wrap gap-2">{placeholders.map(placeholder=><Button key={placeholder.name} type="button" size="sm" variant="outline" onClick={()=>addPlaceholder(placeholder.token)}>{placeholder.token}</Button>)}</div>
                       {!!newTemplate.body&&<p className="mt-2 rounded border bg-muted/40 p-3 text-sm"><strong>Preview:</strong> {newTemplate.body}</p>}
@@ -241,7 +248,7 @@ const Templates = () => {
                   </div>
                   <div className="flex justify-end gap-3">
                     <Button variant="outline" onClick={() => setIsAddOpen(false)}>Cancel</Button>
-                    <Button variant="gold" onClick={handleAddTemplate} disabled={isSubmitting}>
+                    <Button variant="gold" onClick={handleAddTemplate} disabled={isSubmitting||newSuggestion.busy}>
                       {isSubmitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                       Create Template
                     </Button>
@@ -357,7 +364,7 @@ const Templates = () => {
           </CardContent>
         </Card>
         <Dialog open={!!previewTemplate} onOpenChange={open=>{if(!open)setPreviewTemplate(null);}}><DialogContent><DialogHeader><DialogTitle>{previewTemplate?.name}</DialogTitle></DialogHeader>{previewTemplate?.subject&&<p><strong>Subject:</strong> {previewTemplate.subject}</p>}<div className="whitespace-pre-wrap rounded border bg-muted/40 p-4">{previewTemplate?.body}</div><p className="text-xs text-muted-foreground">Placeholders remain visible until a real recipient is selected during sending.</p></DialogContent></Dialog>
-        <Dialog open={!!editingTemplate} onOpenChange={open=>{if(!open&&!isSubmitting)setEditingTemplate(null);}}><DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>Edit Message Template</DialogTitle></DialogHeader>{editingTemplate&&<div className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><div><Label>Name</Label><Input value={editingTemplate.name} onChange={event=>setEditingTemplate({...editingTemplate,name:event.target.value})}/></div><div><Label>Type</Label><Select value={editingTemplate.type} onValueChange={value=>setEditingTemplate({...editingTemplate,type:value as Template['type']})}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="sms">SMS</SelectItem><SelectItem value="email">Email</SelectItem></SelectContent></Select></div></div>{editingTemplate.type==='email'&&<div><Label>Subject</Label><Input value={editingTemplate.subject??''} onChange={event=>setEditingTemplate({...editingTemplate,subject:event.target.value})}/></div>}<div><Label>Message body</Label><Textarea rows={7} value={editingTemplate.body} onChange={event=>setEditingTemplate({...editingTemplate,body:event.target.value})}/><div className="mt-2 flex flex-wrap gap-2">{placeholders.map(placeholder=><Button key={placeholder.name} type="button" size="sm" variant="outline" onClick={()=>setEditingTemplate({...editingTemplate,body:`${editingTemplate.body}${editingTemplate.body?' ':''}${placeholder.token}`})}>{placeholder.token}</Button>)}</div></div><div><Label>Status</Label><Select value={editingTemplate.status} onValueChange={value=>setEditingTemplate({...editingTemplate,status:value as Template['status']})}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem></SelectContent></Select></div><div className="flex justify-end gap-2"><Button variant="outline" disabled={isSubmitting} onClick={()=>setEditingTemplate(null)}>Cancel</Button><Button disabled={isSubmitting} onClick={()=>void handleUpdateTemplate()}>{isSubmitting?'Saving…':'Save changes'}</Button></div></div>}</DialogContent></Dialog>
+        <Dialog open={!!editingTemplate} onOpenChange={open=>{if(!open&&!isSubmitting)setEditingTemplate(null);}}><DialogContent className="max-w-2xl" onKeyDown={editSuggestion.onKeyDown}><DialogHeader><DialogTitle>Edit Message Template</DialogTitle></DialogHeader>{editingTemplate&&<div className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><div><Label>Name</Label><Input value={editingTemplate.name} onChange={event=>setEditingTemplate({...editingTemplate,name:event.target.value})}/></div><div><Label>Type</Label><Select value={editingTemplate.type} onValueChange={value=>setEditingTemplate({...editingTemplate,type:value as Template['type']})}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="sms">SMS</SelectItem><SelectItem value="email">Email</SelectItem></SelectContent></Select></div></div>{editingTemplate.type==='email'&&<div><Label>Subject</Label><Input data-suggestion-field="subject" value={editingTemplate.subject??''} onChange={event=>setEditingTemplate({...editingTemplate,subject:event.target.value})}/></div>}<div><Label>Message body</Label><Textarea data-suggestion-field="content" rows={7} value={editingTemplate.body} onChange={event=>setEditingTemplate({...editingTemplate,body:event.target.value})}/><p className="mt-2 text-xs text-muted-foreground">Press Ctrl+Space for a school-aware draft suggestion. {editSuggestion.message}</p><div className="mt-2 flex flex-wrap gap-2">{placeholders.map(placeholder=><Button key={placeholder.name} type="button" size="sm" variant="outline" onClick={()=>setEditingTemplate({...editingTemplate,body:`${editingTemplate.body}${editingTemplate.body?' ':''}${placeholder.token}`})}>{placeholder.token}</Button>)}</div></div><div><Label>Status</Label><Select value={editingTemplate.status} onValueChange={value=>setEditingTemplate({...editingTemplate,status:value as Template['status']})}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem></SelectContent></Select></div><div className="flex justify-end gap-2"><Button variant="outline" disabled={isSubmitting} onClick={()=>setEditingTemplate(null)}>Cancel</Button><Button disabled={isSubmitting||editSuggestion.busy} onClick={()=>void handleUpdateTemplate()}>{isSubmitting?'Saving…':'Save changes'}</Button></div></div>}</DialogContent></Dialog>
           </>
         )}
       </div>

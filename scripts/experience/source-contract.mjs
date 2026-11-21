@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import process from 'node:process';
 const read=path=>fs.readFileSync(new URL(`../../${path}`,import.meta.url),'utf8');
-const templates=read('src/pages/Templates.tsx'),workbook=read('src/pages/PeopleWorkbookImport.tsx'),register=read('src/pages/Register.tsx'),api=read('src/lib/api.ts'),suggestion=read('api/controllers/SuggestionController.php'),rbac=read('api/middleware/RBACMiddleware.php'),menu=read('src/config/roleMenuConfig.ts'),settings=read('api/controllers/CoreSettingsController.php'),imports=read('api/controllers/PeopleImportController.php'),tutorial=read('src/contexts/TutorialContext.tsx');
+const templates=read('src/pages/Templates.tsx'),campaigns=read('src/pages/Communications/Campaigns.tsx'),suggestionHook=read('src/hooks/useSuggestionShortcut.ts'),workbook=read('src/pages/PeopleWorkbookImport.tsx'),register=read('src/pages/Register.tsx'),api=read('src/lib/api.ts'),suggestion=read('api/controllers/SuggestionController.php'),rbac=read('api/middleware/RBACMiddleware.php'),menu=read('src/config/roleMenuConfig.ts'),settings=read('api/controllers/CoreSettingsController.php'),imports=read('api/controllers/PeopleImportController.php'),tutorial=read('src/contexts/TutorialContext.tsx');
 const importResources=['students','teachers','parents','staff','drivers','classes','subjects','admissions'];
 const values=source=>[...source.matchAll(/'([^']+)'/g)].map(match=>match[1]);
 const csvTemplateParity=importResources.every(resource=>{
@@ -21,6 +21,7 @@ const checks=[
  ['stale tutorial positions are rejected',tutorial.includes('value.step>=0')&&tutorial.includes('value.step<tutorial.steps.length')],
  ['legacy group contact fields are validated',register.includes('groupPhone')&&register.includes('groupEmail')&&register.includes('groupAddress')&&register.includes('groupCity')],
  ['assistance is permission restricted and non-writing',rbac.includes("'assist.suggest' => [ROLE_STAFF")&&!rbac.match(/'assist\.suggest'[^\n]+ROLE_STUDENT/)&&suggestion.includes("'saved'=>false")&&!suggestion.includes('INSERT ')&&!suggestion.includes('UPDATE ')],
+ ['assistance is reusable and cancellation safe',templates.includes('useSuggestionShortcut')&&campaigns.includes('useSuggestionShortcut')&&suggestionHook.includes('AbortController')&&suggestionHook.includes("event.code==='Space'")&&api.includes("'headers'|'signal'")],
  ['school capabilities remain presentation only',menu.includes('visibleForSchool')&&settings.includes("$settings['capabilities']")&&!rbac.includes('capability_')],
 ];
 for(const[name,ok]of checks)console.log(`${ok?'PASS':'FAIL'} ${name}`);process.exit(checks.every(([,ok])=>ok)?0:1);

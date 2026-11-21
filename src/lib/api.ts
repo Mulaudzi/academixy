@@ -172,7 +172,7 @@ class ApiService {
 
   // Auth
   get<T = unknown>(endpoint: string, options: Pick<RequestOptions, 'signal'> = {}) { return this.request<T>(endpoint, options); }
-  post<T = unknown>(endpoint: string, body?: unknown, options?: Pick<RequestOptions, 'headers'>) { return this.request<T>(endpoint, { method: 'POST', body, headers: options?.headers }); }
+  post<T = unknown>(endpoint: string, body?: unknown, options?: Pick<RequestOptions, 'headers'|'signal'>) { return this.request<T>(endpoint, { method: 'POST', body, headers: options?.headers, signal: options?.signal }); }
   put<T = unknown>(endpoint: string, body: unknown) { return this.request<T>(endpoint, { method: 'PUT', body }); }
   delete<T = unknown>(endpoint: string) { return this.request<T>(endpoint, { method: 'DELETE' }); }
   getUploadedFiles<T = unknown>() { return this.request<T>('/uploads/user'); }
