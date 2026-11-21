@@ -24,8 +24,8 @@ export default function Opportunities(){
       {key:'closes_at',label:'Closes'},
       {key:'status',label:'Status'},
     ]}
-    createRoles={['developer','owner','master','admin']}
-    editRoles={['developer','owner','master','admin']}
-    deleteRoles={['developer','owner','master','admin']}
+    createRoles={['developer','master','admin']}
+    editRoles={['developer','master','admin']}
+    deleteRoles={['developer','master','admin']}
   />;
 }

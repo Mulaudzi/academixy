@@ -30,6 +30,7 @@ const checks=[
   ['leadership manages and all roles view',rbac.includes("'opportunities.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER]")&&rbac.includes("'opportunities.view' => [ROLE_DRIVER")],
   ['routes expose scoped lifecycle',routes.includes("'GET:opportunities'")&&routes.includes("'POST:opportunities'")&&routes.includes("'PUT:opportunities/{id}'")&&routes.includes("'DELETE:opportunities/{id}'")],
   ['UI supports draft publication lifecycle',page.includes("options:['draft','published','archived']")&&page.includes('Audience roles')],
+  ['opportunity inputs are bounded and role controls match the API',controller.includes('valid http or https URL')&&controller.includes('must be at most 10000 characters')&&!page.includes("'owner'")],
   ['authoritative workflows emit durable events',student.includes("'student.created'")&&admission.includes("'admission.enrolled'")&&peopleImport.includes("'people_import.committed'")&&classes.includes("'class.created'")],
   ['subject lifecycle is scoped and interoperable',subjects.includes("'subject.created'")&&subjects.includes("'subject.updated'")&&subjects.includes("'subject.archived'")&&subjects.includes("'subject.teacher_assigned'")&&subjects.includes('AND school_id = ?')&&subjects.includes('sameSchoolPair')&&!subjects.includes('DELETE FROM subjects WHERE id = ?')],
   ['people lifecycles publish non-sensitive events',[

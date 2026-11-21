@@ -12,7 +12,7 @@ class OpportunityController {
 
     public function index(array $params=[]): array {
         $actor=RBACMiddleware::requirePermission('opportunities.view');
-        $manager=in_array($actor['role'],['admin','master','developer','owner'],true);
+        $manager=in_array($actor['role'],['admin','master','developer'],true);
         $where='school_id=?';$values=[(int)$actor['school_id']];
         if(!$manager){$where.=" AND status='published' AND JSON_CONTAINS(audience_roles, JSON_QUOTE(?)) AND (opens_at IS NULL OR opens_at<=NOW()) AND (closes_at IS NULL OR closes_at>=NOW())";$values[]=$actor['role'];}
         elseif(isset($params['status'])&&in_array($params['status'],['draft','published','archived'],true)){$where.=' AND status=?';$values[]=$params['status'];}
@@ -64,15 +64,16 @@ class OpportunityController {
     private function validate(array $data): array {
         $title=trim((string)($data['title']??''));$description=trim((string)($data['description']??''));
         if($title===''||mb_strlen($title)>180)return $this->invalid('Title is required and must be at most 180 characters');
-        if($description==='')return $this->invalid('Description is required');
+        if($description===''||mb_strlen($description)>10000)return $this->invalid('Description is required and must be at most 10000 characters');
         $category=(string)($data['category']??'other');if(!in_array($category,self::CATEGORIES,true))return $this->invalid('Invalid opportunity category');
         $status=(string)($data['status']??'draft');if(!in_array($status,['draft','published','archived'],true))return $this->invalid('Invalid opportunity status');
         $roles=$data['audience_roles']??[];if(is_string($roles))$roles=array_filter(array_map('trim',explode(',',$roles)));
         if(!is_array($roles)||!$roles)return $this->invalid('Select at least one audience role');
         $roles=array_values(array_unique($roles));foreach($roles as $role)if(!in_array($role,self::ROLES,true))return $this->invalid('Invalid audience role');
         $opens=$this->date($data['opens_at']??null);$closes=$this->date($data['closes_at']??null);if($opens&&$closes&&$closes<$opens)return $this->invalid('Closing date must follow opening date');
-        $url=trim((string)($data['application_url']??''));if($url!==''&&!filter_var($url,FILTER_VALIDATE_URL))return $this->invalid('Application URL must be a valid URL');
-        return ['title'=>$title,'description'=>$description,'category'=>$category,'status'=>$status,'audience_roles'=>$roles,'eligibility'=>trim((string)($data['eligibility']??''))?:null,'opens_at'=>$opens,'closes_at'=>$closes,'application_url'=>$url?:null];
+        $eligibility=trim((string)($data['eligibility']??''));if(mb_strlen($eligibility)>5000)return $this->invalid('Eligibility must be at most 5000 characters');
+        $url=trim((string)($data['application_url']??''));$scheme=parse_url($url,PHP_URL_SCHEME);if($url!==''&&(mb_strlen($url)>2048||!filter_var($url,FILTER_VALIDATE_URL)||!in_array(strtolower((string)$scheme),['http','https'],true)))return $this->invalid('Application URL must be a valid http or https URL');
+        return ['title'=>$title,'description'=>$description,'category'=>$category,'status'=>$status,'audience_roles'=>$roles,'eligibility'=>$eligibility?:null,'opens_at'=>$opens,'closes_at'=>$closes,'application_url'=>$url?:null];
     }
     private function date($value): ?string {if($value===null||$value==='')return null;$value=substr((string)$value,0,10);$date=DateTimeImmutable::createFromFormat('!Y-m-d',$value);if(!$date||$date->format('Y-m-d')!==$value)return $this->invalid('Dates must use YYYY-MM-DD');return $date->format('Y-m-d 00:00:00');}
     private function find(string $id,int $schoolId): ?array {$key=ctype_digit($id)?'id':'opportunity_code';$stmt=$this->db->prepare("SELECT * FROM opportunities WHERE $key=? AND school_id=?");$stmt->execute([$id,$schoolId]);$row=$stmt->fetch(PDO::FETCH_ASSOC);if(!$row)return null;$this->present($row);return $row;}
