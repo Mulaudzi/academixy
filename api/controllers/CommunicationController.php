@@ -407,11 +407,10 @@ class CommunicationController {
         }
         
         // Log to database
-        $sql = "INSERT INTO sms_logs (school_id, bulk_message_id, recipient_phone, recipient_name, recipient_type, recipient_id, message, provider, status, error_message, sms_code, sent_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())";
+        $sql = "INSERT INTO sms_logs (school_id, bulk_message_id, recipient_phone, recipient_name, recipient_type, recipient_id, message, provider, status, error_message, sent_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())";
         
         $stmt = $this->db->prepare($sql);
-        $smsCode = $this->generateCode();
         return $stmt->execute([
             $schoolId,
             $bulkId,
@@ -423,7 +422,6 @@ class CommunicationController {
             $provider,
             $status,
             $errorMessage,
-            $smsCode
         ]);
     }
 
@@ -521,11 +519,10 @@ class CommunicationController {
 
     // Logs
     public function getSmsLogs($params = []) {
-        $user = AuthMiddleware::authenticate();
-        if (!$user) return;
+        $user = RBACMiddleware::requirePermission('communication.view');
         
-        $page = isset($params['page']) ? (int)$params['page'] : 1;
-        $limit = isset($params['limit']) ? min((int)$params['limit'], 100) : 50;
+        $page = max(1, isset($params['page']) ? (int)$params['page'] : 1);
+        $limit = max(1, isset($params['limit']) ? min((int)$params['limit'], 100) : 50);
         $offset = ($page - 1) * $limit;
         $schoolId = (int)$user['school_id'];
 
@@ -535,7 +532,7 @@ class CommunicationController {
         $where .= " AND school_id = ?";
         $bindParams[] = $schoolId;
 
-        $sql = "SELECT * FROM sms_logs {$where} ORDER BY created_at DESC LIMIT ? OFFSET ?";
+        $sql = "SELECT id, recipient_phone, recipient_name, message, provider, status, error_message, sent_at, delivered_at, created_at FROM sms_logs {$where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?";
         $bindParams[] = $limit;
         $bindParams[] = $offset;
 
@@ -547,11 +544,10 @@ class CommunicationController {
     }
 
     public function getEmailLogs($params = []) {
-        $user = AuthMiddleware::authenticate();
-        if (!$user) return;
+        $user = RBACMiddleware::requirePermission('communication.view');
         
-        $page = isset($params['page']) ? (int)$params['page'] : 1;
-        $limit = isset($params['limit']) ? min((int)$params['limit'], 100) : 50;
+        $page = max(1, isset($params['page']) ? (int)$params['page'] : 1);
+        $limit = max(1, isset($params['limit']) ? min((int)$params['limit'], 100) : 50);
         $offset = ($page - 1) * $limit;
         $schoolId = (int)$user['school_id'];
 
@@ -561,7 +557,7 @@ class CommunicationController {
         $where .= " AND school_id = ?";
         $bindParams[] = $schoolId;
 
-        $sql = "SELECT * FROM email_logs {$where} ORDER BY created_at DESC LIMIT ? OFFSET ?";
+        $sql = "SELECT id, recipient_email, recipient_name, subject, body, provider, status, error_message, sent_at, opened_at, clicked_at, created_at FROM email_logs {$where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?";
         $bindParams[] = $limit;
         $bindParams[] = $offset;
 

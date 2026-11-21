@@ -117,11 +117,11 @@ export const StudentWidgets = () => {
         <ActivityList
           title="Messages from Teachers"
           activities={metrics.activities.slice(0, 3)}
-          viewAllHref="/dashboard/notification-logs"
+          viewAllHref="/dashboard/notifications"
         />
       </div>
 
-      <MessagesWidget onViewAll={() => navigate("/dashboard/notification-logs")} />
+      <MessagesWidget onViewAll={() => navigate("/dashboard/notifications")} />
 
       <div className="lg:col-span-2">
         <RealtimeActivity limit={8} onViewAll={() => navigate("/dashboard/grades")} />

@@ -130,7 +130,7 @@ export const StaffWidgets = () => {
         <ActivityList
           title="My Activity Log"
           activities={myLogs}
-          viewAllHref="/dashboard/notification-logs"
+          viewAllHref="/dashboard/notifications"
         />
       </div>
 
@@ -142,7 +142,7 @@ export const StaffWidgets = () => {
         onViewMore={() => navigate("/dashboard/reports")}
       />
 
-      <MessagesWidget onViewAll={() => navigate("/dashboard/notification-logs")} />
+      <MessagesWidget onViewAll={() => navigate("/dashboard/notifications")} />
 
       <div className="lg:col-span-2">
         <RealtimeActivity limit={8} onViewAll={() => navigate("/dashboard/tasks")} />

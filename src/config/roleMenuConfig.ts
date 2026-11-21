@@ -291,7 +291,6 @@ export const menuItems: MenuItem[] = [
     label: "Communication",
     roles: ["teacher"],
     children: [
-      { label: "Templates", href: "/dashboard/templates" },
       { label: "Notification Logs", href: "/dashboard/notification-logs" },
     ],
   },
@@ -300,7 +299,7 @@ export const menuItems: MenuItem[] = [
     label: "Messages",
     roles: ["student", "parent"],
     children: [
-      { label: "Notifications", href: "/dashboard/notification-logs" },
+      { label: "Notifications", href: "/dashboard/notifications" },
     ],
   },
   {

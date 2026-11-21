@@ -1,312 +1,46 @@
-import { useState } from "react";
-import { motion } from "framer-motion";
-import {
-  Search,
-  Download,
-  Mail,
-  MessageSquare,
-  CheckCircle2,
-  XCircle,
-  Clock,
-  RefreshCw,
-  Eye,
-} from "lucide-react";
-import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useToast } from "@/hooks/use-toast";
+import {useCallback,useEffect,useMemo,useState} from 'react';
+import {CheckCircle2,Clock,Download,Eye,Mail,MessageSquare,Search,XCircle,type LucideIcon} from 'lucide-react';
+import {DashboardLayout} from '@/components/dashboard/DashboardLayout';
+import {Card,CardContent} from '@/components/ui/card';
+import {Button} from '@/components/ui/button';
+import {Input} from '@/components/ui/input';
+import {Badge} from '@/components/ui/badge';
+import {Table,TableBody,TableCell,TableHead,TableHeader,TableRow} from '@/components/ui/table';
+import {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '@/components/ui/select';
+import {Dialog,DialogContent,DialogHeader,DialogTitle} from '@/components/ui/dialog';
+import {PageLoadingFallback} from '@/components/errors/PageLoadingFallback';
+import {useAuth} from '@/contexts/AuthContext';
+import {useRequestLease} from '@/hooks/useRequestLease';
+import api from '@/lib/api';
 
-interface NotificationLog {
-  id: string;
-  entity_code?: string;
-  type: "sms" | "email";
-  recipient: string;
-  recipientName: string;
-  subject?: string;
-  message: string;
-  status: "delivered" | "pending" | "failed" | "bounced";
-  sentAt: string;
-  deliveredAt?: string;
-  error?: string;
-  retries: number;
+type DeliveryStatus='pending'|'sent'|'delivered'|'opened'|'clicked'|'failed'|'bounced'|'expired';
+type NotificationLog={id:string;entityCode:string;type:'sms'|'email';recipient:string;recipientName:string;subject?:string;message:string;status:DeliveryStatus;sentAt:string;deliveredAt?:string;error?:string;provider?:string};
+type SmsRow={id:number;recipient_phone:string;recipient_name?:string;message:string;provider?:string;status:DeliveryStatus;error_message?:string;sent_at?:string;delivered_at?:string;created_at:string};
+type EmailRow={id:number;recipient_email:string;recipient_name?:string;subject:string;body:string;provider?:string;status:DeliveryStatus;error_message?:string;sent_at?:string;opened_at?:string;clicked_at?:string;created_at:string};
+
+function csvCell(value:string){return `"${value.replace(/"/g,'""')}"`;}
+function saveCsv(logs:NotificationLog[]){
+ const rows=[['type','recipient_name','recipient','subject','status','provider','sent_at'],...logs.map(log=>[log.type,log.recipientName,log.recipient,log.subject??'',log.status,log.provider??'',log.sentAt])];
+ const blob=new Blob(['\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),link=document.createElement('a');
+ link.href=url;link.download=`academixy-delivery-logs-${new Date().toISOString().slice(0,10)}.csv`;link.click();URL.revokeObjectURL(url);
 }
 
-const mockLogs: NotificationLog[] = [
-  { id: "1", type: "sms", recipient: "+27821234567", recipientName: "Michael Johnson", message: "Dear Michael, this is a reminder that fees of R55,775 are due...", status: "delivered", sentAt: "2024-01-20 09:15", deliveredAt: "2024-01-20 09:15", retries: 0 },
-  { id: "2", type: "email", recipient: "linda.m@email.com", recipientName: "Linda Molefe", subject: "Invoice INV-202401-00002", message: "Dear Linda, Please find attached the invoice for Thabo...", status: "delivered", sentAt: "2024-01-20 09:16", deliveredAt: "2024-01-20 09:17", retries: 0 },
-  { id: "3", type: "sms", recipient: "+27831234567", recipientName: "Johan Van Der Berg", message: "Dear Johan, Emma was marked absent today (2024-01-22)...", status: "delivered", sentAt: "2024-01-22 08:45", deliveredAt: "2024-01-22 08:45", retries: 0 },
-  { id: "4", type: "email", recipient: "invalid@email", recipientName: "Test User", subject: "Test Email", message: "Test message content", status: "bounced", sentAt: "2024-01-22 10:00", error: "Invalid email address", retries: 1 },
-  { id: "5", type: "sms", recipient: "+27841234567", recipientName: "Grace Nkosi", message: "Sipho's exam results are now available on the parent portal...", status: "pending", sentAt: "2024-01-23 14:30", retries: 0 },
-  { id: "6", type: "sms", recipient: "+27851234567", recipientName: "Raj Patel", message: "Dear Raj, this is a reminder that fees are due...", status: "failed", sentAt: "2024-01-23 14:31", error: "Network timeout", retries: 2 },
-];
-
-const NotificationLogs = () => {
-  const [logs, setLogs] = useState<NotificationLog[]>(mockLogs);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [selectedLog, setSelectedLog] = useState<NotificationLog | null>(null);
-  const { toast } = useToast();
-
-  const filteredLogs = logs.filter(log => {
-    const matchesSearch = log.recipientName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      log.recipient.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesType = typeFilter === "all" || log.type === typeFilter;
-    const matchesStatus = statusFilter === "all" || log.status === statusFilter;
-    return matchesSearch && matchesType && matchesStatus;
-  });
-
-  const stats = {
-    total: logs.length,
-    delivered: logs.filter(l => l.status === "delivered").length,
-    pending: logs.filter(l => l.status === "pending").length,
-    failed: logs.filter(l => l.status === "failed" || l.status === "bounced").length,
-  };
-
-  const handleRetry = (id: string) => {
-    setLogs(logs.map(l => l.id === id ? { ...l, status: "pending" as const, retries: l.retries + 1 } : l));
-    toast({ title: "Retry Queued", description: "Message has been queued for retry." });
-  };
-
-  const getStatusIcon = (status: NotificationLog["status"]) => {
-    switch (status) {
-      case "delivered": return <CheckCircle2 className="w-4 h-4 text-success" />;
-      case "pending": return <Clock className="w-4 h-4 text-warning" />;
-      case "failed": return <XCircle className="w-4 h-4 text-destructive" />;
-      case "bounced": return <XCircle className="w-4 h-4 text-destructive" />;
-    }
-  };
-
-  const getStatusBadge = (status: NotificationLog["status"]) => {
-    const styles: Record<string, string> = {
-      delivered: "bg-success/10 text-success",
-      pending: "bg-warning/10 text-warning",
-      failed: "bg-destructive/10 text-destructive",
-      bounced: "bg-destructive/10 text-destructive",
-    };
-    return <Badge className={styles[status]}>{status}</Badge>;
-  };
-
-  return (
-    <DashboardLayout>
-      <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="font-display text-3xl font-bold text-foreground">Notification Logs</h1>
-            <p className="text-muted-foreground font-body mt-1">View all sent SMS and email notifications</p>
-          </div>
-          <Button variant="outline"><Download className="w-4 h-4 mr-2" />Export Logs</Button>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <Card className="border-border">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <MessageSquare className="w-8 h-8 text-primary" />
-                <div>
-                  <p className="text-xl font-display font-bold">{stats.total}</p>
-                  <p className="text-xs text-muted-foreground">Total Sent</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card className="border-border">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <CheckCircle2 className="w-8 h-8 text-success" />
-                <div>
-                  <p className="text-xl font-display font-bold">{stats.delivered}</p>
-                  <p className="text-xs text-muted-foreground">Delivered</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card className="border-border">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <Clock className="w-8 h-8 text-warning" />
-                <div>
-                  <p className="text-xl font-display font-bold">{stats.pending}</p>
-                  <p className="text-xs text-muted-foreground">Pending</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card className="border-border">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <XCircle className="w-8 h-8 text-destructive" />
-                <div>
-                  <p className="text-xl font-display font-bold">{stats.failed}</p>
-                  <p className="text-xs text-muted-foreground">Failed</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        <Card className="border-border">
-          <CardContent className="p-4">
-            <div className="flex flex-col sm:flex-row gap-4">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input placeholder="Search by recipient..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="pl-10" />
-              </div>
-              <Select value={typeFilter} onValueChange={setTypeFilter}>
-                <SelectTrigger className="w-32"><SelectValue placeholder="Type" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Types</SelectItem>
-                  <SelectItem value="sms">SMS</SelectItem>
-                  <SelectItem value="email">Email</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="w-40"><SelectValue placeholder="Status" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Status</SelectItem>
-                  <SelectItem value="delivered">Delivered</SelectItem>
-                  <SelectItem value="pending">Pending</SelectItem>
-                  <SelectItem value="failed">Failed</SelectItem>
-                  <SelectItem value="bounced">Bounced</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-border">
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Recipient</TableHead>
-                  <TableHead className="hidden md:table-cell">Message</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="hidden sm:table-cell">Sent At</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredLogs.map((log, index) => (
-                  <motion.tr key={log.entity_code} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }} className="group">
-                    <TableCell>
-                      {log.type === "sms" ? (
-                        <div className="flex items-center gap-2"><MessageSquare className="w-4 h-4 text-primary" /><span>SMS</span></div>
-                      ) : (
-                        <div className="flex items-center gap-2"><Mail className="w-4 h-4 text-accent" /><span>Email</span></div>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div>
-                        <p className="font-medium">{log.recipientName}</p>
-                        <p className="text-xs text-muted-foreground">{log.recipient}</p>
-                      </div>
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell max-w-xs">
-                      <p className="truncate text-sm text-muted-foreground">{log.message}</p>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        {getStatusIcon(log.status)}
-                        {getStatusBadge(log.status)}
-                      </div>
-                    </TableCell>
-                    <TableCell className="hidden sm:table-cell text-sm">{log.sentAt}</TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-1">
-                        <Button variant="ghost" size="icon" onClick={() => setSelectedLog(log)}><Eye className="w-4 h-4" /></Button>
-                        {(log.status === "failed" || log.status === "bounced") && (
-                          <Button variant="ghost" size="icon" onClick={() => handleRetry(log.id)}><RefreshCw className="w-4 h-4" /></Button>
-                        )}
-                      </div>
-                    </TableCell>
-                  </motion.tr>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-
-        <Dialog open={!!selectedLog} onOpenChange={() => setSelectedLog(null)}>
-          <DialogContent className="max-w-lg">
-            <DialogHeader><DialogTitle>Notification Details</DialogTitle></DialogHeader>
-            {selectedLog && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <p className="text-sm text-muted-foreground">Type</p>
-                    <p className="font-medium capitalize">{selectedLog.type}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Status</p>
-                    {getStatusBadge(selectedLog.status)}
-                  </div>
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Recipient</p>
-                  <p className="font-medium">{selectedLog.recipientName}</p>
-                  <p className="text-sm">{selectedLog.recipient}</p>
-                </div>
-                {selectedLog.subject && (
-                  <div>
-                    <p className="text-sm text-muted-foreground">Subject</p>
-                    <p className="font-medium">{selectedLog.subject}</p>
-                  </div>
-                )}
-                <div>
-                  <p className="text-sm text-muted-foreground">Message</p>
-                  <p className="text-sm bg-muted p-3 rounded-lg">{selectedLog.message}</p>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <p className="text-sm text-muted-foreground">Sent At</p>
-                    <p className="text-sm">{selectedLog.sentAt}</p>
-                  </div>
-                  {selectedLog.deliveredAt && (
-                    <div>
-                      <p className="text-sm text-muted-foreground">Delivered At</p>
-                      <p className="text-sm">{selectedLog.deliveredAt}</p>
-                    </div>
-                  )}
-                </div>
-                {selectedLog.error && (
-                  <div className="p-3 bg-destructive/10 rounded-lg">
-                    <p className="text-sm text-destructive font-medium">Error: {selectedLog.error}</p>
-                    <p className="text-xs text-muted-foreground">Retries: {selectedLog.retries}</p>
-                  </div>
-                )}
-              </div>
-            )}
-          </DialogContent>
-        </Dialog>
-      </div>
-    </DashboardLayout>
-  );
-};
-
-export default NotificationLogs;
+export default function NotificationLogs(){
+ const{currentSchoolId}=useAuth(),beginLoad=useRequestLease(String(currentSchoolId));
+ const[logs,setLogs]=useState<NotificationLog[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[search,setSearch]=useState(''),[type,setType]=useState('all'),[status,setStatus]=useState('all'),[selected,setSelected]=useState<NotificationLog|null>(null);
+ const load=useCallback(async()=>{const lease=beginLoad('delivery-logs');setLoading(true);setError('');try{const[sms,email]=await Promise.all([api.get<SmsRow[]>('/logs/sms?limit=100',{signal:lease.signal}),api.get<EmailRow[]>('/logs/email?limit=100',{signal:lease.signal})]);if(!lease.current())return;const mapped:NotificationLog[]=[...(sms.data??[]).map(row=>({id:`sms-${row.id}`,entityCode:`sms-${row.id}`,type:'sms' as const,recipient:row.recipient_phone,recipientName:row.recipient_name||'Unnamed recipient',message:row.message,status:row.status,sentAt:row.sent_at??row.created_at,deliveredAt:row.delivered_at,error:row.error_message,provider:row.provider})),...(email.data??[]).map(row=>({id:`email-${row.id}`,entityCode:`email-${row.id}`,type:'email' as const,recipient:row.recipient_email,recipientName:row.recipient_name||'Unnamed recipient',subject:row.subject,message:row.body,status:row.status,sentAt:row.sent_at??row.created_at,deliveredAt:row.opened_at??row.clicked_at,error:row.error_message,provider:row.provider}))];mapped.sort((a,b)=>Date.parse(b.sentAt)-Date.parse(a.sentAt));setLogs(mapped);}catch(problem){if(lease.current())setError(problem instanceof Error?problem.message:'Unable to load delivery logs');}finally{if(lease.current())setLoading(false);lease.finish();}},[beginLoad]);
+ useEffect(()=>{void load();},[load]);
+ const filtered=useMemo(()=>logs.filter(log=>(type==='all'||log.type===type)&&(status==='all'||log.status===status)&&`${log.recipientName} ${log.recipient}`.toLowerCase().includes(search.toLowerCase())),[logs,search,status,type]);
+ const counts={total:logs.length,delivered:logs.filter(log=>['delivered','opened','clicked'].includes(log.status)).length,pending:logs.filter(log=>['pending','sent'].includes(log.status)).length,failed:logs.filter(log=>['failed','bounced','expired'].includes(log.status)).length};
+ const statusBadge=(value:DeliveryStatus)=><Badge className={['failed','bounced','expired'].includes(value)?'bg-destructive/10 text-destructive':['delivered','opened','clicked'].includes(value)?'bg-success/10 text-success':'bg-warning/10 text-warning'}>{value}</Badge>;
+ const summaryCards:{label:string;value:number;Icon:LucideIcon}[]=[{label:'Total',value:counts.total,Icon:MessageSquare},{label:'Delivered',value:counts.delivered,Icon:CheckCircle2},{label:'Pending',value:counts.pending,Icon:Clock},{label:'Failed',value:counts.failed,Icon:XCircle}];
+ if(loading&&logs.length===0)return <PageLoadingFallback title="Delivery logs"/>;
+ return <DashboardLayout><div className="space-y-6">
+  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div><h1 className="text-3xl font-bold">Delivery logs</h1><p className="text-muted-foreground">Actual SMS and email provider records for the active school.</p></div><Button variant="outline" disabled={!filtered.length} onClick={()=>saveCsv(filtered)}><Download className="mr-2 h-4 w-4"/>Export visible logs</Button></div>
+  {error&&<div role="alert" className="flex items-center justify-between gap-4 rounded border border-destructive/40 p-4"><span>{error}</span><Button variant="outline" onClick={()=>void load()}>Retry</Button></div>}
+  <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">{summaryCards.map(({label,value,Icon})=><Card key={label}><CardContent className="flex items-center gap-3 p-4"><Icon className="h-7 w-7"/><div><p className="text-xl font-bold">{value}</p><p className="text-xs text-muted-foreground">{label}</p></div></CardContent></Card>)}</div>
+  <Card><CardContent className="flex flex-col gap-4 p-4 sm:flex-row"><div className="relative flex-1"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"/><Input className="pl-10" placeholder="Search by recipient" value={search} onChange={event=>setSearch(event.target.value)}/></div><Select value={type} onValueChange={setType}><SelectTrigger className="w-32"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All types</SelectItem><SelectItem value="sms">SMS</SelectItem><SelectItem value="email">Email</SelectItem></SelectContent></Select><Select value={status} onValueChange={setStatus}><SelectTrigger className="w-40"><SelectValue/></SelectTrigger><SelectContent>{['all','pending','sent','delivered','opened','clicked','failed','bounced','expired'].map(value=><SelectItem key={value} value={value}>{value==='all'?'All statuses':value}</SelectItem>)}</SelectContent></Select></CardContent></Card>
+  <Card><CardContent className="p-0"><Table><TableHeader><TableRow><TableHead>Type</TableHead><TableHead>Recipient</TableHead><TableHead>Status</TableHead><TableHead className="hidden sm:table-cell">Sent at</TableHead><TableHead className="text-right">Details</TableHead></TableRow></TableHeader><TableBody>{filtered.map(log=><TableRow key={log.entityCode}><TableCell>{log.type==='sms'?<MessageSquare className="h-4 w-4"/>:<Mail className="h-4 w-4"/>}</TableCell><TableCell><p className="font-medium">{log.recipientName}</p><p className="text-xs text-muted-foreground">{log.recipient}</p></TableCell><TableCell>{statusBadge(log.status)}</TableCell><TableCell className="hidden sm:table-cell">{new Date(log.sentAt).toLocaleString()}</TableCell><TableCell className="text-right"><Button variant="ghost" size="icon" aria-label={`View delivery to ${log.recipientName}`} onClick={()=>setSelected(log)}><Eye className="h-4 w-4"/></Button></TableCell></TableRow>)}</TableBody></Table>{!filtered.length&&!error&&<p className="p-8 text-center text-muted-foreground">No real delivery logs match these filters.</p>}</CardContent></Card>
+  <Dialog open={!!selected} onOpenChange={open=>{if(!open)setSelected(null);}}><DialogContent><DialogHeader><DialogTitle>Delivery details</DialogTitle></DialogHeader>{selected&&<div className="space-y-3"><div className="flex items-center justify-between">{statusBadge(selected.status)}<span className="text-sm text-muted-foreground">{selected.provider||'Provider unavailable'}</span></div><p><strong>Recipient:</strong> {selected.recipientName} · {selected.recipient}</p>{selected.subject&&<p><strong>Subject:</strong> {selected.subject}</p>}<div className="whitespace-pre-wrap rounded border p-3 text-sm">{selected.message}</div><p className="text-sm"><strong>Sent:</strong> {new Date(selected.sentAt).toLocaleString()}</p>{selected.deliveredAt&&<p className="text-sm"><strong>Provider update:</strong> {new Date(selected.deliveredAt).toLocaleString()}</p>}{selected.error&&<p role="alert" className="rounded bg-destructive/10 p-3 text-sm text-destructive">{selected.error}</p>}</div>}</DialogContent></Dialog>
+ </div></DashboardLayout>;
+}

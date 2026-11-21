@@ -11,6 +11,7 @@ const hub=await readFile('src/pages/Communications/Hub.tsx','utf8');
 const bulk=await readFile('src/pages/BulkMessaging.tsx','utf8');
 const campaigns=await readFile('src/pages/Communications/Campaigns.tsx','utf8');
 const contacts=await readFile('src/pages/Communications/Contacts.tsx','utf8');
+const logs=await readFile('src/pages/NotificationLogs.tsx','utf8');
 const campaignController=await readFile('api/controllers/CampaignController.php','utf8');
 const chatPanel=await readFile('src/components/chat/ChatPanelWithPolling.tsx','utf8');
 const apiHooks=await readFile('src/hooks/useApi.ts','utf8');
@@ -23,6 +24,8 @@ assert.match(routes,/GET:communication\/delivery-status/);assert.match(page,/add
 assert.match(guard,/deliveryReadiness/);assert.match(guard,/configuration_required/);assert.match(guard,/channelReady/);
 assert.match(controller,/ProviderDisableGuard::channelReady\(\$type\)/);assert.doesNotMatch(controller,/\$provider = 'mock'/);assert.doesNotMatch(controller,/Basic SMTP via PHP mail/);
 assert.match(controller,/getEmailService\(\)->send/);assert.match(controller,/RBACMiddleware::requirePermission\('campaigns\.send'\)/);
+assert.equal((controller.match(/RBACMiddleware::requirePermission\('communication\.view'\)/g)||[]).length,3);
+assert.doesNotMatch(logs,/mockLogs|Retry Queued/);assert.match(logs,/Promise\.all/);assert.match(logs,/\/logs\/sms\?limit=100/);assert.match(logs,/\/logs\/email\?limit=100/);assert.match(logs,/saveCsv\(filtered\)/);assert.match(logs,/useRequestLease/);
 assert.match(controller,/\$finalStatus = \$sentCount > 0 && \$failedCount === 0 \? 'sent' : 'failed'/);
 assert.match(controller,/'from' => \['email' => getenv\('SMTP_FROM_EMAIL'\)/);
 assert.match(chat,/requirePermission\('chat\.view'\)/);assert.match(chat,/requirePermission\('chat\.send'\)/);assert.match(chat,/ct\.school_id=\?/);assert.match(chat,/u\.school_id=\?/);assert.match(chat,/\['admin','master','developer','teacher','staff'\]/);

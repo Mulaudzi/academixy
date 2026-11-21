@@ -19,7 +19,7 @@ export const MessagesWidget = ({ onViewAll }: MessagesWidgetProps) => {
     if (onViewAll) {
       onViewAll();
     } else {
-      navigate("/dashboard/notification-logs");
+      navigate("/dashboard/notifications");
     }
   };
 

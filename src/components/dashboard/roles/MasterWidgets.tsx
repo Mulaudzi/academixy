@@ -133,7 +133,7 @@ export const MasterWidgets = () => {
         onViewMore={() => navigate("/dashboard/analytics")}
       />
 
-      <MessagesWidget onViewAll={() => navigate("/dashboard/notification-logs")} />
+      <MessagesWidget onViewAll={() => navigate("/dashboard/notifications")} />
 
       <div className="lg:col-span-2">
         <RealtimeActivity limit={8} onViewAll={() => navigate("/dashboard/reports")} />
