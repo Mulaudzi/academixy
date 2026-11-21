@@ -29,6 +29,7 @@ class RegistrationController {
             if ($errors) return ApiResponse::error('Registration details are invalid', 422, ['fields' => $errors]);
 
             $tier = $data['subscription_tier'];
+            $registrationNumber = trim((string)($data['school_registration'] ?? ''));
 
             // Check if email exists
             $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ?");
@@ -36,8 +37,8 @@ class RegistrationController {
             if ($stmt->fetch()) {
                 return $this->error('Email already registered', 409);
             }
-            if (!empty($data['school_registration'])) {
-                $stmt=$this->db->prepare('SELECT id FROM schools WHERE registration_number=?');$stmt->execute([trim((string)$data['school_registration'])]);
+            if ($registrationNumber !== '') {
+                $stmt=$this->db->prepare('SELECT id FROM schools WHERE registration_number=?');$stmt->execute([$registrationNumber]);
                 if($stmt->fetch())return ApiResponse::error('Registration details are invalid',409,['fields'=>['school_registration'=>'School registration number is already registered']]);
             }
 
@@ -90,7 +91,7 @@ class RegistrationController {
                 $data['school_name'],
                 $data['school_type'],
                 $schoolCode,
-                !empty($data['school_registration']) ? $data['school_registration'] : null,
+                $registrationNumber !== '' ? $registrationNumber : null,
                 $data['province'],
                 $data['city'] ?? '',
                 $data['address'] ?? '',

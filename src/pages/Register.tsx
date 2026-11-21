@@ -236,6 +236,7 @@ const Register = () => {
         phone: formData.phone,
         school_name: registrationType === "individual" ? formData.schoolName : formData.organizationName,
         school_type: formData.schoolType,
+        school_registration: registrationType === "individual" ? formData.schoolRegistration.trim() || undefined : undefined,
         school_email: registrationType === "individual" ? formData.schoolEmail : formData.groupEmail,
         province: registrationType === "individual" ? formData.province : formData.groupProvince,
         city: registrationType === "individual" ? formData.city : formData.groupCity,

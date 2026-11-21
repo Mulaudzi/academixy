@@ -22,6 +22,9 @@ export const validateRegistrationField = (field: string, value: string): string 
     if (!Number.isInteger(year) || year < 1600 || year > new Date().getFullYear()) return "Enter a valid founding year";
   }
   if (field === "schoolType" && !isSchoolType(clean)) return "Select a school type";
+  if (field === "schoolRegistration" && clean && (clean.length < 2 || /[\p{Cc}\p{Cf}]/u.test(clean))) {
+    return "Enter a valid school registration number";
+  }
   const limits: Record<string, number> = {
     schoolName: 255, city: 100, province: 100, address: 1000,
     schoolRegistration: 100, organizationName: 255, groupCity: 100,

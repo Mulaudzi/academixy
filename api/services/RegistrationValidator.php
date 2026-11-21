@@ -30,6 +30,10 @@ final class RegistrationValidator {
             if ($year === false || $year < 1600 || $year > (int)date('Y')) $errors['year_founded'] = 'Enter a valid founding year';
         }
         if (!empty($data['school_type']) && !in_array($data['school_type'], self::SCHOOL_TYPES, true)) $errors['school_type'] = 'Select a valid school type';
+        $schoolRegistration = trim((string)($data['school_registration'] ?? ''));
+        if ($schoolRegistration !== '' && (mb_strlen($schoolRegistration) < 2 || preg_match('/[\p{Cc}\p{Cf}]/u', $schoolRegistration))) {
+            $errors['school_registration'] = 'Enter a valid school registration number';
+        }
         if (!empty($data['student_count']) && !in_array($data['student_count'], self::STUDENT_COUNTS, true)) $errors['student_count'] = 'Select a valid student count range';
         if (!empty($data['subscription_tier']) && !in_array($data['subscription_tier'], ['essential','prestige','legacy'], true)) $errors['subscription_tier'] = 'Select a valid subscription tier';
         if (isset($data['password'])) {

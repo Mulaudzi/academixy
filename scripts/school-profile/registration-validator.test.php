@@ -7,9 +7,16 @@ $valid=[
     'email'=>'admin@example.edu','password'=>'correct-horse-battery-42','first_name'=>'Nomsa','last_name'=>'Dlamini',
     'phone'=>'+27 11 555 0100','subscription_tier'=>'prestige','school_name'=>'Example Academy',
     'school_type'=>'combined','province'=>'Gauteng','city'=>'Johannesburg','address'=>'1 Example Road','school_phone'=>'+27 11 555 0101','principal_name'=>'Nomsa Dlamini','student_count'=>'301-500',
-    'school_email'=>'info@example.edu','website'=>'https://example.edu','year_founded'=>1998,
+    'school_email'=>'info@example.edu','school_registration'=>'  EDU / GP-1998  ','website'=>'https://example.edu','year_founded'=>1998,
 ];
 expect(RegistrationValidator::validate($valid)===[],'Valid registration was rejected');
+
+$blankRegistration=$valid;$blankRegistration['school_registration']='   ';
+expect(!isset(RegistrationValidator::validate($blankRegistration)['school_registration']),'Blank optional registration number was rejected');
+$invalidRegistration=$valid;$invalidRegistration['school_registration']="A\x00B";
+expect(isset(RegistrationValidator::validate($invalidRegistration)['school_registration']),'Control characters in registration number were accepted');
+$shortRegistration=$valid;$shortRegistration['school_registration']='A';
+expect(isset(RegistrationValidator::validate($shortRegistration)['school_registration']),'Implausibly short registration number was accepted');
 
 foreach(['primary','high_school','combined','college','university'] as $type){
     $candidate=$valid;$candidate['school_type']=$type;
