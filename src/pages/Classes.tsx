@@ -1,4 +1,6 @@
 import { ResourcePage, type Field } from '@/components/core/ResourcePage';
+import {useAuth} from '@/contexts/AuthContext';
+import {schoolTerminology} from '@/lib/schoolProfile';
 const config = {
   "title": "Classes",
   "endpoint": "/classes",
@@ -59,4 +61,4 @@ const config = {
     }
   ]
 };
-export default function Classes(){return <ResourcePage {...config} importable fields={config.fields as Field[]}/>;}
+export default function Classes(){const{user}=useAuth(),terms=schoolTerminology(user?.school_type),tertiary=user?.school_type==='college'||user?.school_type==='university';const fields=config.fields.map(field=>({...field,label:field.key==='grade'?(tertiary?'Level':'Grade'):field.key==='class_teacher_id'?(tertiary?'Course coordinator':'Class teacher'):field.label}));const columns=config.columns.map(column=>({...column,label:column.key==='grade'?(tertiary?'Level':'Grade'):column.key==='teacher_name'?(tertiary?'Course coordinator':'Class teacher'):column.label}));return <ResourcePage {...config} title={terms.classPlural} importable fields={fields as Field[]} columns={columns}/>;}
