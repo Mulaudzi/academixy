@@ -26,6 +26,10 @@ class CoreScope {
         if($resource==='users'&&($operation==='update'||($method!=='GET'&&in_array($segments[2]??'',['schools','roles'],true))))$operation='edit';
         if($resource==='assignments' && ($segments[2]??'')==='submit') $operation='submit';
         if($resource==='assignments' && ($segments[1]??'')==='submissions') $operation='grade';
+        // Driver self-service subresources create related records/files, not drivers.
+        // Their controllers enforce the actor's exact driver identity and the
+        // delegated upload service separately enforces uploads.create.
+        if($resource==='drivers'&&in_array($segments[2]??'',['documents','incidents'],true))$operation='view';
         if($resource==='analytics') RBACMiddleware::requirePermission('analytics.view');
         if($resource==='admissions') {
             RBACMiddleware::requireRole([ROLE_ADMIN,ROLE_MASTER,ROLE_DEVELOPER]);
@@ -76,7 +80,6 @@ class CoreScope {
             if(!$row || (int)($resource==='schools'?$row['id']:$row['school_id'])!==$school) self::deny('Record not found',404);
             if($resource==='staff'&&$user['role']==='staff'&&(int)($row['user_id']??0)!==(int)$user['user_id'])self::deny('Record not found',404);
             if($resource==='drivers'&&$user['role']==='driver'&&(int)($row['user_id']??0)!==(int)$user['user_id'])self::deny('Record not found',404);
-            if($resource==='drivers'&&$user['role']==='driver'&&(int)($row['user_id']??0)!==(int)$user['user_id'])self::deny('Record not found',404);
             if($resource==='users'&&!$selfProfile&&!in_array($actorRole,['master','developer'],true)){$q=$db->prepare("SELECT ur.id FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? AND r.role_name IN ('master','developer','owner')");$q->execute([$row['id']]);if($q->fetch())self::deny('Privileged account access denied',403);}
             if($method==='DELETE'&&in_array($resource,['students','teachers','parents','staff'],true)&&!empty($row['user_id']))$GLOBALS['CORE_DELETE_ACCOUNT']=$row['user_id'];
             self::studentScope($db,$user,$resource==='students'?(int)$row['id']:(int)($row['student_id']??0));
@@ -121,13 +124,16 @@ class CoreScope {
         $key=ctype_digit((string)$id)?'id':$code;$q=$db->prepare("SELECT * FROM `{$table}` WHERE `{$key}`=?");$q->execute([$id]);return $q->fetch();
     }
     public static function entityAccess(PDO $db,array $user,string $type,$id): void {
-        $map=['student'=>['students','student_code'],'teacher'=>['teachers','teacher_code'],'parent'=>['parents','parent_code'],'staff'=>['staff','staff_code'],'class'=>['classes','class_code'],'assignment'=>['assignments','assignment_code'],'exam'=>['exams','exam_code'],'school'=>['schools','school_code'],'user'=>['users','user_code']];
+        $map=['student'=>['students','student_code'],'teacher'=>['teachers','teacher_code'],'parent'=>['parents','parent_code'],'staff'=>['staff','staff_code'],'driver'=>['drivers','drivers_code'],'class'=>['classes','class_code'],'assignment'=>['assignments','assignment_code'],'exam'=>['exams','exam_code'],'school'=>['schools','school_code'],'user'=>['users','user_code']];
         if(!isset($map[$type])||!ctype_digit((string)$id))self::deny('Invalid upload entity',422);
         $row=self::record($db,$map[$type][0],$map[$type][1],$id);
         if(!$row||(int)($type==='school'?$row['id']:$row['school_id'])!==(int)$user['school_id'])self::deny('Upload entity not found',404);
         if(in_array($user['role'],['admin','master','developer'],true))return;
+        // Adding uploads.* to the driver role must not accidentally make the
+        // role eligible for the student/class fallbacks below.
+        if(($user['role']??'')==='driver'&&$type!=='driver')self::deny('Upload entity access denied',403);
         if($type==='student'){self::studentScope($db,$user,(int)$id);return;}
-        if(in_array($type,['teacher','parent','staff','user'],true)){if((int)($type==='user'?$row['id']:$row['user_id'])===(int)$user['user_id'])return;self::deny('Upload entity access denied',403);}
+        if(in_array($type,['teacher','parent','staff','driver','user'],true)){if((int)($type==='user'?$row['id']:$row['user_id'])===(int)$user['user_id'])return;self::deny('Upload entity access denied',403);}
         $classId=$type==='class'?$row['id']:($row['class_id']??0);
         $q=$db->prepare($user['role']==='teacher'?'SELECT t.id FROM teachers t JOIN teacher_classes tc ON tc.teacher_id=t.id WHERE t.user_id=? AND tc.class_id=?':'SELECT id FROM students WHERE user_id=? AND class_id=?');$q->execute([$user['user_id'],$classId]);if(!$q->fetch())self::deny('Class upload access denied',403);
     }

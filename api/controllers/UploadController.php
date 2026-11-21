@@ -14,6 +14,7 @@
 
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
+require_once __DIR__ . '/../middleware/CoreScope.php';
 require_once __DIR__ . '/../services/UploadPathService.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
@@ -29,6 +30,14 @@ class UploadController {
     public function __construct() {
         $this->db = getDB();
         $this->pathService = new UploadPathService($this->db);
+    }
+
+    private function isDriverActor(array $actor): bool {
+        return ($actor['role'] ?? '') === 'driver';
+    }
+
+    private function isPrivateDriverDocument($entityType, $category, $access): bool {
+        return $entityType === 'driver' && $category === 'document' && $access === 'private';
     }
 
     /** Own-account photos are an explicit capability, not general upload permission. */
@@ -125,6 +134,9 @@ class UploadController {
             $entityType = $params['entity_type'] ?? 'student';
             $entityId = $params['entity_id'] ?? $payload['user_id'];
             CoreScope::entityAccess($this->db, $payload, $entityType, $entityId);
+            if ($this->isDriverActor($payload) && !$this->isPrivateDriverDocument($entityType, $params['file_category'] ?? 'document', $params['access_level'] ?? 'private')) {
+                return ApiResponse::error('Drivers may upload private driver documents only', 403);
+            }
             if(array_key_exists('operation_id',$params)) {
                 if(!is_string($params['operation_id']))return ApiResponse::error('Invalid upload operation key',422);
                 $params['entity_type']=$entityType;$params['entity_id']=$entityId;
@@ -155,6 +167,9 @@ class UploadController {
             $entityType = $params['entity_type'] ?? 'student';
             $entityId = $params['entity_id'] ?? $payload['user_id'];
             CoreScope::entityAccess($this->db, $payload, $entityType, $entityId);
+            if ($this->isDriverActor($payload) && !$this->isPrivateDriverDocument($entityType, $params['file_category'] ?? 'document', $params['access_level'] ?? 'private')) {
+                return ApiResponse::error('Drivers may upload private driver documents only', 403);
+            }
             $items=[];
             foreach (array_keys($files['name']) as $index) {
                 $file = [];
@@ -242,6 +257,8 @@ class UploadController {
             if (!$entityId) {
                 return ApiResponse::error('Entity ID required', 400);
             }
+            CoreScope::entityAccess($this->db, $payload, $entityType, $entityId);
+            if ($this->isDriverActor($payload)) $fileCategory = 'document';
 
             $files = $this->pathService->getEntityFiles(
                 $this->schoolId,
@@ -250,7 +267,10 @@ class UploadController {
                 $fileCategory
             );
 
-            $files=array_values(array_filter($files,fn($f)=>$f['access_level']==='school'||(int)$f['user_id']===(int)$payload['user_id']||in_array($payload['role'],['admin','master','owner','developer'],true)));
+            $files=array_values(array_filter($files,fn($f)=>
+                (!$this->isDriverActor($payload) || $this->isPrivateDriverDocument($f['entity_type'] ?? null, $f['file_category'] ?? null, $f['access_level'] ?? null)) &&
+                ($f['access_level']==='school'||(int)$f['user_id']===(int)$payload['user_id']||in_array($payload['role'],['admin','master','owner','developer'],true))
+            ));
             // Add download URLs
             foreach ($files as &$file) {
                 $file['url'] = $this->pathService->getFileUrl($file['relative_path']);
@@ -275,13 +295,23 @@ class UploadController {
 
             $entityType = $params['entity_type'] ?? null;
             $fileCategory = $params['file_category'] ?? null;
-
-            $files = $this->pathService->getUserFiles(
-                $this->userId,
-                $this->schoolId,
-                $entityType,
-                $fileCategory
-            );
+            if ($this->isDriverActor($payload)) {
+                $query=$this->db->prepare('SELECT id FROM drivers WHERE school_id=? AND user_id=?');
+                $query->execute([$this->schoolId,$this->userId]);
+                $driverId=$query->fetchColumn();
+                $files=$driverId?$this->pathService->getEntityFiles($this->schoolId,'driver',$driverId,'document'):[];
+                $files=array_values(array_filter($files,fn($f)=>
+                    (int)($f['user_id']??0)===(int)$this->userId &&
+                    $this->isPrivateDriverDocument($f['entity_type'] ?? null, $f['file_category'] ?? null, $f['access_level'] ?? null)
+                ));
+            } else {
+                $files = $this->pathService->getUserFiles(
+                    $this->userId,
+                    $this->schoolId,
+                    $entityType,
+                    $fileCategory
+                );
+            }
 
             foreach ($files as &$file) {
                 $file['url'] = $this->pathService->getFileUrl($file['relative_path']);
@@ -314,6 +344,11 @@ class UploadController {
             if (!$file) {
                 return ApiResponse::error('File not found', 404);
             }
+
+            if ($this->isDriverActor($payload) && (!$this->isPrivateDriverDocument($file['entity_type'] ?? null, $file['file_category'] ?? null, $file['access_level'] ?? null) || (int)$file['user_id'] !== (int)$this->userId)) {
+                return ApiResponse::error('Unauthorized', 403);
+            }
+            if ($this->isDriverActor($payload)) CoreScope::entityAccess($this->db, $payload, 'driver', $file['entity_id']);
 
             // Only creator or admin can delete
             if ($file['uploaded_by'] != $this->userId && !in_array($payload['role'], ['admin','master','owner','developer'], true)) {
@@ -353,6 +388,11 @@ class UploadController {
             if (!$file) {
                 return ApiResponse::error('File not found', 404);
             }
+
+            if ($this->isDriverActor($payload) && (!$this->isPrivateDriverDocument($file['entity_type'] ?? null, $file['file_category'] ?? null, $file['access_level'] ?? null) || (int)$file['user_id'] !== (int)$this->userId)) {
+                return ApiResponse::error('Access denied', 403);
+            }
+            if ($this->isDriverActor($payload)) CoreScope::entityAccess($this->db, $payload, 'driver', $file['entity_id']);
 
             // Check access level
             if ($file['access_level'] === 'private' && $file['user_id'] != $this->userId && !in_array($payload['role'], ['admin','master','owner','developer'], true)) {
@@ -425,6 +465,7 @@ class UploadController {
     public function getDirectoryStructure($params) {
         try {
             $payload = RBACMiddleware::requirePermission('uploads.view');
+            if ($this->isDriverActor($payload)) return ApiResponse::error('Access denied', 403);
             $this->schoolId = $payload['school_id'];
 
             $structure = [

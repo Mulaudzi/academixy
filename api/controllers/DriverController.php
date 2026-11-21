@@ -6,6 +6,7 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/UploadController.php';
 
 class DriverController {
     private $db;
@@ -211,18 +212,10 @@ class DriverController {
     public function getDriverDocuments($id) {
         try {
             $payload = RBACMiddleware::requirePermission('drivers.view');
-            $schoolId = $payload['school_id'];
-
-            // Check if driver exists
-            $checkStmt = $this->db->prepare("SELECT id FROM drivers WHERE id = ? AND school_id = ?");
-            $checkStmt->execute([$id, $schoolId]);
-            if (!$checkStmt->fetch()) {
-                return ApiResponse::error('Driver not found', 404);
-            }
-
-            return ApiResponse::success([], 'No documents found');
-        } catch (Exception $e) {
-            return ApiResponse::error('Error retrieving documents: ' . $e->getMessage(), 500);
+            if (!$this->driverForActor($id, $payload)) return ApiResponse::error('Driver not found', 404);
+            return (new UploadController())->getEntityFiles(['entity_type' => 'driver', 'entity_id' => $id, 'file_category' => 'document']);
+        } catch (Throwable $e) {
+            return ApiResponse::error('Error retrieving driver documents', 500);
         }
     }
 
@@ -231,10 +224,11 @@ class DriverController {
      */
     public function uploadDocument($id, $params) {
         try {
-            $payload = RBACMiddleware::requirePermission('drivers.update');
-            return ApiResponse::error('Document upload not yet implemented', 501);
-        } catch (Exception $e) {
-            return ApiResponse::error('Error uploading document: ' . $e->getMessage(), 500);
+            $payload = RBACMiddleware::requirePermission('drivers.view');
+            if (!$this->driverForActor($id, $payload)) return ApiResponse::error('Driver not found', 404);
+            return (new UploadController())->uploadFile(['entity_type' => 'driver', 'entity_id' => $id, 'file_category' => 'document', 'access_level' => 'private'] + (is_array($params) ? $params : []));
+        } catch (Throwable $e) {
+            return ApiResponse::error('Driver document upload failed', 500);
         }
     }
 
