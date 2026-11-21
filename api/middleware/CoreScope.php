@@ -96,7 +96,7 @@ class CoreScope {
             $params[$key]=(int)$row['id'];
             if($key==='student_id')self::studentScope($db,$user,(int)$row['id']);
         }
-        foreach(['class_ids'=>['classes','class_code'],'subject_ids'=>['subjects','subject_code']] as $key=>[$table,$code]) {
+        foreach(['class_ids'=>['classes','class_code'],'subject_ids'=>['subjects','subject_code'],'teacher_ids'=>['teachers','teacher_code']] as $key=>[$table,$code]) {
             if(!isset($params[$key]))continue;
             if(!is_array($params[$key]))self::deny('Invalid '.$key,422);
             foreach($params[$key] as &$id){$row=self::record($db,$table,$code,$id);if(!$row || (int)$row['school_id']!==$school)self::deny('Invalid '.$key,422);$id=(int)$row['id'];}unset($id);

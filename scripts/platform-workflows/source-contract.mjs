@@ -27,6 +27,7 @@ const grades=read('api/controllers/GradeController.php');
 const attendance=read('api/controllers/AttendanceController.php');
 const timetable=read('api/controllers/TimetableController.php');
 const events=read('api/controllers/EventController.php');
+const coreScope=read('api/middleware/CoreScope.php');
 const sha=value=>crypto.createHash('sha256').update(value).digest('hex');
 const workflowEntry=manifest.migrations.find(entry=>entry.version==='20261121_platform_workflows');
 const checks=[
@@ -40,6 +41,7 @@ const checks=[
   ['UI supports draft publication lifecycle',page.includes("options:['draft','published','archived']")&&page.includes('Audience roles')],
   ['opportunity inputs are bounded and role controls match the API',controller.includes('valid http or https URL')&&controller.includes('must be at most 10000 characters')&&!page.includes("'owner'")&&page.includes('multiple:true')&&resourcePage.includes('toggleOption')&&resourcePage.includes('aria-labelledby')],
   ['authoritative workflows emit durable events',student.includes("'student.created'")&&admission.includes("'admission.enrolled'")&&peopleImport.includes("'people_import.committed'")&&classes.includes("'class.created'")],
+  ['class lifecycle is scoped and interoperable',['class.created','class.updated','class.archived'].every(event=>classes.includes(`'${event}'`))&&classes.includes('WHERE id = ? AND school_id = ? FOR UPDATE')&&coreScope.includes("'teacher_ids'=>['teachers','teacher_code']")],
   ['admission lifecycle is actor scoped and interoperable',['admission.created','admission.status_changed','admission.interview_scheduled','admission.enrolled','admission.deleted'].every(event=>admission.includes(`'${event}'`))&&['admissions.view','admissions.create','admissions.update','admissions.delete','admissions.enroll'].every(permission=>admission.includes(`'${permission}'`))&&admission.includes("WHERE a.id = ? AND a.school_id=?")&&admission.includes("DELETE FROM admissions WHERE id=? AND school_id=?")&&!admission.includes("$data['school_id']")&&admission.includes("'source'=>'admission'")],
   ['assignment lifecycle is scoped and interoperable',['assignment.created','assignment.updated','assignment.published','assignment.archived','assignment.submitted','assignment.graded'].every(event=>assignments.includes(`'${event}'`))&&assignments.includes('validReferences')&&assignments.includes("WHERE id=? AND school_id=? FOR UPDATE")&&!assignments.includes('DELETE FROM assignments')],
   ['assessment lifecycle is scoped and privacy-minimal',['exam.created','exam.updated','exam.completed','exam.archived'].every(event=>exams.includes(`'${event}'`))&&['grade.created','grade.updated'].every(event=>gradeWriter.includes(`'${event}'`))&&['grade.created','grade.updated','grade.archived'].every(event=>grades.includes(`'${event}'`))&&exams.includes('validContext')&&!exams.includes("$data['school_id']")&&!exams.includes('DELETE FROM exams')&&grades.includes("WHERE id=? AND school_id=? FOR UPDATE")&&`${gradeWriter}\n${grades}`.split('\n').filter(line=>line.includes("['grade_id'")).every(line=>!/(marks_obtained|percentage|remarks)/.test(line))],

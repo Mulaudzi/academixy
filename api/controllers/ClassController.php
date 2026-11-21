@@ -211,11 +211,13 @@ class ClassController {
     public function update($id, $data) {
         $payload = RBACMiddleware::requirePermission('classes.update');
 
-        $stmt = $this->db->prepare("SELECT * FROM classes WHERE id = ? AND school_id = ?");
-        $stmt->execute([$id, $payload['school_id']]);
-        $class = $stmt->fetch();
+        $this->db->beginTransaction();
+        try {
+        $stmt = $this->db->prepare("SELECT * FROM classes WHERE id = ? AND school_id = ? FOR UPDATE");
+        $stmt->execute([$id, $payload['school_id']]);$class = $stmt->fetch();
 
         if (!$class) {
+            $this->db->rollBack();
             return $this->error('Class not found', 404);
         }
 
@@ -256,17 +258,31 @@ class ClassController {
 
         $this->logAudit($payload['user_id'], 'class_update', "Updated class: {$class['name']}");
 
+        $changed=array_values(array_intersect($updatable,array_keys($data)));
+        if(array_key_exists('teacher_ids',$data))$changed[]='teacher_ids';
+        if(!$changed){$this->db->rollBack();return $this->error('No supported class changes were provided',422);}
+        $eventValues=array_intersect_key($data,array_flip($changed));
+        (new DomainEventService($this->db))->append(
+            (int)$payload['school_id'],(int)$payload['user_id'],'class',(string)$id,'class.updated',
+            ['class_id'=>(string)$id,'changed_fields'=>array_values(array_unique($changed))],
+            "class:{$id}:updated:".hash('sha256',json_encode([$changed,$eventValues,$class['updated_at']??$class['created_at']??''],JSON_THROW_ON_ERROR))
+        );
+
+        $this->db->commit();
         return $this->success(null, 'Class updated successfully');
+        } catch(Throwable $e) { if($this->db->inTransaction())$this->db->rollBack();throw $e; }
     }
 
     public function destroy($id) {
         $payload = RBACMiddleware::requirePermission('classes.delete');
 
-        $stmt = $this->db->prepare("SELECT * FROM classes WHERE id = ? AND school_id = ?");
-        $stmt->execute([$id, $payload['school_id']]);
-        $class = $stmt->fetch();
+        $this->db->beginTransaction();
+        try {
+        $stmt = $this->db->prepare("SELECT * FROM classes WHERE id = ? AND school_id = ? FOR UPDATE");
+        $stmt->execute([$id, $payload['school_id']]);$class = $stmt->fetch();
 
         if (!$class) {
+            $this->db->rollBack();
             return $this->error('Class not found', 404);
         }
 
@@ -274,15 +290,23 @@ class ClassController {
         $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM students WHERE class_id = ? AND status = 'active'");
         $stmt->execute([$id]);
         if ($stmt->fetch()['count'] > 0) {
+            $this->db->rollBack();
             return $this->error('Cannot delete class with active students', 400);
         }
 
-        $stmt = $this->db->prepare("UPDATE classes SET status = 'inactive', updated_at = NOW() WHERE id = ?");
-        $stmt->execute([$id]);
+        $stmt = $this->db->prepare("UPDATE classes SET status = 'inactive', updated_at = NOW() WHERE id = ? AND school_id = ? AND status <> 'inactive'");
+        $stmt->execute([$id,$payload['school_id']]);
+        if($stmt->rowCount()!==1){$this->db->rollBack();return $this->error('Class is already inactive',409);}
 
         $this->logAudit($payload['user_id'], 'class_delete', "Deleted class: {$class['name']}");
+        (new DomainEventService($this->db))->append(
+            (int)$payload['school_id'],(int)$payload['user_id'],'class',(string)$id,'class.archived',
+            ['class_id'=>(string)$id],"class:{$id}:archived"
+        );
 
+        $this->db->commit();
         return $this->success(null, 'Class deleted successfully');
+        } catch(Throwable $e) { if($this->db->inTransaction())$this->db->rollBack();throw $e; }
     }
 
     public function addStudent($classId, $data) {
