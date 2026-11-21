@@ -44,15 +44,37 @@ test('Empty synthetic initialization uses the complete manifest',function()use($
  $incidentHistory=json_decode(file_get_contents($incidentHistoryPath),true,512,JSON_THROW_ON_ERROR);
  expect(count($incidentHistory['migrations'])===13&&array_slice($manifest['migrations'],0,13)===$incidentHistory['migrations']);
  $incidentPredecessor=database('incidentpredecessor');CanonicalMigrator::apply($incidentPredecessor,$incidentHistory);
- $old=CanonicalMigrator::tables($predecessor);$previous=CanonicalMigrator::tables($uploadPredecessor);$replay=CanonicalMigrator::tables($peoplePredecessor);$people=CanonicalMigrator::tables($incidentPredecessor);$current=CanonicalMigrator::tables($fresh);
+ $driverImportHistoryPath='/opt/academixy/api/database/canonical-pre-driver-import-manifest.json';
+ expect(hash_file('sha256',$driverImportHistoryPath)==='f5533a28b3771380167947d0d6c36b16fe938d5736c1b197c91549c36cd814af','Pre-driver-import manifest changed');
+ $driverImportHistory=json_decode(file_get_contents($driverImportHistoryPath),true,512,JSON_THROW_ON_ERROR);
+ expect(count($driverImportHistory['migrations'])===14&&array_slice($manifest['migrations'],0,14)===$driverImportHistory['migrations']);
+ $driverImportPredecessor=database('driverimportpredecessor');CanonicalMigrator::apply($driverImportPredecessor,$driverImportHistory);
+ $old=CanonicalMigrator::tables($predecessor);$previous=CanonicalMigrator::tables($uploadPredecessor);$replay=CanonicalMigrator::tables($peoplePredecessor);$people=CanonicalMigrator::tables($incidentPredecessor);$incidents=CanonicalMigrator::tables($driverImportPredecessor);$current=CanonicalMigrator::tables($fresh);
  expect(count($old)===119,'Unexpected historical canonical table count');
  expect(count($previous)===120&&array_values(array_diff($previous,$old))===['upload_operations']&&array_diff($old,$previous)===[],'Unexpected upload successor table delta');
  expect(count($replay)===121&&array_values(array_diff($replay,$previous))===['upload_replay_receipts']&&array_diff($previous,$replay)===[],'Unexpected replay successor table delta');
  expect(count($people)===122&&array_values(array_diff($people,$replay))===['people_imports']&&array_diff($replay,$people)===[],'Unexpected people import successor table delta');
- expect(count($current)===123&&array_values(array_diff($current,$people))===['driver_incident_requests']&&array_diff($people,$current)===[],'Unexpected driver incident successor table delta');
- foreach(CanonicalMigrator::schema($incidentPredecessor)as$table=>$sha)expect((CanonicalMigrator::schema($fresh)[$table]??null)===$sha,'Pre-driver-incident definition changed: '.$table);
+ expect(count($incidents)===123&&array_values(array_diff($incidents,$people))===['driver_incident_requests']&&array_diff($people,$incidents)===[],'Unexpected driver incident successor table delta');
+ expect($current===$incidents,'Driver import successor must not add or remove tables');
+ foreach(CanonicalMigrator::schema($driverImportPredecessor)as$table=>$sha)if($table!=='people_imports')expect((CanonicalMigrator::schema($fresh)[$table]??null)===$sha,'Pre-driver-import definition changed: '.$table);
+ expect(CanonicalMigrator::schema($driverImportPredecessor)['people_imports']!==CanonicalMigrator::schema($fresh)['people_imports'],'Driver import resource definition did not change');
+ $resource=$fresh->query("SHOW COLUMNS FROM people_imports LIKE 'resource'")->fetch();expect(str_contains($resource['Type'],"'drivers'"),'Driver import resource is unavailable');
  $definitions=CanonicalMigrator::schema($fresh);foreach(CanonicalMigrator::schema($predecessor)as$table=>$sha)expect(($definitions[$table]??null)===$sha,'Historic definition changed: '.$table);
  expect($r['ddl_transactional']===false);return $r;
+});
+$driverUpgrade=database('driverimportupgrade');$driverHistory=json_decode(file_get_contents('/opt/academixy/api/database/canonical-pre-driver-import-manifest.json'),true,512,JSON_THROW_ON_ERROR);CanonicalMigrator::apply($driverUpgrade,$driverHistory);
+$driverUpgrade->exec("INSERT INTO schools(name,code,school_code,email) VALUES('Driver import upgrade','DRIVERUPGRADE','DRVUPGRADE001','driver-upgrade@example.test')");
+$driverUpgrade->prepare("INSERT INTO users(first_name,last_name,email,password,user_code,school_id,status) VALUES('Driver','Upgrade','driver-upgrade-user@example.test',?,?,1,'active')")->execute([password_hash(bin2hex(random_bytes(20)),PASSWORD_DEFAULT),'DRVUSER000001']);
+$driverUpgrade->prepare("INSERT INTO people_imports(import_token,actor_user_id,school_id,resource,request_hash,state,preview_json,response_json) VALUES(?,1,1,'students',?,'PREVIEWED',?,NULL),(?,1,1,'staff',?,'COMMITTED','{\"redacted\":true}',?)")->execute(['00000000-0000-4000-8000-000000000001',str_repeat('1',64),'{"resource":"students","rows":[]}','00000000-0000-4000-8000-000000000002',str_repeat('2',64),'{"status":201,"body":{"success":true}}']);
+$driverUpgradeBefore=$driverUpgrade->query('SELECT * FROM people_imports ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+test('Driver import enum upgrade preserves receipts, constraints and all five resource values',function()use($driverUpgrade,$driverUpgradeBefore){
+ CanonicalMigrator::apply($driverUpgrade);expect($driverUpgrade->query('SELECT * FROM people_imports ORDER BY id')->fetchAll(PDO::FETCH_ASSOC)===$driverUpgradeBefore,'Existing import receipts changed during enum upgrade');
+ $indexes=$driverUpgrade->query("SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='people_imports'")->fetchAll(PDO::FETCH_COLUMN);expect(in_array('uq_people_import_token',$indexes,true)&&in_array('uq_people_import_request',$indexes,true),'Import unique indexes were not preserved');
+ $trigger=$driverUpgrade->query("SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() AND TRIGGER_NAME='people_import_identity_immutable'")->fetchColumn();expect((int)$trigger===1,'Import identity trigger was not preserved');
+ foreach(['teachers','parents','drivers']as$offset=>$resource){$token=sprintf('00000000-0000-4000-8000-%012d',$offset+3);$driverUpgrade->prepare('INSERT INTO people_imports(import_token,actor_user_id,school_id,resource,request_hash,preview_json) VALUES(?,1,1,?,?,?)')->execute([$token,$resource,str_repeat((string)($offset+3),64),json_encode(['resource'=>$resource,'rows'=>[]],JSON_THROW_ON_ERROR)]);}
+ expect($driverUpgrade->query('SELECT COUNT(DISTINCT resource) FROM people_imports')->fetchColumn()==5,'Not all import resource values are accepted');
+ try{$driverUpgrade->exec("UPDATE people_imports SET request_hash='".str_repeat('9',64)."' WHERE id=1");throw new RuntimeException('Import identity trigger accepted mutation');}catch(PDOException $e){expect($e->getCode()==='45000','Unexpected identity trigger refusal');}
+ try{$driverUpgrade->prepare("INSERT INTO people_imports(import_token,actor_user_id,school_id,resource,request_hash,preview_json) VALUES('00000000-0000-4000-8000-000000000099',1,1,'students',?,'{}')")->execute([str_repeat('1',64)]);throw new RuntimeException('Import request uniqueness accepted duplicate');}catch(PDOException $e){expect($e->getCode()==='23000','Unexpected unique request refusal');}
 });
 test('Repeat execution preserves every row and definition',function()use($fresh){$before=CanonicalBackup::rows($fresh);$schema=CanonicalMigrator::fingerprint($fresh);$r=CanonicalMigrator::apply($fresh);expect(CanonicalBackup::rows($fresh)===$before);expect(CanonicalMigrator::fingerprint($fresh)===$schema);expect(count(array_filter($r['migrations'],fn($m)=>$m['status']!=='ALREADY_APPLIED'))===0);});
 

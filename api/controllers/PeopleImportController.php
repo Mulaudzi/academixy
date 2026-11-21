@@ -5,7 +5,7 @@ require_once __DIR__.'/../services/ApiResponse.php';
 require_once __DIR__.'/../services/CoreAccount.php';
 require_once __DIR__.'/../services/JsonTextField.php';
 
-/** Atomic, replay-safe CSV imports for the four people directories. */
+/** Atomic, replay-safe CSV imports for the people directories. */
 class PeopleImportController {
     private PDO $db;
     private const MAX_BYTES=1048576;
@@ -15,6 +15,7 @@ class PeopleImportController {
         'teachers'=>['permission'=>'teachers.create','headers'=>['first_name','last_name','email','phone','qualification','specialization','experience_years','hire_date']],
         'parents'=>['permission'=>'parents.create','headers'=>['first_name','last_name','email','phone','alternate_phone','occupation','address','city','postal_code','student_code','relationship']],
         'staff'=>['permission'=>'staff.create','headers'=>['first_name','last_name','email','phone','department','position','hire_date','address']],
+        'drivers'=>['permission'=>'drivers.create','headers'=>['first_name','last_name','email','phone','license_number','license_class','license_expiry_date','emergency_contact_name','emergency_contact_phone','employment_date','blood_type','years_experience']],
     ];
 
     public function __construct(){ $this->db=getDB(); }
@@ -96,15 +97,16 @@ class PeopleImportController {
     }
     private function validateRow(string $resource,array &$row,int $school,array &$emails): array {
         $errors=[];foreach(['first_name','last_name'] as $field)if(($row[$field]??'')==='')$errors[]="{$field} is required";
-        $limits=['first_name'=>100,'last_name'=>100,'email'=>255,'phone'=>50,'grade'=>50,'class_code'=>13,'parent_code'=>13,'student_code'=>13,'relationship'=>20,'emergency_contact'=>255,'qualification'=>255,'specialization'=>255,'alternate_phone'=>50,'occupation'=>100,'city'=>100,'postal_code'=>20,'department'=>100,'position'=>100];
+        if($resource==='drivers')foreach(['email','license_number','license_expiry_date','emergency_contact_name','emergency_contact_phone']as$field)if(($row[$field]??'')==='')$errors[]="{$field} is required";
+        $limits=['first_name'=>100,'last_name'=>100,'email'=>255,'phone'=>50,'grade'=>50,'class_code'=>13,'parent_code'=>13,'student_code'=>13,'relationship'=>20,'emergency_contact'=>255,'qualification'=>255,'specialization'=>255,'alternate_phone'=>50,'occupation'=>100,'city'=>100,'postal_code'=>20,'department'=>100,'position'=>100,'license_number'=>100,'license_class'=>50,'emergency_contact_name'=>255,'emergency_contact_phone'=>20,'blood_type'=>10];
         foreach($limits as $field=>$limit)if(($row[$field]??'')!==''&&$this->length($row[$field])>$limit)$errors[]="{$field} must be {$limit} characters or fewer";
         if(($row['email']??'')!==''){
             $row['email']=strtolower($row['email']);if(!filter_var($row['email'],FILTER_VALIDATE_EMAIL))$errors[]='Email is invalid';
             elseif(isset($emails[$row['email']]))$errors[]='Email is duplicated in this CSV';else{$emails[$row['email']]=true;$q=$this->db->prepare('SELECT id FROM users WHERE email=?');$q->execute([$row['email']]);if($q->fetch())$errors[]='Email already belongs to an account';}
         }
-        foreach(['date_of_birth','hire_date'] as $field)if(($row[$field]??'')!==''&&!$this->date($row[$field]))$errors[]="{$field} must use YYYY-MM-DD";
+        foreach(['date_of_birth','hire_date','license_expiry_date','employment_date'] as $field)if(($row[$field]??'')!==''&&!$this->date($row[$field]))$errors[]="{$field} must use YYYY-MM-DD";
         if(($row['gender']??'')!==''&&!in_array($row['gender'],['male','female','other'],true))$errors[]='Gender must be male, female or other';
-        if(($row['experience_years']??'')!==''&&(!ctype_digit($row['experience_years'])||(int)$row['experience_years']>80))$errors[]='Experience years must be between 0 and 80';
+        foreach(['experience_years','years_experience']as$field)if(($row[$field]??'')!==''&&(!ctype_digit($row[$field])||(int)$row[$field]>80))$errors[]="{$field} must be between 0 and 80";
         foreach(['class_code'=>'classes','parent_code'=>'parents','student_code'=>'students'] as $field=>$table)if(($row[$field]??'')!==''){try{$id=$this->codeId($table,$field,$row[$field],$school);if(!$id)$errors[]="{$field} was not found in this school";else$row[substr($field,0,-5).'_id']=$id;}catch(DomainException $error){$errors[]=$error->getMessage();}}
         if(($row['relationship']??'')!==''&&!in_array($row['relationship'],['father','mother','guardian','grandparent','sibling','other'],true))$errors[]='Relationship is invalid';
         return $errors;
@@ -129,6 +131,11 @@ class PeopleImportController {
             $q->execute([$number,$user,$school,$data['first_name'],$data['last_name'],$data['email']?:null,$data['phone']?:null,$data['alternate_phone']?:null,$data['occupation']?:null,$data['address']?:null,$data['city']?:null,$data['postal_code']?:null,$code]);$id=(int)$this->db->lastInsertId();
             if(!empty($data['student_id']))$this->db->prepare('INSERT INTO student_parents(student_id,parent_id,relation) VALUES(?,?,?)')->execute([$data['student_id'],$id,$data['relationship']?:'guardian']);
             return ['row'=>$item['row'],'code'=>$code,'record_id'=>$number];
+        }
+        if($resource==='drivers'){
+            $q=$this->db->prepare("INSERT INTO drivers(user_id,school_id,license_number,license_class,license_expiry_date,blood_type,emergency_contact_name,emergency_contact_phone,employment_date,employment_status,years_experience,drivers_code,created_at) VALUES(?,?,?,?,?,?,?,?,?,'active',?,?,NOW())");
+            $q->execute([$user,$school,$data['license_number'],$data['license_class']?:'C',$data['license_expiry_date'],$data['blood_type']?:null,$data['emergency_contact_name'],$data['emergency_contact_phone'],$data['employment_date']?:date('Y-m-d'),$data['years_experience']?:0,$code]);
+            return ['row'=>$item['row'],'code'=>$code,'record_id'=>(string)$this->db->lastInsertId()];
         }
         $number='STF'.date('Y').strtoupper(bin2hex(random_bytes(5)));$q=$this->db->prepare("INSERT INTO staff(employee_id,user_id,school_id,first_name,last_name,email,phone,department,position,hire_date,address,staff_code,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'active',NOW())");
         $q->execute([$number,$user,$school,$data['first_name'],$data['last_name'],$data['email']?:null,$data['phone']?:null,$data['department']?:null,$data['position']?:null,$data['hire_date']?:date('Y-m-d'),$data['address']?:null,$code]);return ['row'=>$item['row'],'code'=>$code,'record_id'=>$number];

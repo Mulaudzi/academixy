@@ -22,13 +22,13 @@ export function BulkImportDialog({ title, endpoint, fields, onComplete }: { titl
   const [previewErrors,setPreviewErrors]=useState<PreviewError[]>([]);
   const [importToken,setImportToken]=useState('');
   const previewEpoch=useRef(0);
-  const importFields=useMemo(()=>fields.filter(field=>field.type!=='password'),[fields]);
+  const importFields=useMemo(()=>fields.filter(field=>field.type!=='password'&&field.importable!==false),[fields]);
   const headers=useMemo(()=>importFields.map(field=>field.reference?field.key.replace(/_id$/,'_code'):field.key),[importFields]);
 
   const resource=endpoint.replace(/^\//,'');
   function reset(){previewEpoch.current+=1;setRows([]);setError('');setResults([]);setPreviewErrors([]);setImportToken('');setRunning(false);setPreviewing(false);}
   function downloadTemplate(){
-    const example=importFields.map(field=>field.required?`Example ${field.label}`:'');
+    const example=importFields.map(field=>!field.required?'':field.type==='date'?'2030-12-31':field.type==='email'?'person@example.test':field.type==='number'?'0':`Example ${field.label}`);
     const blob=new Blob(['\uFEFF'+headers.map(csvCell).join(',')+'\r\n'+example.map(csvCell).join(',')+'\r\n'],{type:'text/csv;charset=utf-8'});
     const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=`${endpoint.replace(/^\//,'')}-import-template.csv`;link.click();URL.revokeObjectURL(url);
   }

@@ -9,7 +9,32 @@ const config = {
       "label": "User account",
       "reference": "/users",
       "required": true,
-      "createOnly": true
+      "createOnly": true,
+      "importable": false
+    },
+    {
+      "key": "first_name",
+      "label": "First name",
+      "required": true,
+      "importOnly": true
+    },
+    {
+      "key": "last_name",
+      "label": "Last name",
+      "required": true,
+      "importOnly": true
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "email",
+      "required": true,
+      "importOnly": true
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "importOnly": true
     },
     {
       "key": "license_number",
@@ -66,4 +91,4 @@ const config = {
     }
   ]
 };
-export default function Drivers(){return <ResourcePage {...config} fields={config.fields as Field[]} actions={row=><Link className="underline" to={"/dashboard/drivers/"+row.id}>Profile</Link>}/>;}
+export default function Drivers(){return <ResourcePage {...config} importable fields={config.fields as Field[]} actions={row=><Link className="underline" to={"/dashboard/drivers/"+row.id}>Profile</Link>}/>;}

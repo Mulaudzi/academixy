@@ -105,6 +105,15 @@
         "canonical-pre-driver-incidents-manifest.json": "fb21282730e2a6292c368f630b99de50fdb93d7548ef0bce40dc729bd63f1445"
       },
       "kind": "php"
+    },
+    {
+      "file": "migrations/20261121_driver_imports.php",
+      "version": "20261121_driver_imports",
+      "sha256": "38446390c5f36d1f8da3883959f30187ab136489f56cac561b55c7e0075ab6c0",
+      "dependencies": {
+        "canonical-pre-driver-import-manifest.json": "f5533a28b3771380167947d0d6c36b16fe938d5736c1b197c91549c36cd814af"
+      },
+      "kind": "php"
     }
   ]
 }

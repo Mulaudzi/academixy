@@ -11,7 +11,7 @@ import { collectReferenceChoices, referenceId } from '@/lib/referenceChoices';
 import { BulkImportDialog } from '@/components/core/BulkImportDialog';
 
 export type Row = Record<string, unknown>;
-export type Field = { key: string; label: string; type?: 'text' | 'number' | 'date' | 'time' | 'email' | 'password' | 'textarea'; required?: boolean; step?: string; createOnly?: boolean; importOnly?: boolean; options?: string[]; reference?: string; default?: string };
+export type Field = { key: string; label: string; type?: 'text' | 'number' | 'date' | 'time' | 'email' | 'password' | 'textarea'; required?: boolean; step?: string; createOnly?: boolean; importOnly?: boolean; importable?: boolean; options?: string[]; reference?: string; default?: string };
 export function rowsFrom(response: unknown): Row[] {
   let data = response as Row;
   while (data && !Array.isArray(data) && data.data) data = data.data as Row;
