@@ -303,6 +303,7 @@ function handleRoute($method, $uri, $params) {
         'PUT:discipline/{id}' => fn($p, $id) => (new DisciplineController())->update($id, $p),
         'DELETE:discipline/{id}' => fn($p, $id) => (new DisciplineController())->destroy($id),
         'POST:discipline/{id}/resolve' => fn($p, $id) => (new DisciplineController())->resolve($id, $p),
+        'POST:discipline/{id}/mark-parent-notified' => fn($p, $id) => (new DisciplineController())->notifyParent($id),
         'GET:export/discipline/pdf' => fn($p) => (new ExportController())->exportDisciplinePdf($p),
         'GET:export/discipline/csv' => fn($p) => (new ExportController())->exportDisciplineCsv($p),
         

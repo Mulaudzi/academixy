@@ -8,8 +8,11 @@ require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/../services/DomainEventService.php';
 
 class DisciplineController {
+    private const INCIDENT_TYPES = ['minor', 'moderate', 'major', 'severe'];
+    private const STATUSES = ['open', 'resolved', 'escalated'];
     private $db;
     private $auth;
     private $rbac;
@@ -17,6 +20,34 @@ class DisciplineController {
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
         $this->auth = new AuthMiddleware();
+    }
+
+    private function validate(array $data, bool $create): ?array {
+        foreach ($create ? ['student_id', 'incident_type', 'description'] : [] as $field) {
+            if (!isset($data[$field]) || trim((string)$data[$field]) === '') return $this->error("{$field} is required", 422);
+        }
+        if (array_key_exists('incident_type', $data) && !in_array($data['incident_type'], self::INCIDENT_TYPES, true)) return $this->error('Invalid incident type', 422);
+        if (array_key_exists('status', $data) && !in_array($data['status'], self::STATUSES, true)) return $this->error('Invalid status', 422);
+        foreach (['category' => 100, 'description' => 10000, 'action_taken' => 10000, 'resolution_notes' => 10000] as $field => $limit) {
+            if (array_key_exists($field, $data) && $data[$field] !== null && (!is_string($data[$field]) || mb_strlen($data[$field]) > $limit)) return $this->error("Invalid {$field}", 422);
+        }
+        return null;
+    }
+
+    private function studentBelongsToSchool($studentId, $schoolId): bool {
+        $stmt = $this->db->prepare('SELECT 1 FROM students WHERE id=? AND school_id=?');
+        $stmt->execute([$studentId, $schoolId]);
+        return (bool)$stmt->fetchColumn();
+    }
+
+    private function lockedRecord($id, $schoolId): ?array {
+        $stmt = $this->db->prepare('SELECT * FROM discipline_records WHERE id=? AND school_id=? FOR UPDATE');
+        $stmt->execute([$id, $schoolId]);
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    private function event($user, $id, string $name, array $payload, string $key): void {
+        (new DomainEventService($this->db))->append((int)$user['school_id'], (int)$user['user_id'], 'discipline_record', (string)$id, $name, $payload, $key);
     }
 
     public function index($params = []) {
@@ -86,16 +117,18 @@ class DisciplineController {
     }
 
     public function store($data) {
-        RBACMiddleware::requirePermission('discipline.create');
-        
-        $user = AuthMiddleware::authenticate();
+        $user = RBACMiddleware::requirePermission('discipline.create');
+        if ($error = $this->validate($data, true)) return $error;
+        if (!$this->studentBelongsToSchool($data['student_id'], $user['school_id'])) return $this->error('Student not found', 422);
 
+        $this->db->beginTransaction();
+        try {
         $sql = "INSERT INTO discipline_records (school_id, student_id, incident_date, incident_type, category, description, action_taken, detention_date, detention_duration, suspension_start, suspension_end, discipline_code, reported_by)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
-            $data['school_id'],
+            $user['school_id'],
             $data['student_id'],
             $data['incident_date'] ?? date('Y-m-d'),
             $data['incident_type'],
@@ -111,16 +144,19 @@ class DisciplineController {
         ]);
 
         $id = $this->db->lastInsertId();
-        if ($id) {
-            $this->logAudit('discipline.created', 'discipline_records', $id, $user['user_id']);
-            return $this->show($id);
+        $this->logAudit('discipline.created', 'discipline_records', $id, $user['user_id']);
+        $this->event($user, $id, 'discipline.created', ['discipline_record_id' => (string)$id, 'student_id' => (string)$data['student_id']], "discipline:{$id}:created");
+        $this->db->commit();
+        return $this->show($id);
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
         }
-
-        return $this->error('Failed to create discipline record', 500);
     }
 
     public function update($id, $data) {
-        RBACMiddleware::requirePermission('discipline.update');
+        $user = RBACMiddleware::requirePermission('discipline.update');
+        if ($error = $this->validate($data, false)) return $error;
         
         $fields = [];
         $values = [];
@@ -128,7 +164,7 @@ class DisciplineController {
         $allowedFields = ['incident_type', 'category', 'description', 'action_taken', 'status'];
         
         foreach ($allowedFields as $field) {
-            if (isset($data[$field])) {
+            if (array_key_exists($field, $data)) {
                 $fields[] = "{$field} = ?";
                 $values[] = $data[$field];
             }
@@ -138,78 +174,81 @@ class DisciplineController {
             return $this->error('No valid fields to update', 400);
         }
         
-        $values[] = $id;
-        
-        $sql = "UPDATE discipline_records SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ?";
-        $stmt = $this->db->prepare($sql);
-        
-        if ($stmt->execute($values)) {
+        $this->db->beginTransaction();
+        try {
+            $before = $this->lockedRecord($id, $user['school_id']);
+            if (!$before) { $this->db->rollBack(); return $this->error('Record not found', 404); }
+            $values[] = $id;
+            $values[] = $user['school_id'];
+            $sql = "UPDATE discipline_records SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ? AND school_id = ?";
+            $this->db->prepare($sql)->execute($values);
+            $changed = array_values(array_intersect($allowedFields, array_keys($data)));
+            $key = "discipline:{$id}:updated:" . hash('sha256', json_encode([array_intersect_key($data, array_flip($changed)), $before['updated_at'] ?? $before['created_at']], JSON_THROW_ON_ERROR));
+            $this->event($user, $id, 'discipline.updated', ['discipline_record_id' => (string)$id, 'changed_fields' => $changed], $key);
+            $this->db->commit();
             return $this->show($id);
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
         }
-        
-        return $this->error('Failed to update discipline record', 500);
     }
 
     public function resolve($id, $data) {
-        RBACMiddleware::requirePermission('discipline.resolve');
-        
-        $user = AuthMiddleware::authenticate();
-
-        $sql = "UPDATE discipline_records SET status = 'resolved', resolution_notes = ?, resolved_by = ?, updated_at = NOW() WHERE id = ?";
-        $stmt = $this->db->prepare($sql);
-
-        if ($stmt->execute([$data['resolution_notes'], $user['user_id'], $id])) {
+        $user = RBACMiddleware::requirePermission('discipline.resolve');
+        if (!isset($data['resolution_notes']) || trim((string)$data['resolution_notes']) === '') return $this->error('resolution_notes is required', 422);
+        if ($error = $this->validate(['resolution_notes' => $data['resolution_notes']], false)) return $error;
+        $this->db->beginTransaction();
+        try {
+            $record = $this->lockedRecord($id, $user['school_id']);
+            if (!$record) { $this->db->rollBack(); return $this->error('Record not found', 404); }
+            $sql = "UPDATE discipline_records SET status = 'resolved', resolution_notes = ?, resolved_by = ?, updated_at = NOW() WHERE id = ? AND school_id = ?";
+            $this->db->prepare($sql)->execute([$data['resolution_notes'], $user['user_id'], $id, $user['school_id']]);
             $this->logAudit('discipline.resolved', 'discipline_records', $id, $user['user_id']);
+            $this->event($user, $id, 'discipline.resolved', ['discipline_record_id' => (string)$id], "discipline:{$id}:resolved");
+            $this->db->commit();
             return $this->show($id);
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
         }
-
-        return $this->error('Failed to resolve record', 500);
     }
 
     public function destroy($id) {
-        RBACMiddleware::requirePermission('discipline.delete');
-        
-        // Verify record exists
-        $stmt = $this->db->prepare("SELECT * FROM discipline_records WHERE id = ?");
-        $stmt->execute([$id]);
-        $record = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if (!$record) {
-            return $this->error('Discipline record not found', 404);
-        }
-
-        $user = AuthMiddleware::authenticate();
-
-        // Delete the record
-        $stmt = $this->db->prepare("DELETE FROM discipline_records WHERE id = ?");
-
-        if ($stmt->execute([$id])) {
+        $user = RBACMiddleware::requirePermission('discipline.delete');
+        $this->db->beginTransaction();
+        try {
+            $record = $this->lockedRecord($id, $user['school_id']);
+            if (!$record) { $this->db->rollBack(); return $this->error('Discipline record not found', 404); }
+            $this->db->prepare('DELETE FROM discipline_records WHERE id=? AND school_id=?')->execute([$id, $user['school_id']]);
             $this->logAudit('discipline.deleted', 'discipline_records', $id, $user['user_id']);
+            $this->event($user, $id, 'discipline.deleted', ['discipline_record_id' => (string)$id], "discipline:{$id}:deleted");
+            $this->db->commit();
             return $this->success(null, 'Discipline record deleted successfully');
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
         }
-
-        return $this->error('Failed to delete discipline record', 500);
     }
 
     public function notifyParent($id) {
-        RBACMiddleware::requirePermission('discipline.notify');
-        
-        $stmt = $this->db->prepare("UPDATE discipline_records SET parent_notified = TRUE, updated_at = NOW() WHERE id = ?");
-
-        if ($stmt->execute([$id])) {
+        $user = RBACMiddleware::requirePermission('discipline.notify');
+        $this->db->beginTransaction();
+        try {
+            $record = $this->lockedRecord($id, $user['school_id']);
+            if (!$record) { $this->db->rollBack(); return $this->error('Record not found', 404); }
+            $this->db->prepare('UPDATE discipline_records SET parent_notified=TRUE, updated_at=NOW() WHERE id=? AND school_id=?')->execute([$id, $user['school_id']]);
+            $this->logAudit('discipline.parent_notified', 'discipline_records', $id, $user['user_id']);
+            $this->event($user, $id, 'discipline.parent_notified', ['discipline_record_id' => (string)$id], "discipline:{$id}:parent-notified");
+            $this->db->commit();
             return $this->success(null, 'Parent notification marked');
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
         }
-
-        return $this->error('Failed to update record', 500);
     }
 
     private function generateCode() {
-        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-        $code = '';
-        for ($i = 0; $i < 13; $i++) {
-            $code .= $chars[rand(0, strlen($chars) - 1)];
-        }
-        return $code;
+        return substr(bin2hex(random_bytes(7)), 0, 13);
     }
 
     private function logAudit($action, $entityType, $entityId, $userId) {

@@ -663,6 +663,10 @@ class ApiService {
     return this.request(`/discipline/${id}/resolve`, { method: 'POST', body: { resolution_notes: notes } });
   }
 
+  async markDisciplineParentNotified(id: number) {
+    return this.request(`/discipline/${id}/mark-parent-notified`, { method: 'POST' });
+  }
+
   // Timetable additional methods
   async getTimetableSlot(id: number) {
     return this.request(`/timetable/${id}`);
