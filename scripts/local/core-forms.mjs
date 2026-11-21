@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import{chromium}from'playwright';import{readFile,writeFile}from'node:fs/promises';import{fileURLToPath}from'node:url';
-const root=fileURLToPath(new URL('../../',import.meta.url)),base='http://127.0.0.1:8090';const accounts=JSON.parse(await readFile(root+'storage/local/test-accounts.json','utf8'));const fixtures=JSON.parse(await readFile(root+'storage/local/core-workflows.json','utf8')).ids;
+const root=fileURLToPath(new URL('../../',import.meta.url)),base=process.env.ACADEMIXY_TEST_BASE||'http://127.0.0.1:8090';const accounts=JSON.parse(await readFile(root+'storage/local/test-accounts.json','utf8'));const fixtures=JSON.parse(await readFile(root+'storage/local/core-workflows.json','utf8')).ids;
 const browser=await chromium.launch({channel:'msedge',headless:true});const results=[];const tag='UI'+Date.now().toString(36);
 try{const context=await browser.newContext();await context.route('**/*',r=>{const u=new URL(r.request().url());if(u.origin!==base)return r.abort();return r.continue();});const page=await context.newPage();await page.goto(base+'/login');const a=accounts.find(a=>a.role==='admin');await page.locator('input[type=email]').fill(a.email);await page.locator('input[type=password]').fill(a.password);await page.locator('button[type=submit]').click();await page.waitForURL(base+'/dashboard');
 const specs=[

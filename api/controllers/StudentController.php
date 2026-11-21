@@ -371,7 +371,8 @@ class StudentController {
             return $this->error('No fields to update', 400);
         }
 
-        $this->db->beginTransaction();
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) $this->db->beginTransaction();
         try {
         CoreAccount::sync($this->db, $student['user_id'] ? (int)$student['user_id'] : null, $data);
         if ($fields) {
@@ -402,11 +403,11 @@ class StudentController {
 
         (new ContactSyncService($this->db))->syncSourceRecord((int)$payload['school_id'], (int)$payload['user_id'], 'student', (int)$id);
         $this->logAudit($payload['user_id'], 'student_update', "Updated student: {$student['student_id']}");
-        $this->db->commit();
+        if ($ownsTransaction) $this->db->commit();
 
         return $this->success(null, 'Student updated successfully');
         } catch (Throwable $e) {
-            if ($this->db->inTransaction()) $this->db->rollBack();
+            if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
             throw $e;
         }
     }
@@ -423,7 +424,8 @@ class StudentController {
             return $this->error('Student not found', 404);
         }
 
-        $this->db->beginTransaction();
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) $this->db->beginTransaction();
         try {
         // Soft delete - use 'inactive' status (valid enum value)
         $stmt = $this->db->prepare("UPDATE students SET status = 'inactive', updated_at = NOW() WHERE id = ? AND school_id = ?");
@@ -437,11 +439,11 @@ class StudentController {
 
         (new ContactSyncService($this->db))->setSourceActive((int)$payload['school_id'], 'student', (int)$student['id'], false);
         $this->logAudit($payload['user_id'], 'student_delete', "Deleted student: {$student['student_id']}");
-        $this->db->commit();
+        if ($ownsTransaction) $this->db->commit();
 
         return $this->success(null, 'Student deleted successfully');
         } catch (Throwable $e) {
-            if ($this->db->inTransaction()) $this->db->rollBack();
+            if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
             throw $e;
         }
     }

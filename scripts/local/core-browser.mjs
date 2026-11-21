@@ -2,7 +2,7 @@ import {chromium} from 'playwright';
 import {readFile,writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../../',import.meta.url));
-const base='http://127.0.0.1:8090';
+const base=process.env.ACADEMIXY_TEST_BASE||'http://127.0.0.1:8090';
 const accounts=JSON.parse(await readFile(root+'storage/local/test-accounts.json','utf8'));
 const browser=await chromium.launch({channel:'msedge',headless:true});const results=[];
 try{

@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const base = 'http://127.0.0.1:8090/api';
+const base = (process.env.ACADEMIXY_TEST_BASE || 'http://127.0.0.1:8090') + '/api';
 const accounts = JSON.parse(await readFile(root+'storage/local/test-accounts.json','utf8'));
 const account = accounts.find(x=>x.role==='admin');
 const login = await fetch(base+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(account)});

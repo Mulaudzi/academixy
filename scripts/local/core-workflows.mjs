@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile,writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../../',import.meta.url));
-const base='http://127.0.0.1:8090/api';
+const base=(process.env.ACADEMIXY_TEST_BASE||'http://127.0.0.1:8090')+'/api';
 const accounts=JSON.parse(await readFile(root+'storage/local/test-accounts.json','utf8'));
 const run='T'+Date.now().toString(36);const results=[];const ids={};
 const admin=accounts.find(a=>a.role==='admin');

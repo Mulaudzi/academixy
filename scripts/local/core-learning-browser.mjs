@@ -6,7 +6,7 @@ import {observeNetworkQuiet} from './observe-network-quiet.mjs';
 import {createLearningObservation} from './learning-observation.mjs';
 import {waitForDocumentReady} from './wait-for-document-ready.mjs';
 const observation=createLearningObservation();
-const root=fileURLToPath(new URL('../../',import.meta.url)),base='http://127.0.0.1:8090';
+const root=fileURLToPath(new URL('../../',import.meta.url)),base=process.env.ACADEMIXY_TEST_BASE||'http://127.0.0.1:8090';
 const accounts=JSON.parse(await readFile(root+'storage/local/test-accounts.json','utf8'));
 const s=JSON.parse(await readFile(root+'storage/local/security-fixtures.json','utf8'));
 const w=JSON.parse(await readFile(root+'storage/local/core-workflows.json','utf8')).ids;

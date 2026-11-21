@@ -214,7 +214,8 @@ class ParentController {
             return $this->error('No valid fields to update', 400);
         }
 
-        $this->db->beginTransaction();
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) $this->db->beginTransaction();
         try {
         CoreAccount::sync($this->db, $parent['user_id'] ? (int)$parent['user_id'] : null, $data);
         $fields[] = "updated_at = NOW()";
@@ -226,11 +227,11 @@ class ParentController {
 
         (new ContactSyncService($this->db))->syncSourceRecord((int)$payload['school_id'], (int)$payload['user_id'], 'parent', (int)$id);
         $this->logAudit($payload['user_id'], 'parent_update', "Updated parent ID: {$id}");
-        $this->db->commit();
+        if ($ownsTransaction) $this->db->commit();
 
         return $this->success(null, 'Parent updated successfully');
         } catch (Throwable $e) {
-            if ($this->db->inTransaction()) $this->db->rollBack();
+            if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
             throw $e;
         }
     }
@@ -249,18 +250,19 @@ class ParentController {
             return $this->error('Parent not found', 404);
         }
 
-        $this->db->beginTransaction();
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) $this->db->beginTransaction();
         try {
         $stmt = $this->db->prepare("UPDATE parents SET status = 'inactive', updated_at = NOW() WHERE id = ? AND school_id = ?");
         $stmt->execute([$id, $payload['school_id']]);
 
         (new ContactSyncService($this->db))->setSourceActive((int)$payload['school_id'], 'parent', (int)$id, false);
         $this->logAudit($payload['user_id'], 'parent_delete', "Deleted parent: {$parent['parent_id']}");
-        $this->db->commit();
+        if ($ownsTransaction) $this->db->commit();
 
         return $this->success(null, 'Parent deleted successfully');
         } catch (Throwable $e) {
-            if ($this->db->inTransaction()) $this->db->rollBack();
+            if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
             throw $e;
         }
     }

@@ -33,6 +33,10 @@ for(const file of ['StudentController.php','TeacherController.php','ParentContro
   assert.match(source,/ContactSyncService/ ,`${file} does not synchronize contacts`);
 }
 for(const file of ['StudentController.php','TeacherController.php','ParentController.php','StaffController.php','DriverController.php'])assert.match(await read(`api/controllers/${file}`),/syncSourceRecord|setSourceActive/,`${file} does not synchronize update or archive lifecycle`);
+for(const file of ['StudentController.php','TeacherController.php','ParentController.php','StaffController.php']){
+  const source=await read(`api/controllers/${file}`);
+  assert.ok([...source.matchAll(/\$ownsTransaction = !\$this->db->inTransaction\(\);/g)].length>=2,`${file} must share request transactions for update and archive`);
+}
 assert.match(controller,/\$this->actor = ModuleScope::current\(\)/);
 assert.match(controller,/private function schoolId\(\): int/);
 assert.doesNotMatch(controller,/\$data\['school_id'\]/,'contact mutations must not trust body tenancy');

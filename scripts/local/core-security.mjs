@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import{readFile,writeFile}from'node:fs/promises';import{fileURLToPath}from'node:url';
-const root=fileURLToPath(new URL('../../',import.meta.url)),base='http://127.0.0.1:8090/api';
+const root=fileURLToPath(new URL('../../',import.meta.url)),base=(process.env.ACADEMIXY_TEST_BASE||'http://127.0.0.1:8090')+'/api';
 const fixtures=JSON.parse(await readFile(root+'storage/local/security-fixtures.json','utf8')),accounts=JSON.parse(await readFile(root+'storage/local/test-accounts.json','utf8'));const tokens={};
 async function login(account){const r=await fetch(base+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(account)});const j=await r.json();assert.ok(j.data?.token);return j.data;}
 for(const role of ['admin','teacher','student','parent'])tokens[role]=await login(accounts.find(a=>a.role===role));tokens.other=await login(fixtures.otherAdmin);

@@ -188,7 +188,8 @@ class StaffController {
             return $this->error('No valid fields to update', 400);
         }
 
-        $this->db->beginTransaction();
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) $this->db->beginTransaction();
         try {
         CoreAccount::sync($this->db, $staff['user_id'] ? (int)$staff['user_id'] : null, $data);
         $values[] = $id;
@@ -200,14 +201,14 @@ class StaffController {
         if ($stmt->execute($values)) {
             (new ContactSyncService($this->db))->syncSourceRecord($schoolId, (int)$actor['user_id'], 'staff', (int)$id);
             $this->logAudit('staff.updated', 'staff', $id);
-            $this->db->commit();
+            if ($ownsTransaction) $this->db->commit();
             return $this->show($id, $schoolId);
         }
 
-        $this->db->rollBack();
+        if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
         return $this->error('Failed to update staff member', 500);
         } catch (Throwable $e) {
-            if ($this->db->inTransaction()) $this->db->rollBack();
+            if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
             throw $e;
         }
     }
@@ -218,16 +219,17 @@ class StaffController {
         $find = $this->db->prepare('SELECT id FROM staff WHERE id=? AND school_id=?');
         $find->execute([$id, $schoolId]);
         if (!$find->fetchColumn()) return $this->error('Staff member not found', 404);
-        $this->db->beginTransaction();
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) $this->db->beginTransaction();
         try {
             $stmt = $this->db->prepare("UPDATE staff SET status='inactive',updated_at=NOW() WHERE id=? AND school_id=?");
             $stmt->execute([$id, $schoolId]);
             (new ContactSyncService($this->db))->setSourceActive($schoolId, 'staff', (int)$id, false);
             $this->logAudit('staff.deleted', 'staff', $id);
-            $this->db->commit();
+            if ($ownsTransaction) $this->db->commit();
             return $this->success(null, 'Staff member archived successfully');
         } catch (Throwable $e) {
-            if ($this->db->inTransaction()) $this->db->rollBack();
+            if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
             throw $e;
         }
     }

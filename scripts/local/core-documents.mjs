@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile,writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
-const root=fileURLToPath(new URL('../../',import.meta.url)),base='http://127.0.0.1:8090/api';
+const root=fileURLToPath(new URL('../../',import.meta.url)),base=(process.env.ACADEMIXY_TEST_BASE||'http://127.0.0.1:8090')+'/api';
 const accounts=JSON.parse(await readFile(root+'storage/local/test-accounts.json','utf8'));
 const fixtures=JSON.parse(await readFile(root+'storage/local/security-fixtures.json','utf8'));
 const tokens={},results=[];

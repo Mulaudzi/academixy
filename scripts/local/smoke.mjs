@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const base = 'http://127.0.0.1:8090';
+const base = process.env.ACADEMIXY_TEST_BASE || 'http://127.0.0.1:8090';
 const results = [];
 async function check(name, action) {
   try { await action(); results.push({ name, status: 'PASS' }); }
