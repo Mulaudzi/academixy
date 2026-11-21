@@ -83,4 +83,4 @@ const config={
     }
   ]
 };
-export default function Admissions(){return <ResourcePage {...config} fields={config.fields as Field[]} actions={(row,reload)=><AdmissionActions record={row} reload={reload}/>}/>;}
+export default function Admissions(){return <ResourcePage {...config} importable fields={config.fields as Field[]} actions={(row,reload)=><AdmissionActions record={row} reload={reload}/>}/>;}

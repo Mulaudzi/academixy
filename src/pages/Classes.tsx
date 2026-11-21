@@ -20,6 +20,7 @@ const config = {
     {
       "key": "class_teacher_id",
       "label": "Class teacher",
+      "importKey": "teacher_code",
       "reference": "/teachers"
     },
     {
@@ -58,4 +59,4 @@ const config = {
     }
   ]
 };
-export default function Classes(){return <ResourcePage {...config} fields={config.fields as Field[]}/>;}
+export default function Classes(){return <ResourcePage {...config} importable fields={config.fields as Field[]}/>;}

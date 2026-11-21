@@ -11,7 +11,7 @@ import { collectReferenceChoices, referenceId } from '@/lib/referenceChoices';
 import { BulkImportDialog } from '@/components/core/BulkImportDialog';
 import { rowsFrom, type Row } from '@/components/core/resourceRows';
 
-export type Field = { key: string; label: string; type?: 'text' | 'number' | 'date' | 'time' | 'email' | 'password' | 'textarea'; required?: boolean; step?: string; createOnly?: boolean; importOnly?: boolean; importable?: boolean; options?: string[]; reference?: string; default?: string };
+export type Field = { key: string; label: string; type?: 'text' | 'number' | 'date' | 'time' | 'email' | 'password' | 'textarea'; required?: boolean; step?: string; createOnly?: boolean; importOnly?: boolean; importable?: boolean; importKey?: string; options?: string[]; reference?: string; default?: string };
 type MutationKind = 'save'|'delete';
 type ResourcePageProps = { title: string; endpoint: string; fields: Field[]; columns: {key:string;label:string}[]; editRoles?: string[]; createRoles?: string[]; deleteRoles?: string[]; actions?: (row: Row, reload: () => Promise<void>) => React.ReactNode; query?: string; headerExtra?: React.ReactNode; importable?: boolean };
 export function ResourcePage(props: ResourcePageProps) {

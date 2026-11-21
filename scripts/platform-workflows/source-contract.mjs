@@ -16,10 +16,10 @@ const peopleImport=read('api/controllers/PeopleImportController.php');
 const classes=read('api/controllers/ClassController.php');
 const notifications=read('api/controllers/NotificationController.php');
 const sha=value=>crypto.createHash('sha256').update(value).digest('hex');
-const last=manifest.migrations.at(-1);
+const workflowEntry=manifest.migrations.find(entry=>entry.version==='20261121_platform_workflows');
 const checks=[
   ['history pins sixteen predecessors',history.migrations.length===16&&JSON.stringify(manifest.migrations.slice(0,16))===JSON.stringify(history.migrations)],
-  ['migration bytes are pinned',last?.version==='20261121_platform_workflows'&&last.sha256===sha(migration)&&last.dependencies?.['canonical-pre-platform-workflows-manifest.json']===sha(read('api/database/canonical-pre-platform-workflows-manifest.json'))],
+  ['migration bytes are pinned',workflowEntry?.sha256===sha(migration)&&workflowEntry.dependencies?.['canonical-pre-platform-workflows-manifest.json']===sha(read('api/database/canonical-pre-platform-workflows-manifest.json'))],
   ['tenant-owned opportunity and outbox tables exist',migration.includes('CREATE TABLE opportunities')&&migration.includes('CREATE TABLE domain_events')&&migration.includes('FOREIGN KEY(school_id) REFERENCES schools(id)')],
   ['audience visibility is server enforced',controller.includes("status='published'")&&controller.includes('JSON_CONTAINS(audience_roles')&&controller.includes("$actor['role']")],
   ['writes and events share transactions',controller.includes('beginTransaction()')&&controller.includes('DomainEventService')&&controller.includes('rollBack()')],

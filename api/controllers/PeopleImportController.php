@@ -6,17 +6,20 @@ require_once __DIR__.'/../services/CoreAccount.php';
 require_once __DIR__.'/../services/JsonTextField.php';
 require_once __DIR__.'/../services/DomainEventService.php';
 
-/** Atomic, replay-safe CSV imports for the people directories. */
+/** Atomic, replay-safe CSV imports for people and foundational academic records. */
 class PeopleImportController {
     private PDO $db;
     private const MAX_BYTES=1048576;
     private const MAX_ROWS=200;
     private const SPECS=[
-        'students'=>['permission'=>'students.create','headers'=>['first_name','last_name','email','phone','date_of_birth','gender','grade','class_code','parent_code','relationship','address','medical_info','emergency_contact']],
-        'teachers'=>['permission'=>'teachers.create','headers'=>['first_name','last_name','email','phone','qualification','specialization','experience_years','hire_date']],
-        'parents'=>['permission'=>'parents.create','headers'=>['first_name','last_name','email','phone','alternate_phone','occupation','address','city','postal_code','student_code','relationship']],
-        'staff'=>['permission'=>'staff.create','headers'=>['first_name','last_name','email','phone','department','position','hire_date','address']],
-        'drivers'=>['permission'=>'drivers.create','headers'=>['first_name','last_name','email','phone','license_number','license_class','license_expiry_date','emergency_contact_name','emergency_contact_phone','employment_date','blood_type','years_experience']],
+        'students'=>['permission'=>'students.create','required'=>['first_name','last_name'],'headers'=>['first_name','last_name','email','phone','date_of_birth','gender','grade','class_code','parent_code','relationship','address','medical_info','emergency_contact']],
+        'teachers'=>['permission'=>'teachers.create','required'=>['first_name','last_name'],'headers'=>['first_name','last_name','email','phone','qualification','specialization','experience_years','hire_date']],
+        'parents'=>['permission'=>'parents.create','required'=>['first_name','last_name'],'headers'=>['first_name','last_name','email','phone','alternate_phone','occupation','address','city','postal_code','student_code','relationship']],
+        'staff'=>['permission'=>'staff.create','required'=>['first_name','last_name'],'headers'=>['first_name','last_name','email','phone','department','position','hire_date','address']],
+        'drivers'=>['permission'=>'drivers.create','required'=>['first_name','last_name','email','license_number','license_expiry_date','emergency_contact_name','emergency_contact_phone'],'headers'=>['first_name','last_name','email','phone','license_number','license_class','license_expiry_date','emergency_contact_name','emergency_contact_phone','employment_date','blood_type','years_experience']],
+        'classes'=>['permission'=>'classes.create','required'=>['name','grade'],'headers'=>['name','grade','section','teacher_code','capacity','academic_year']],
+        'subjects'=>['permission'=>'subjects.create','required'=>['name'],'headers'=>['name','code','description','credits','is_elective']],
+        'admissions'=>['permission'=>'admissions.create','required'=>['first_name','last_name','date_of_birth','grade_applying','parent_name','parent_phone'],'headers'=>['first_name','last_name','date_of_birth','gender','grade_applying','academic_year','parent_name','parent_email','parent_phone','address','previous_school']],
     ];
 
     public function __construct(){ $this->db=getDB(); }
@@ -32,14 +35,14 @@ class PeopleImportController {
         if(count(array_unique($headers))!==count($headers))return $this->fail('CSV headers must be unique',422);
         $unknown=array_values(array_diff($headers,$spec['headers']));
         if($unknown)return $this->fail('Unknown columns: '.implode(', ',$unknown),422);
-        foreach(['first_name','last_name'] as $required)if(!in_array($required,$headers,true))return $this->fail("Missing required column: {$required}",422);
+        foreach($spec['required'] as $required)if(!in_array($required,$headers,true))return $this->fail("Missing required column: {$required}",422);
         if(count($parsed)>self::MAX_ROWS)return $this->fail('A single import is limited to 200 records',422);
-        $rows=[];$errors=[];$emails=[];
+        $rows=[];$errors=[];$emails=[];$identities=[];
         foreach($parsed as $offset=>$values){
             $line=$offset+2;
             if(count($values)!==count($headers)){$errors[]=$this->rowError($line,'Column count does not match the header');continue;}
             $row=array_fill_keys($spec['headers'],'');foreach($headers as $index=>$header)$row[$header]=trim((string)$values[$index]);
-            $rowErrors=$this->validateRow($resource,$row,(int)$actor['school_id'],$emails);
+            $rowErrors=$this->validateRow($resource,$row,(int)$actor['school_id'],$emails,$identities);
             if($rowErrors)foreach($rowErrors as $message)$errors[]=$this->rowError($line,$message);
             $rows[]=['row'=>$line,'values'=>$row];
         }
@@ -72,7 +75,7 @@ class PeopleImportController {
             if($receipt['state']!=='PREVIEWED'){$response=json_decode($receipt['response_json'],true,512,JSON_THROW_ON_ERROR);$this->db->commit();http_response_code((int)$response['status']);return $response['body'];}
             $preview=json_decode($receipt['preview_json'],true,512,JSON_THROW_ON_ERROR);$created=[];
             try{
-                foreach($preview['rows'] as $item)$created[]=$this->insertRow($resource,$item,$actor);
+                foreach($preview['rows'] as $item)$created[]=$this->insertRow($resource,$item,$actor,$token);
                 $body=ApiResponse::success(['token'=>$token,'outcome'=>'COMMITTED','created'=>$created,'count'=>count($created)],count($created).' records imported');
                 $stored=json_encode(['status'=>201,'body'=>$body],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
                 $update=$this->db->prepare("UPDATE people_imports SET state='COMMITTED',preview_json='{\"redacted\":true}',response_json=?,committed_at=NOW() WHERE id=? AND state='PREVIEWED'");$update->execute([$stored,$receipt['id']]);
@@ -116,27 +119,50 @@ class PeopleImportController {
         if(substr_count($csv,'"')%2!==0)throw new DomainException('The CSV contains an unclosed quoted value');
         return $rows;
     }
-    private function validateRow(string $resource,array &$row,int $school,array &$emails): array {
-        $errors=[];foreach(['first_name','last_name'] as $field)if(($row[$field]??'')==='')$errors[]="{$field} is required";
-        if($resource==='drivers')foreach(['email','license_number','license_expiry_date','emergency_contact_name','emergency_contact_phone']as$field)if(($row[$field]??'')==='')$errors[]="{$field} is required";
-        $limits=['first_name'=>100,'last_name'=>100,'email'=>255,'phone'=>50,'grade'=>50,'class_code'=>13,'parent_code'=>13,'student_code'=>13,'relationship'=>20,'emergency_contact'=>255,'qualification'=>255,'specialization'=>255,'alternate_phone'=>50,'occupation'=>100,'city'=>100,'postal_code'=>20,'department'=>100,'position'=>100,'license_number'=>100,'license_class'=>50,'emergency_contact_name'=>255,'emergency_contact_phone'=>20,'blood_type'=>10];
+    private function validateRow(string $resource,array &$row,int $school,array &$emails,array &$identities): array {
+        $errors=[];$spec=$this->spec($resource);foreach($spec['required'] as $field)if(($row[$field]??'')==='')$errors[]="{$field} is required";
+        $limits=['first_name'=>100,'last_name'=>100,'name'=>255,'email'=>255,'parent_email'=>255,'phone'=>50,'parent_phone'=>50,'grade'=>50,'grade_applying'=>50,'section'=>50,'code'=>50,'class_code'=>13,'teacher_code'=>13,'parent_code'=>13,'student_code'=>13,'relationship'=>20,'emergency_contact'=>255,'qualification'=>255,'specialization'=>255,'alternate_phone'=>50,'occupation'=>100,'city'=>100,'postal_code'=>20,'department'=>100,'position'=>100,'license_number'=>100,'license_class'=>50,'emergency_contact_name'=>255,'emergency_contact_phone'=>20,'blood_type'=>10,'parent_name'=>255,'previous_school'=>255,'address'=>1000,'description'=>2000];
         foreach($limits as $field=>$limit)if(($row[$field]??'')!==''&&$this->length($row[$field])>$limit)$errors[]="{$field} must be {$limit} characters or fewer";
         if(($row['email']??'')!==''){
             $row['email']=strtolower($row['email']);if(!filter_var($row['email'],FILTER_VALIDATE_EMAIL))$errors[]='Email is invalid';
             elseif(isset($emails[$row['email']]))$errors[]='Email is duplicated in this CSV';else{$emails[$row['email']]=true;$q=$this->db->prepare('SELECT id FROM users WHERE email=?');$q->execute([$row['email']]);if($q->fetch())$errors[]='Email already belongs to an account';}
         }
+        if(($row['parent_email']??'')!==''&&!filter_var($row['parent_email'],FILTER_VALIDATE_EMAIL))$errors[]='parent_email is invalid';
         foreach(['date_of_birth','hire_date','license_expiry_date','employment_date'] as $field)if(($row[$field]??'')!==''&&!$this->date($row[$field]))$errors[]="{$field} must use YYYY-MM-DD";
+        if(($row['date_of_birth']??'')!==''&&$this->date($row['date_of_birth'])&&$row['date_of_birth']>date('Y-m-d'))$errors[]='date_of_birth cannot be in the future';
         if(($row['gender']??'')!==''&&!in_array($row['gender'],['male','female','other'],true))$errors[]='Gender must be male, female or other';
         foreach(['experience_years','years_experience']as$field)if(($row[$field]??'')!==''&&(!ctype_digit($row[$field])||(int)$row[$field]>80))$errors[]="{$field} must be between 0 and 80";
-        foreach(['class_code'=>'classes','parent_code'=>'parents','student_code'=>'students'] as $field=>$table)if(($row[$field]??'')!==''){try{$id=$this->codeId($table,$field,$row[$field],$school);if(!$id)$errors[]="{$field} was not found in this school";else$row[substr($field,0,-5).'_id']=$id;}catch(DomainException $error){$errors[]=$error->getMessage();}}
+        foreach(['capacity'=>[1,500],'academic_year'=>[2000,2100],'credits'=>[0,100]]as$field=>[$min,$max])if(($row[$field]??'')!==''&&(!ctype_digit($row[$field])||(int)$row[$field]<$min||(int)$row[$field]>$max))$errors[]="{$field} must be between {$min} and {$max}";
+        if(($row['is_elective']??'')!==''&&!in_array(strtolower($row['is_elective']),['0','1','true','false','yes','no'],true))$errors[]='is_elective must be yes, no, true, false, 1 or 0';
+        foreach(['class_code'=>'classes','teacher_code'=>'teachers','parent_code'=>'parents','student_code'=>'students'] as $field=>$table)if(($row[$field]??'')!==''){try{$id=$this->codeId($table,$field,$row[$field],$school);if(!$id)$errors[]="{$field} was not found in this school";else$row[substr($field,0,-5).'_id']=$id;}catch(DomainException $error){$errors[]=$error->getMessage();}}
         if(($row['relationship']??'')!==''&&!in_array($row['relationship'],['father','mother','guardian','grandparent','sibling','other'],true))$errors[]='Relationship is invalid';
+        if($resource==='classes'){$identity=strtolower($row['name'].'|'.$row['grade']);if(isset($identities[$resource][$identity]))$errors[]='Class name and grade are duplicated in this CSV';else{$identities[$resource][$identity]=true;$q=$this->db->prepare('SELECT id FROM classes WHERE school_id=? AND name=? AND grade=?');$q->execute([$school,$row['name'],$row['grade']]);if($q->fetch())$errors[]='A class with this name already exists in this grade';}}
+        if($resource==='subjects'){$identity=strtolower($row['name']);if(isset($identities[$resource][$identity]))$errors[]='Subject name is duplicated in this CSV';else{$identities[$resource][$identity]=true;$q=$this->db->prepare('SELECT id FROM subjects WHERE school_id=? AND (name=? OR (?<>\'\' AND code=?))');$q->execute([$school,$row['name'],$row['code'],$row['code']]);if($q->fetch())$errors[]='A subject with this name or code already exists';}}
         return $errors;
     }
-    private function insertRow(string $resource,array $item,array $actor): array {
+    private function insertRow(string $resource,array $item,array $actor,string $token): array {
         $data=$item['values'];$school=(int)$actor['school_id'];
-        foreach(['class_code'=>'classes','parent_code'=>'parents','student_code'=>'students'] as $field=>$table)if(($data[$field]??'')!==''){$resolved=$this->codeId($table,$field,$data[$field],$school);$idField=substr($field,0,-5).'_id';if(!$resolved||$resolved!==(int)($data[$idField]??0))throw new DomainException("{$field} changed after preview; preview the CSV again");$data[$idField]=$resolved;}
+        foreach(['class_code'=>'classes','teacher_code'=>'teachers','parent_code'=>'parents','student_code'=>'students'] as $field=>$table)if(($data[$field]??'')!==''){$resolved=$this->codeId($table,$field,$data[$field],$school);$idField=substr($field,0,-5).'_id';if(!$resolved||$resolved!==(int)($data[$idField]??0))throw new DomainException("{$field} changed after preview; preview the CSV again");$data[$idField]=$resolved;}
+        $code=$this->code();
+        if($resource==='classes'){
+            $duplicate=$this->db->prepare('SELECT id FROM classes WHERE school_id=? AND name=? AND grade=? FOR UPDATE');$duplicate->execute([$school,$data['name'],$data['grade']]);if($duplicate->fetch())throw new DomainException('A class from this import now exists; preview the CSV again');
+            $q=$this->db->prepare("INSERT INTO classes(school_id,name,grade,section,class_teacher_id,capacity,academic_year,class_code,status,created_at) VALUES(?,?,?,?,?,?,?,?, 'active',NOW())");$q->execute([$school,$data['name'],$data['grade'],$data['section']?:null,$data['teacher_id']??null,$data['capacity']?:40,$data['academic_year']?:date('Y'),$code]);$id=(int)$this->db->lastInsertId();
+            (new DomainEventService($this->db))->append($school,(int)$actor['user_id'],'class',(string)$id,'class.created',['class_id'=>$id,'class_teacher_id'=>$data['teacher_id']??null],"academic-import:{$token}:row:{$item['row']}:class.created");
+            return ['row'=>$item['row'],'code'=>$code,'record_id'=>(string)$id];
+        }
+        if($resource==='subjects'){
+            $duplicate=$this->db->prepare('SELECT id FROM subjects WHERE school_id=? AND (name=? OR (?<>\'\' AND code=?)) FOR UPDATE');$duplicate->execute([$school,$data['name'],$data['code'],$data['code']]);if($duplicate->fetch())throw new DomainException('A subject from this import now exists; preview the CSV again');
+            $elective=in_array(strtolower($data['is_elective']??''),['1','true','yes'],true)?1:0;$q=$this->db->prepare("INSERT INTO subjects(school_id,name,code,subject_code,description,credits,is_elective,status) VALUES(?,?,?,?,?,?,?,'active')");$q->execute([$school,$data['name'],$data['code']?:null,$code,$data['description']?:null,$data['credits']?:1,$elective]);$id=(int)$this->db->lastInsertId();
+            (new DomainEventService($this->db))->append($school,(int)$actor['user_id'],'subject',(string)$id,'subject.created',['subject_id'=>$id],"academic-import:{$token}:row:{$item['row']}:subject.created");
+            return ['row'=>$item['row'],'code'=>$code,'record_id'=>(string)$id];
+        }
+        if($resource==='admissions'){
+            $application='APP'.date('Y').strtoupper(bin2hex(random_bytes(4)));$q=$this->db->prepare("INSERT INTO admissions(school_id,application_number,first_name,last_name,date_of_birth,gender,grade_applying,academic_year,parent_name,parent_email,parent_phone,address,previous_school,documents,admission_code,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'[]',?,'pending')");$q->execute([$school,$application,$data['first_name'],$data['last_name'],$data['date_of_birth'],$data['gender']?:null,$data['grade_applying'],$data['academic_year']?:date('Y'),$data['parent_name'],$data['parent_email']?:null,$data['parent_phone'],$data['address']?:null,$data['previous_school']?:null,$code]);$id=(int)$this->db->lastInsertId();
+            (new DomainEventService($this->db))->append($school,(int)$actor['user_id'],'admission',(string)$id,'admission.created',['admission_id'=>$id,'status'=>'pending'],"academic-import:{$token}:row:{$item['row']}:admission.created");
+            return ['row'=>$item['row'],'code'=>$code,'record_id'=>$application];
+        }
         if(($data['email']??'')!==''){$existing=$this->db->prepare('SELECT id FROM users WHERE email=? FOR UPDATE');$existing->execute([$data['email']]);if($existing->fetch())throw new DomainException('An email from this import now belongs to an account; preview the CSV again');}
-        $user=CoreAccount::link($this->db,$data,$actor,rtrim($resource,'s'));$code=$this->code();
+        $user=CoreAccount::link($this->db,$data,$actor,rtrim($resource,'s'));
         if($resource==='students'){
             $number='STU'.date('Y').strtoupper(bin2hex(random_bytes(5)));$q=$this->db->prepare("INSERT INTO students(student_id,user_id,school_id,first_name,last_name,date_of_birth,gender,grade,class_id,address,medical_info,emergency_contact,student_code,status,admission_date,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'active',NOW(),NOW())");
             $q->execute([$number,$user,$school,$data['first_name'],$data['last_name'],$data['date_of_birth']?:null,$data['gender']?:null,$data['grade']?:'Grade 1',$data['class_id']??null,$data['address']?:null,JsonTextField::encodeNullable($data['medical_info']?:null),$data['emergency_contact']?:null,$code]);$id=(int)$this->db->lastInsertId();
@@ -161,8 +187,8 @@ class PeopleImportController {
         $number='STF'.date('Y').strtoupper(bin2hex(random_bytes(5)));$q=$this->db->prepare("INSERT INTO staff(employee_id,user_id,school_id,first_name,last_name,email,phone,department,position,hire_date,address,staff_code,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'active',NOW())");
         $q->execute([$number,$user,$school,$data['first_name'],$data['last_name'],$data['email']?:null,$data['phone']?:null,$data['department']?:null,$data['position']?:null,$data['hire_date']?:date('Y-m-d'),$data['address']?:null,$code]);return ['row'=>$item['row'],'code'=>$code,'record_id'=>$number];
     }
-    private function codeId(string $table,string $column,string $value,int $school): ?int {$allowed=['classes'=>'class_code','parents'=>'parent_code','students'=>'student_code'];if(($allowed[$table]??null)!==$column)return null;$q=$this->db->prepare("SELECT id FROM `{$table}` WHERE `{$column}`=? AND school_id=? ORDER BY id LIMIT 2");$q->execute([$value,$school]);$ids=$q->fetchAll(PDO::FETCH_COLUMN);if(count($ids)>1)throw new DomainException("{$column} is ambiguous in this school; repair duplicate stable codes before importing");return $ids?(int)$ids[0]:null;}
-    private function safePreview(array $rows): array {return array_map(function($item){$values=$item['values'];unset($values['password'],$values['class_id'],$values['parent_id'],$values['student_id']);return ['row'=>$item['row'],'values'=>$values];},$rows);}
+    private function codeId(string $table,string $column,string $value,int $school): ?int {$allowed=['classes'=>'class_code','teachers'=>'teacher_code','parents'=>'parent_code','students'=>'student_code'];if(($allowed[$table]??null)!==$column)return null;$q=$this->db->prepare("SELECT id FROM `{$table}` WHERE `{$column}`=? AND school_id=? ORDER BY id LIMIT 2");$q->execute([$value,$school]);$ids=$q->fetchAll(PDO::FETCH_COLUMN);if(count($ids)>1)throw new DomainException("{$column} is ambiguous in this school; repair duplicate stable codes before importing");return $ids?(int)$ids[0]:null;}
+    private function safePreview(array $rows): array {return array_map(function($item){$values=$item['values'];unset($values['password'],$values['class_id'],$values['teacher_id'],$values['parent_id'],$values['student_id']);return ['row'=>$item['row'],'values'=>$values];},$rows);}
     private function rowError(int $row,string $message): array {return ['row'=>$row,'message'=>$message];}
     private function date(string $value): bool {$date=DateTimeImmutable::createFromFormat('!Y-m-d',$value);return $date&&$date->format('Y-m-d')===$value;}
     private function length(string $value): int {if(function_exists('mb_strlen'))return mb_strlen($value,'UTF-8');preg_match_all('/./us',$value,$matches);return count($matches[0]);}

@@ -42,12 +42,13 @@ export function BulkImportDialog({ title, endpoint, fields, onComplete }: { titl
   const [importToken,setImportToken]=useState('');
   const previewEpoch=useRef(0);
   const importFields=useMemo(()=>fields.filter(field=>field.type!=='password'&&field.importable!==false),[fields]);
-  const headers=useMemo(()=>importFields.map(field=>field.reference?field.key.replace(/_id$/,'_code'):field.key),[importFields]);
+  const headers=useMemo(()=>importFields.map(field=>field.importKey??(field.reference?field.key.replace(/_id$/,'_code'):field.key)),[importFields]);
 
   const resource=endpoint.replace(/^\//,'');
+  const createsAccounts=['students','teachers','parents','staff','drivers'].includes(resource);
   function reset(){previewEpoch.current+=1;setRows([]);setError('');setResults([]);setPreviewErrors([]);setImportToken('');setRunning(false);setPreviewing(false);setRecovering(false);setRecoveryRequired(false);}
   function downloadTemplate(){
-    const example=importFields.map(field=>!field.required?'':field.type==='date'?'2030-12-31':field.type==='email'?'person@example.test':field.type==='number'?'0':`Example ${field.label}`);
+    const example=importFields.map(field=>{if(!field.required)return '';if(field.default)return field.default;if(field.key==='date_of_birth')return '2010-01-01';if(field.type==='date')return '2030-12-31';if(field.type==='email')return 'person@example.test';if(field.type==='number')return '1';if(field.options?.length)return field.options[0];return `Example ${field.label}`;});
     const blob=new Blob(['\uFEFF'+headers.map(csvCell).join(',')+'\r\n'+example.map(csvCell).join(',')+'\r\n'],{type:'text/csv;charset=utf-8'});
     const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=`${endpoint.replace(/^\//,'')}-import-template.csv`;link.click();URL.revokeObjectURL(url);
   }
@@ -65,7 +66,7 @@ export function BulkImportDialog({ title, endpoint, fields, onComplete }: { titl
     finally{if(epoch===previewEpoch.current)setPreviewing(false);}
   }
   async function finishCommit(data:CommitResponse){
-    const next=data.created.map(created=>{const raw=rows[created.row-2]??{};return {row:created.row,label:[raw.first_name,raw.last_name].filter(Boolean).join(' ')||`Row ${created.row}`,status:'created' as const};});
+    const next=data.created.map(created=>{const raw=rows[created.row-2]??{};return {row:created.row,label:[raw.first_name,raw.last_name].filter(Boolean).join(' ')||raw.name||`Row ${created.row}`,status:'created' as const};});
     setResults(next);setRecoveryRequired(false);
     try{if(await onComplete()===false)setError('The import was committed, but the list could not refresh. Refresh the page to see the imported records; do not import the CSV again.');else setError('');}catch{setError('The import was committed, but the list could not refresh. Refresh the page to see the imported records; do not import the CSV again.');}
   }
@@ -90,13 +91,13 @@ export function BulkImportDialog({ title, endpoint, fields, onComplete }: { titl
   const successes=results.filter(result=>result.status==='created').length;
   const failures=results.filter(result=>result.status==='failed').length;
   return <><Button variant="outline" onClick={()=>setOpen(true)}>Import CSV or Excel</Button><Dialog open={open} onOpenChange={next=>{if(!running&&!previewing&&!recovering&&!recoveryRequired){setOpen(next);if(!next)reset();}}}><DialogContent className="max-h-[85vh] max-w-3xl overflow-auto"><DialogHeader><DialogTitle>Import {title}</DialogTitle></DialogHeader>
-    <div className="space-y-4"><p className="text-sm text-muted-foreground">Upload CSV or XLSX with up to 200 records, then review before importing. Excel workbooks use a worksheet matching this directory name, or the first worksheet. The server validates the whole file and commits it atomically. Imported accounts receive a protected generated password and can use password recovery; passwords are never accepted in import files.</p>
+    <div className="space-y-4"><p className="text-sm text-muted-foreground">Upload CSV or XLSX with up to 200 records, then review before importing. Excel workbooks use a worksheet matching this directory name, or the first worksheet. The server validates the whole file and commits it atomically. {createsAccounts?'Imported accounts receive a protected generated password and can use password recovery; passwords are never accepted in import files.':'The import creates only the reviewed records and never changes existing records.'}</p>
       <Button type="button" variant="outline" onClick={downloadTemplate}>Download CSV template</Button>
       <Input aria-label={`Choose ${title} CSV or Excel file`} type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={running||previewing||recovering||recoveryRequired} onChange={event=>void chooseFile(event.target.files?.[0])}/>
       {error&&<p role="alert" className="text-destructive">{error}</p>}
       {recoveryRequired&&<Button type="button" variant="outline" disabled={recovering||running} onClick={()=>void reconcileImport()}>{recovering?'Checking import status…':'Check this import status'}</Button>}
       {!!previewErrors.length&&<div className="space-y-2"><ul className="list-disc pl-5 text-sm text-destructive">{previewErrors.map((item,index)=><li key={`${item.row}-${index}`}>Row {item.row}: {item.message}</li>)}</ul><Button type="button" variant="outline" onClick={downloadFailures}>Download failure report</Button></div>}
-      {!!rows.length&&<div className="space-y-2"><p><strong>{rows.length}</strong> record{rows.length===1?'':'s'} ready. Password values are never displayed in this preview.</p><div className="max-h-52 overflow-auto rounded-md border"><table className="w-full text-sm"><thead><tr><th className="p-2 text-left">Row</th><th className="p-2 text-left">Name</th><th className="p-2 text-left">Email</th></tr></thead><tbody>{rows.slice(0,25).map((row,index)=><tr className="border-t" key={index}><td className="p-2">{index+2}</td><td className="p-2">{[row.first_name,row.last_name].filter(Boolean).join(' ')||'—'}</td><td className="p-2">{row.email||'—'}</td></tr>)}</tbody></table></div>{rows.length>25&&<p className="text-sm text-muted-foreground">Showing the first 25 rows.</p>}</div>}
+      {!!rows.length&&<div className="space-y-2"><p><strong>{rows.length}</strong> record{rows.length===1?'':'s'} ready. Sensitive account values are never displayed in this preview.</p><div className="max-h-52 overflow-auto rounded-md border"><table className="w-full text-sm"><thead><tr><th className="p-2 text-left">Row</th><th className="p-2 text-left">Record</th><th className="p-2 text-left">Reference</th></tr></thead><tbody>{rows.slice(0,25).map((row,index)=><tr className="border-t" key={index}><td className="p-2">{index+2}</td><td className="p-2">{[row.first_name,row.last_name].filter(Boolean).join(' ')||row.name||'—'}</td><td className="p-2">{row.email||row.grade||row.grade_applying||row.code||'—'}</td></tr>)}</tbody></table></div>{rows.length>25&&<p className="text-sm text-muted-foreground">Showing the first 25 rows.</p>}</div>}
       {!!results.length&&<div aria-live="polite" className="space-y-2"><p>{successes} created; {failures} failed.</p>{failures>0&&<ul className="list-disc pl-5 text-sm text-destructive">{results.filter(result=>result.status==='failed').map(result=><li key={result.row}>Row {result.row} ({result.label}): {result.message}</li>)}</ul>}</div>}
       <Button type="button" disabled={!rows.length||!importToken||running||previewing||recovering||results.length===rows.length} onClick={()=>void runImport()}>{previewing?'Validating CSV…':running?'Committing import…':recoveryRequired?'Retry same import token':'Import reviewed records'}</Button>
     </div></DialogContent></Dialog></>;

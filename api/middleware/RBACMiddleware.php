@@ -79,6 +79,12 @@ class RBACMiddleware {
         'subjects.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'subjects.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'subjects.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+
+        // Admissions
+        'admissions.view' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'admissions.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'admissions.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'admissions.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Timetable
         'timetable.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],

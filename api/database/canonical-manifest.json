@@ -132,6 +132,15 @@
         "canonical-pre-platform-workflows-manifest.json": "d31ad48a9db6b1323156ced1d5dbfca308e6985fd75b53cc59d407be6fa63fda"
       },
       "kind": "php"
+    },
+    {
+      "file": "migrations/20261121_academic_imports.php",
+      "version": "20261121_academic_imports",
+      "sha256": "581bf49c86b958887bd597776f00fcf05be883f97f00ec16a6e2dc3c6c021cc3",
+      "dependencies": {
+        "canonical-pre-academic-import-manifest.json": "925bb1f2b69841a5819203bf326f7d4cbec8c7947368e8e3ba5c34787047653c"
+      },
+      "kind": "php"
     }
   ]
 }

@@ -139,7 +139,7 @@ try {
                 && ($response['data']['outcome']??null)==='OUTCOME_UNKNOWN';
             $legacyUnknown=http_response_code()===503 && $method==='POST' && ($response['_legacy_upload_uncertain']??false)===true;
             $peopleImportUnknown=http_response_code()===503 && $method==='POST'
-                && preg_match('#^/imports/(?:students|teachers|parents|staff|drivers)/commit$#D',$uri)
+                && preg_match('#^/imports/(?:students|teachers|parents|staff|drivers|classes|subjects|admissions)/commit$#D',$uri)
                 && ($response['data']['outcome']??null)==='OUTCOME_UNKNOWN';
             $driverIncidentUnknown=http_response_code()===503 && $method==='POST'
                 && preg_match('#^/drivers/[0-9]+/incidents$#D',$uri)
