@@ -36,6 +36,10 @@ class RegistrationController {
             if ($stmt->fetch()) {
                 return $this->error('Email already registered', 409);
             }
+            if (!empty($data['school_registration'])) {
+                $stmt=$this->db->prepare('SELECT id FROM schools WHERE registration_number=?');$stmt->execute([trim((string)$data['school_registration'])]);
+                if($stmt->fetch())return ApiResponse::error('Registration details are invalid',409,['fields'=>['school_registration'=>'School registration number is already registered']]);
+            }
 
             // Start transaction
             $this->db->beginTransaction();

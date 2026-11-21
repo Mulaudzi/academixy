@@ -30,6 +30,9 @@ interface ApiResponse<T = unknown> {
   message: string;
   data: T;
 }
+export class ApiError extends Error {
+  constructor(message:string,public readonly status:number,public readonly data:unknown){super(message);this.name='ApiError';}
+}
 
 interface RequestOptions {
   signal?: AbortSignal;
@@ -157,7 +160,7 @@ class ApiService {
       const data = await response.json();
 
       if (!response.ok || data.success === false) {
-        throw new Error(data.message || 'Request failed');
+        throw new ApiError(data.message || 'Request failed',response.status,data.data);
       }
 
       return data;

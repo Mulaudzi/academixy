@@ -174,6 +174,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           school_name: response.data.user.school_name,
           school_type: response.data.user.school_type,
           branding: response.data.user.branding,
+          capabilities: response.data.user.capabilities,
         };
         
         // Set auth token if provided

@@ -33,7 +33,7 @@ import {
 } from "lucide-react";
 import { UserRole } from "@/contexts/AuthContext";
 import { isOptionalModulePathAvailable } from "@/config/moduleAvailability";
-import { schoolTerminology, type SchoolType } from "@/lib/schoolProfile";
+import { schoolTerminology, schoolCapabilities, type SchoolCapabilities, type SchoolType } from "@/lib/schoolProfile";
 
 export interface MenuItem {
   icon: LucideIcon;
@@ -136,6 +136,7 @@ export const menuItems: MenuItem[] = [
       { label: "Parents", href: "/dashboard/parents" },
       { label: "Staff", href: "/dashboard/staff" },
       { label: "Drivers", href: "/dashboard/drivers" },
+      { label: "Import workbook", href: "/dashboard/people-import" },
     ],
   },
   // Admin-specific additions
@@ -483,8 +484,11 @@ export const menuItems: MenuItem[] = [
   },
 ];
 
-export const getMenuItemsForRole = (role: UserRole, schoolType?: SchoolType | null): MenuItem[] => {
+export const getMenuItemsForRole = (role: UserRole, schoolType?: SchoolType | null, overrides?: SchoolCapabilities): MenuItem[] => {
   const terms = schoolTerminology(schoolType);
+  const capabilities=schoolCapabilities(schoolType,overrides);
+  const capabilityForPath=(path:string):keyof typeof capabilities|undefined=>path.includes('/parents')?'parents':path.includes('/health')?'health':path.includes('/discipline')?'discipline':path.includes('/transport')?'transport':path.includes('/alumni')?'alumni':undefined;
+  const visibleForSchool=(path:string)=>{const capability=capabilityForPath(path);return !capability||capabilities[capability];};
   const labels: Record<string, string> = {
     Students: terms.learnerPlural,
     "My Students": `My ${terms.learnerPlural}`,
@@ -499,7 +503,7 @@ export const getMenuItemsForRole = (role: UserRole, schoolType?: SchoolType | nu
     .map(item => ({
       ...item,
       label: labels[item.label] ?? item.label,
-      children: item.children?.filter(child => isOptionalModulePathAvailable(child.href)).map(child => ({...child,label:labels[child.label]??child.label})),
+      children: item.children?.filter(child => isOptionalModulePathAvailable(child.href)&&visibleForSchool(child.href)).map(child => ({...child,label:labels[child.label]??child.label})),
     }))
-    .filter(item => (!item.href || isOptionalModulePathAvailable(item.href)) && (item.href || (item.children?.length ?? 0) > 0));
+    .filter(item => (!item.href || (isOptionalModulePathAvailable(item.href)&&visibleForSchool(item.href))) && (item.href || (item.children?.length ?? 0) > 0));
 };

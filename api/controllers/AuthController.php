@@ -79,7 +79,7 @@ class AuthController {
         // Log successful login
         $this->logAudit($user['id'], 'login_success', 'User logged in');
 
-        $schoolSettings=json_decode($user['school_settings']?:'{}',true);$branding=$schoolSettings['branding']??[];$branding['logo']=$user['school_logo']??null;
+        $schoolSettings=json_decode($user['school_settings']?:'{}',true);$branding=$schoolSettings['branding']??[];$branding['logo']=$user['school_logo']??null;$capabilities=$schoolSettings['capabilities']??[];
         $response = [
             'token' => $token,
             'refresh_token' => $refreshToken,
@@ -93,6 +93,7 @@ class AuthController {
                 'school_name' => $user['school_name'],
                 'school_type' => $user['school_type'],
                 'branding' => $branding,
+                'capabilities' => $capabilities,
                 'avatar' => $user['avatar']
             ]
         ];
@@ -191,7 +192,7 @@ class AuthController {
         }
 
 $user['school_id']=$payload['school_id'];
-        $q=$this->db->prepare('SELECT name,school_type,logo,settings FROM schools WHERE id=?');$q->execute([$payload['school_id']]);$school=$q->fetch(PDO::FETCH_ASSOC);$user['school_name']=$school['name']??null;$user['school_type']=$school['school_type']??null;$settings=json_decode($school['settings']??'{}',true);$user['branding']=$settings['branding']??[];$user['branding']['logo']=$school['logo']??null;unset($user['school_settings'],$user['school_logo']);
+        $q=$this->db->prepare('SELECT name,school_type,logo,settings FROM schools WHERE id=?');$q->execute([$payload['school_id']]);$school=$q->fetch(PDO::FETCH_ASSOC);$user['school_name']=$school['name']??null;$user['school_type']=$school['school_type']??null;$settings=json_decode($school['settings']??'{}',true);$user['branding']=$settings['branding']??[];$user['branding']['logo']=$school['logo']??null;$user['capabilities']=$settings['capabilities']??[];unset($user['school_settings'],$user['school_logo']);
         $user['role']=$payload['role'];
         return ApiResponse::success($user, 'User profile retrieved');
     }

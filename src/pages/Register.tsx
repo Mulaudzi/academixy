@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { schoolTypeLabels, schoolTypes, type SchoolType } from "@/lib/schoolProfile";
 import { validateRegistrationField } from "@/lib/registrationValidation";
 
@@ -145,6 +145,12 @@ const Register = () => {
         newErrors.numberOfSchools = "At least 2 schools expected";
       }
       if (!formData.groupProvince) newErrors.groupProvince = "Organization province is required";
+      if (!formData.groupCity.trim()) newErrors.groupCity = "Organization city is required";
+      if (!formData.groupAddress.trim()) newErrors.groupAddress = "Organization address is required";
+      if (!formData.groupPhone.trim()) newErrors.groupPhone = "Organization phone is required";
+      else if (validateRegistrationField("groupPhone", formData.groupPhone)) newErrors.groupPhone = validateRegistrationField("groupPhone", formData.groupPhone)!;
+      if (!formData.groupEmail.trim()) newErrors.groupEmail = "Organization email is required";
+      else if (validateRegistrationField("groupEmail", formData.groupEmail)) newErrors.groupEmail = validateRegistrationField("groupEmail", formData.groupEmail)!;
       if (!formData.principalName.trim()) newErrors.principalName = "Primary campus principal is required";
       if (!formData.studentCount) newErrors.studentCount = "Expected student count is required";
     }
@@ -232,6 +238,11 @@ const Register = () => {
         ...(registrationType === "group" && {
           organization_name: formData.organizationName,
           number_of_schools: parseInt(formData.numberOfSchools),
+          group_email: formData.groupEmail,
+          group_phone: formData.groupPhone,
+          group_address: formData.groupAddress,
+          group_city: formData.groupCity,
+          group_province: formData.groupProvince,
         }),
       };
 
@@ -244,6 +255,11 @@ const Register = () => {
         }, 3000);
       }
     } catch (error) {
+      if(error instanceof ApiError&&error.data&&typeof error.data==='object'&&'fields'in error.data){
+        const names:Record<string,keyof FormData>={first_name:'firstName',last_name:'lastName',school_name:'schoolName',school_type:'schoolType',school_registration:'schoolRegistration',school_phone:'schoolPhone',school_email:'schoolEmail',principal_name:'principalName',student_count:'studentCount',year_founded:'yearFounded',organization_name:'organizationName',number_of_schools:'numberOfSchools',group_email:'groupEmail',group_phone:'groupPhone',group_address:'groupAddress',group_city:'groupCity',group_province:'groupProvince',billing_email:'billingEmail'};
+        const fields=(error.data as {fields:Record<string,string>}).fields,next:Record<string,string>={};for(const[key,value]of Object.entries(fields))next[names[key]??key]=value;setErrors(next);
+        const accountFields=['email','password','firstName','lastName','phone'];setStep(Object.keys(next).some(key=>accountFields.includes(key))?'account':registrationType==='group'?'group-schools':'school');
+      }
       toast({
         title: "Registration Failed",
         description: error instanceof Error ? error.message : "Please try again",
@@ -800,50 +816,57 @@ const Register = () => {
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-foreground font-body mb-2">
-                      City
+                      City *
                     </label>
                     <Input
                       value={formData.groupCity}
                       onChange={(e) => handleInputChange("groupCity", e.target.value)}
                       placeholder="e.g., Johannesburg"
+                      className={errors.groupCity ? "border-destructive" : ""}
                     />
+                    {errors.groupCity && <p className="text-xs text-destructive mt-1">{errors.groupCity}</p>}
                   </div>
                 </div>
 
                 <div>
                   <label className="block text-sm font-medium text-foreground font-body mb-2">
-                    Organization Address
+                    Organization Address *
                   </label>
                   <Textarea
                     value={formData.groupAddress}
                     onChange={(e) => handleInputChange("groupAddress", e.target.value)}
                     placeholder="Headquarters address"
-                    className="min-h-20"
+                    className={`min-h-20 ${errors.groupAddress ? "border-destructive" : ""}`}
                   />
+                  {errors.groupAddress && <p className="text-xs text-destructive mt-1">{errors.groupAddress}</p>}
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-foreground font-body mb-2">
-                      Organization Phone
+                      Organization Phone *
                     </label>
                     <Input
                       type="tel"
                       value={formData.groupPhone}
                       onChange={(e) => handleInputChange("groupPhone", e.target.value)}
                       placeholder="+27 11 555 0200"
+                      className={errors.groupPhone ? "border-destructive" : ""}
                     />
+                    {errors.groupPhone && <p className="text-xs text-destructive mt-1">{errors.groupPhone}</p>}
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-foreground font-body mb-2">
-                      Organization Email
+                      Organization Email *
                     </label>
                     <Input
                       type="email"
                       value={formData.groupEmail}
                       onChange={(e) => handleInputChange("groupEmail", e.target.value)}
                       placeholder="info@organization.com"
+                      className={errors.groupEmail ? "border-destructive" : ""}
                     />
+                    {errors.groupEmail && <p className="text-xs text-destructive mt-1">{errors.groupEmail}</p>}
                   </div>
                 </div>
 

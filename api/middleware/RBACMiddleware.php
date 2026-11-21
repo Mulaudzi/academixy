@@ -186,6 +186,7 @@ class RBACMiddleware {
         'opportunities.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'opportunities.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'opportunities.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'assist.suggest' => [ROLE_STAFF, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Rooms
         'rooms.view' => [ROLE_STUDENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],

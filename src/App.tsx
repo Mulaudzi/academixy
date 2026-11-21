@@ -19,6 +19,7 @@ import TeacherProfile from "./pages/TeacherProfile";
 import Parents from "./pages/Parents";
 import ParentProfile from "./pages/ParentProfile";
 import Staff from "./pages/Staff";
+import PeopleWorkbookImport from "./pages/PeopleWorkbookImport";
 import StaffProfile from "./pages/StaffProfile";
 import Drivers from "./pages/Drivers";
 import DriverProfile from "./pages/DriverProfile";
@@ -130,6 +131,7 @@ const App = () => (
             <Route path="/dashboard/parents/:id" element={<ParentProfile />} />
             <Route path="/dashboard/parent-profile" element={<OwnProfileRedirect type="parent" />} />
             <Route path="/dashboard/staff" element={<Staff />} />
+            <Route path="/dashboard/people-import" element={<PeopleWorkbookImport />} />
             <Route path="/dashboard/staff/:id" element={<StaffProfile />} />
             <Route path="/dashboard/staff-profile" element={<OwnProfileRedirect type="staff" />} />
             <Route path="/dashboard/drivers" element={<Drivers />} />

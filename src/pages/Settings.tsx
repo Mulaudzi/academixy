@@ -8,12 +8,13 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '@/components/ui/select';
-import {schoolTypeLabels,schoolTypes} from '@/lib/schoolProfile';
+import {defaultSchoolCapabilities,isSchoolType,schoolCapabilityNames,schoolTypeLabels,schoolTypes} from '@/lib/schoolProfile';
 import {rowsFrom,type Row} from '@/components/core/ResourcePage';
 import api from '@/lib/api';
 
 const schoolFields=['name','email','phone','address','city','province','postal_code','logo'] as const;
 const brandFields=['brand_primary','brand_secondary','brand_accent'] as const;
+const capabilityLabels={parents:'Parents / guardians',health:'Health records',discipline:'Discipline',transport:'Transport',alumni:'Alumni'} as const;
 
 export default function Settings(){
   const{user,currentSchoolId}=useAuth();
@@ -23,9 +24,9 @@ export default function Settings(){
   const[security,setSecurity]=useState({session_timeout:1440,password_min_length:10});
   const[users,setUsers]=useState<Row[]>([]);
   const[error,setError]=useState('');const[message,setMessage]=useState('');const[busy,setBusy]=useState(false);const[add,setAdd]=useState(false);
-  const load=useCallback(async()=>{if(!admin)return;try{const[s,p,u]=await Promise.all([api.getSchoolSettings(currentSchoolId),api.getSecuritySettings(currentSchoolId),api.get('/users?limit=100')]);setSchool(s.data as Record<string,string>);setSecurity(p.data as typeof security);setUsers(rowsFrom(u));}catch(e){setError(e instanceof Error?e.message:'Unable to load settings');}},[admin,currentSchoolId]);
+  const load=useCallback(async()=>{if(!admin)return;try{const[s,p,u]=await Promise.all([api.getSchoolSettings(currentSchoolId),api.getSecuritySettings(currentSchoolId),api.get('/users?limit=100')]);const data=s.data as Record<string,string>,type=isSchoolType(data.school_type)?data.school_type:null,defaults=defaultSchoolCapabilities(type);for(const name of schoolCapabilityNames){const key=`capability_${name}`;if(data[key]===undefined)data[key]=defaults[name]?'1':'0';}setSchool(data);setSecurity(p.data as typeof security);setUsers(rowsFrom(u));}catch(e){setError(e instanceof Error?e.message:'Unable to load settings');}},[admin,currentSchoolId]);
   useEffect(()=>{void load();},[load]);
-  async function save(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');setMessage('');try{if(tab==='school'){const keys=[...schoolFields,'school_type',...brandFields];await api.updateSchoolSettings(currentSchoolId,Object.fromEntries(keys.map(key=>[key,school[key]??''])));}else await api.updateSecuritySettings(currentSchoolId,security);setMessage('Settings saved. Sign in again to apply branding everywhere.');await load();}catch(problem){setError(problem instanceof Error?problem.message:'Unable to save');}finally{setBusy(false);}}
+  async function save(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');setMessage('');try{if(tab==='school'){const keys=[...schoolFields,'school_type',...brandFields,...schoolCapabilityNames.map(name=>`capability_${name}`)];await api.updateSchoolSettings(currentSchoolId,Object.fromEntries(keys.map(key=>[key,school[key]??''])));}else await api.updateSecuritySettings(currentSchoolId,security);setMessage('Settings saved. Sign in again to apply branding and navigation defaults everywhere.');await load();}catch(problem){setError(problem instanceof Error?problem.message:'Unable to save');}finally{setBusy(false);}}
 
   return <DashboardLayout><div className="space-y-6">
     <h1 className="text-3xl font-bold">Settings</h1>
@@ -37,6 +38,7 @@ export default function Settings(){
       <div><Label htmlFor="setting-school-type">School type</Label><Select value={school.school_type??''} onValueChange={value=>setSchool(current=>({...current,school_type:value}))}><SelectTrigger id="setting-school-type"><SelectValue placeholder="Select school type"/></SelectTrigger><SelectContent>{schoolTypes.map(type=><SelectItem key={type} value={type}>{schoolTypeLabels[type]}</SelectItem>)}</SelectContent></Select><p className="mt-1 text-xs text-muted-foreground">Changes terminology and relevant defaults, never permissions.</p></div>
       {schoolFields.map(key=><div key={key}><Label htmlFor={'setting-'+key}>{key.replace(/_/g,' ')}</Label><Input id={'setting-'+key} value={school[key]??''} type={key==='email'?'email':key==='logo'?'url':'text'} required={key==='name'} onChange={event=>setSchool(current=>({...current,[key]:event.target.value}))}/></div>)}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">{brandFields.map(key=><div key={key}><Label htmlFor={'setting-'+key}>{key.replace('brand_','')} colour</Label><Input id={'setting-'+key} type="color" value={school[key]||'#5520a8'} onChange={event=>setSchool(current=>({...current,[key]:event.target.value}))}/></div>)}</div>
+      <fieldset className="space-y-2 rounded border p-4"><legend className="px-1 font-medium">Visible workflow areas</legend><p className="text-xs text-muted-foreground">School type chooses sensible defaults. These switches only personalize navigation; they never grant or remove permission.</p>{schoolCapabilityNames.map(name=>{const key=`capability_${name}`,type=isSchoolType(school.school_type)?school.school_type:null,defaults=defaultSchoolCapabilities(type),configured=school[key]===undefined?'':String(school[key]),checked=configured===''?defaults[name]:configured==='true'||configured==='1';return <label key={name} className="flex items-center gap-2"><input type="checkbox" checked={checked} onChange={event=>setSchool(current=>({...current,[key]:event.target.checked?'1':'0'}))}/>{capabilityLabels[name]}</label>;})}</fieldset>
       <p className="text-xs text-muted-foreground">Academixy remains co-branded. Custom CSS is not accepted.</p><Button disabled={busy||!school.school_type} type="submit">Save school settings</Button>
     </form>}
     {tab==='security'&&<form className="space-y-4 max-w-xl" onSubmit={save}><div><Label htmlFor="session-timeout">Maximum session age (minutes)</Label><Input id="session-timeout" type="number" min={5} max={1440} value={security.session_timeout} onChange={event=>setSecurity(current=>({...current,session_timeout:Number(event.target.value)}))}/></div><div><Label htmlFor="password-length">Minimum new password length</Label><Input id="password-length" type="number" min={10} max={128} value={security.password_min_length} onChange={event=>setSecurity(current=>({...current,password_min_length:Number(event.target.value)}))}/></div><Button disabled={busy} type="submit">Save security settings</Button></form>}

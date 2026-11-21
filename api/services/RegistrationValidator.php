@@ -36,6 +36,7 @@ final class RegistrationValidator {
         if (($data['subscription_tier'] ?? '') === 'legacy') {
             if (empty($data['organization_name'])) $errors['organization_name'] = 'Organization name is required';
             if (filter_var($data['number_of_schools'] ?? null, FILTER_VALIDATE_INT, ['options'=>['min_range'=>2,'max_range'=>10000]]) === false) $errors['number_of_schools'] = 'Enter at least two schools';
+            foreach(['group_email','group_phone','group_address','group_city','group_province'] as $field)if(trim((string)($data[$field]??''))==='')$errors[$field]=str_replace('_',' ',$field).' is required';
         }
         return $errors;
     }

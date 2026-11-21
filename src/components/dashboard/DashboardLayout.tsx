@@ -47,7 +47,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
   // Get menu items based on current view role
   const schoolType = availableSchools.find(school => school.id === currentSchoolId)?.school_type ?? user?.school_type;
-  const menuItems = getMenuItemsForRole(currentViewRole, schoolType);
+  const menuItems = getMenuItemsForRole(currentViewRole, schoolType, user?.capabilities);
 
   const toggleMenu = (label: string) => {
     setExpandedMenus((prev) =>

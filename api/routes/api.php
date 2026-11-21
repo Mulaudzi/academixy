@@ -27,6 +27,7 @@ require_once __DIR__ . '/../controllers/HealthController.php';
 require_once __DIR__ . '/../controllers/DisciplineController.php';
 require_once __DIR__ . '/../controllers/EventController.php';
 require_once __DIR__ . '/../controllers/OpportunityController.php';
+require_once __DIR__ . '/../controllers/SuggestionController.php';
 require_once __DIR__ . '/../controllers/AlumniController.php';
 require_once __DIR__ . '/../controllers/ChatController.php';
 require_once __DIR__ . '/../controllers/CommunicationController.php';
@@ -320,6 +321,7 @@ function handleRoute($method, $uri, $params) {
         'POST:opportunities' => fn($p) => (new OpportunityController())->store($p),
         'PUT:opportunities/{id}' => fn($p, $id) => (new OpportunityController())->update($id, $p),
         'DELETE:opportunities/{id}' => fn($p, $id) => (new OpportunityController())->destroy($id),
+        'POST:assist/suggestions' => fn($p) => (new SuggestionController())->suggest($p),
         
         // ==================== ALUMNI ====================
         'GET:alumni' => fn($p) => (new AlumniController())->index($p),

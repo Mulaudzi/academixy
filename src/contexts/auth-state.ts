@@ -1,6 +1,7 @@
 import {createContext} from "react";
 import type {SchoolType} from "@/lib/schoolProfile";
 import type {SchoolBranding} from '@/lib/branding';
+import type {SchoolCapabilities} from '@/lib/schoolProfile';
 export type UserRole = "developer" | "owner" | "master" | "admin" | "teacher" | "student" | "parent" | "staff" | "driver";
 
 export interface User {
@@ -13,6 +14,7 @@ export interface User {
   school_name?: string;
   school_type?: SchoolType | null;
   branding?: SchoolBranding;
+  capabilities?: SchoolCapabilities;
   avatar?: string;
 }
 

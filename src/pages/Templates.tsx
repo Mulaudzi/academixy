@@ -73,6 +73,7 @@ const Templates = () => {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<Template | null>(null);
+  const [previewTemplate, setPreviewTemplate] = useState<Template | null>(null);
   const [placeholders,setPlaceholders]=useState<Placeholder[]>([]);
   const [newTemplate, setNewTemplate] = useState<Partial<Template>>({
     name: "",
@@ -162,6 +163,15 @@ const Templates = () => {
       toast.error("Failed to delete template");
     }
   };
+
+  const handleUpdateTemplate=async()=>{
+    if(!editingTemplate||!editingTemplate.name.trim()||!editingTemplate.body.trim()||(editingTemplate.type==='email'&&!editingTemplate.subject?.trim())){toast.error('Please fill in all required fields');return;}
+    setIsSubmitting(true);
+    try{await api.updateTemplate(editingTemplate.id,{name:editingTemplate.name,type:editingTemplate.type,subject:editingTemplate.subject||'',content:editingTemplate.body,status:editingTemplate.status});toast.success('Template updated');setEditingTemplate(null);await loadTemplates();}
+    catch(error){console.error('Error updating template:',error);toast.error('Failed to update template');}
+    finally{setIsSubmitting(false);}
+  };
+  const duplicateTemplate=(template:Template)=>{setNewTemplate({name:`${template.name} copy`,type:template.type,subject:template.subject??'',body:template.body,category:template.category??'General',status:'active'});setIsAddOpen(true);};
 
   return (
     <DashboardLayout>
@@ -327,9 +337,9 @@ const Templates = () => {
                           <Button variant="ghost" size="icon"><MoreVertical className="w-4 h-4" /></Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem><Eye className="w-4 h-4 mr-2" />Preview</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => setPreviewTemplate(template)}><Eye className="w-4 h-4 mr-2" />Preview</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => setEditingTemplate(template)}><Edit className="w-4 h-4 mr-2" />Edit</DropdownMenuItem>
-                          <DropdownMenuItem><Copy className="w-4 h-4 mr-2" />Duplicate</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => duplicateTemplate(template)}><Copy className="w-4 h-4 mr-2" />Duplicate</DropdownMenuItem>
                           <DropdownMenuItem className="text-destructive" onClick={() => handleDeleteTemplate(template.id)}><Trash2 className="w-4 h-4 mr-2" />Delete</DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -346,6 +356,8 @@ const Templates = () => {
             )}
           </CardContent>
         </Card>
+        <Dialog open={!!previewTemplate} onOpenChange={open=>{if(!open)setPreviewTemplate(null);}}><DialogContent><DialogHeader><DialogTitle>{previewTemplate?.name}</DialogTitle></DialogHeader>{previewTemplate?.subject&&<p><strong>Subject:</strong> {previewTemplate.subject}</p>}<div className="whitespace-pre-wrap rounded border bg-muted/40 p-4">{previewTemplate?.body}</div><p className="text-xs text-muted-foreground">Placeholders remain visible until a real recipient is selected during sending.</p></DialogContent></Dialog>
+        <Dialog open={!!editingTemplate} onOpenChange={open=>{if(!open&&!isSubmitting)setEditingTemplate(null);}}><DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>Edit Message Template</DialogTitle></DialogHeader>{editingTemplate&&<div className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><div><Label>Name</Label><Input value={editingTemplate.name} onChange={event=>setEditingTemplate({...editingTemplate,name:event.target.value})}/></div><div><Label>Type</Label><Select value={editingTemplate.type} onValueChange={value=>setEditingTemplate({...editingTemplate,type:value as Template['type']})}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="sms">SMS</SelectItem><SelectItem value="email">Email</SelectItem></SelectContent></Select></div></div>{editingTemplate.type==='email'&&<div><Label>Subject</Label><Input value={editingTemplate.subject??''} onChange={event=>setEditingTemplate({...editingTemplate,subject:event.target.value})}/></div>}<div><Label>Message body</Label><Textarea rows={7} value={editingTemplate.body} onChange={event=>setEditingTemplate({...editingTemplate,body:event.target.value})}/><div className="mt-2 flex flex-wrap gap-2">{placeholders.map(placeholder=><Button key={placeholder.name} type="button" size="sm" variant="outline" onClick={()=>setEditingTemplate({...editingTemplate,body:`${editingTemplate.body}${editingTemplate.body?' ':''}${placeholder.token}`})}>{placeholder.token}</Button>)}</div></div><div><Label>Status</Label><Select value={editingTemplate.status} onValueChange={value=>setEditingTemplate({...editingTemplate,status:value as Template['status']})}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem></SelectContent></Select></div><div className="flex justify-end gap-2"><Button variant="outline" disabled={isSubmitting} onClick={()=>setEditingTemplate(null)}>Cancel</Button><Button disabled={isSubmitting} onClick={()=>void handleUpdateTemplate()}>{isSubmitting?'Saving…':'Save changes'}</Button></div></div>}</DialogContent></Dialog>
           </>
         )}
       </div>
