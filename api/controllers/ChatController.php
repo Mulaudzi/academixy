@@ -4,21 +4,18 @@
  */
 
 require_once __DIR__ . '/../config/db.php';
-require_once __DIR__ . '/../middleware/AuthMiddleware.php';
+require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 
 class ChatController {
     private $db;
-    private $auth;
-
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
-        $this->auth = new AuthMiddleware();
     }
 
     public function getThreads() {
-        $user = AuthMiddleware::authenticate();
+        $user = RBACMiddleware::requirePermission('chat.view');
         $schoolId = $user['school_id'] ?? null;
         
         if (!$schoolId) {
@@ -50,7 +47,7 @@ class ChatController {
     }
 
     public function getMessages($threadId, $params = []) {
-        $user = AuthMiddleware::authenticate();
+        $user = RBACMiddleware::requirePermission('chat.view');
         
         // Verify user is participant
         $stmt = $this->db->prepare("SELECT cp.id FROM chat_participants cp JOIN chat_threads ct ON ct.id=cp.thread_id WHERE cp.thread_id = ? AND cp.user_id = ? AND ct.school_id=? AND ct.is_active=TRUE");
@@ -89,7 +86,7 @@ class ChatController {
     }
 
     public function sendMessage($threadId, $data) {
-        $user = AuthMiddleware::authenticate();
+        $user = RBACMiddleware::requirePermission('chat.send');
         
         // Verify user is participant
         $stmt = $this->db->prepare("SELECT cp.id FROM chat_participants cp JOIN chat_threads ct ON ct.id=cp.thread_id WHERE cp.thread_id = ? AND cp.user_id = ? AND ct.school_id=? AND ct.is_active=TRUE");
@@ -133,7 +130,7 @@ class ChatController {
     }
 
     public function createThread($data) {
-        $user = AuthMiddleware::authenticate();
+        $user = RBACMiddleware::requirePermission('chat.send');
         if(!in_array($user['role']??'', ['admin','master','developer','teacher','staff'],true))return $this->error('Your role cannot start conversations',403);
         
         if (empty($data['participant_ids']) || !is_array($data['participant_ids'])) {
@@ -185,13 +182,13 @@ class ChatController {
     }
 
     public function eligibleParticipants() {
-        $user=AuthMiddleware::authenticate();if(!in_array($user['role']??'', ['admin','master','developer','teacher','staff'],true))return $this->error('Your role cannot start conversations',403);
+        $user=RBACMiddleware::requirePermission('chat.send');if(!in_array($user['role']??'', ['admin','master','developer','teacher','staff'],true))return $this->error('Your role cannot start conversations',403);
         $q=$this->db->prepare("SELECT DISTINCT u.id,u.first_name,u.last_name,r.role_name AS role FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.school_id=? AND u.id<>? AND u.status='active' AND r.role_name IN ('admin','teacher','staff','student') ORDER BY u.first_name,u.last_name LIMIT 200");
         $q->execute([$user['school_id'],$user['user_id']]);return ApiResponse::success($q->fetchAll());
     }
 
     public function deleteMessage($messageId) {
-        $user = AuthMiddleware::authenticate();
+        $user = RBACMiddleware::requirePermission('chat.send');
         
         $stmt = $this->db->prepare("UPDATE chat_messages SET is_deleted = TRUE WHERE id = ? AND sender_id = ?");
         $stmt->execute([$messageId, $user['user_id']]);

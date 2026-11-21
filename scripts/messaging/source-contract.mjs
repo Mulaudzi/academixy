@@ -4,10 +4,14 @@ const controller=await readFile('api/controllers/CommunicationController.php','u
 const routes=await readFile('api/routes/api.php','utf8');
 const page=await readFile('src/pages/Templates.tsx','utf8');
 const guard=await readFile('api/services/ProviderDisableGuard.php','utf8');
+const chat=await readFile('api/controllers/ChatController.php','utf8');
+const rbac=await readFile('api/middleware/RBACMiddleware.php','utf8');
 for(const permission of ['templates.view','templates.create','templates.update','templates.delete'])assert.match(controller,new RegExp(permission.replace('.','\\.')));
 assert.match(controller,/WHERE school_id = \?/);assert.match(controller,/\$user\['school_id'\]/);assert.doesNotMatch(controller,/\$data\['school_id'\]/);
 for(const route of ['GET:templates','GET:templates/placeholders','POST:templates','PUT:templates/{id}','DELETE:templates/{id}'])assert.ok(routes.includes(`'${route}'`));
 assert.match(page,/getTemplatePlaceholders/);assert.match(page,/content: newTemplate\.body/);assert.match(page,/addPlaceholder/);
 assert.match(guard,/'messaging' => 'MESSAGING_MODULE_ENABLED'/);assert.doesNotMatch(guard,/'messaging' => \[[^\]]*'templates'/s);assert.match(guard,/'messaging' => \['messaging\/send', 'communication\/bulk-send', 'credits'\]/);assert.match(guard,/campaigns\/\[\^\/\]\+\/send/);
 assert.match(routes,/GET:communication\/delivery-status/);assert.match(page,/addPlaceholder/);
+assert.match(chat,/requirePermission\('chat\.view'\)/);assert.match(chat,/requirePermission\('chat\.send'\)/);assert.match(chat,/ct\.school_id=\?/);assert.match(chat,/u\.school_id=\?/);assert.match(chat,/\['admin','master','developer','teacher','staff'\]/);
+assert.match(rbac,/'chat\.view' => \[ROLE_STAFF,/);assert.match(rbac,/'chat\.send' => \[ROLE_STAFF,/);
 console.log('messaging source contract: PASS (local communication management remains available; provider delivery remains fail-closed)');
