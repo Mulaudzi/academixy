@@ -16,10 +16,19 @@ const registration=await read('api/controllers/RegistrationController.php');
 const auth=await read('api/controllers/AuthController.php');
 const settings=await read('api/controllers/CoreSettingsController.php');
 const ui=await read('src/pages/Register.tsx');
+const settingsUi=await read('src/pages/Settings.tsx');
+const pdfReview=await read('src/components/settings/PdfOnboardingReview.tsx');
+const settingsValidator=await read('api/services/SchoolSettingsValidator.php');
 for(const [name,source,parts] of [
   ['registration',registration,['RegistrationValidator::validate','school_type']],
   ['auth',auth,['s.school_type',"SELECT s.id,s.name,s.school_type"]],
   ['settings',settings,['RegistrationValidator::SCHOOL_TYPES',"'school_type'"]],
   ['ui',ui,['schoolTypeLabels','school_type: formData.schoolType']],
 ]) for(const part of parts) if(!source.includes(part)) throw Error(`${name} is missing ${part}`);
+for(const field of ['registration_number','principal_name','student_count','year_founded','website']) {
+  if(!settings.includes(`'${field}'`)||!settingsUi.includes(field)||!pdfReview.includes(`'${field}'`)) throw Error(`Reviewed PDF school profile is missing ${field}`);
+}
+for(const guard of ['Website must be a valid http or https URL','Year founded must be between 1600 and the current year','image-only or scanned PDF']) {
+  if(!(`${settings}\n${settingsValidator}\n${pdfReview}`).includes(guard)) throw Error(`School profile guard is missing ${guard}`);
+}
 console.log('school profile source contract: PASS');

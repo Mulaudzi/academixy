@@ -2,6 +2,7 @@
 require_once __DIR__.'/../middleware/RBACMiddleware.php';
 require_once __DIR__.'/../services/ApiResponse.php';
 require_once __DIR__.'/../services/RegistrationValidator.php';
+require_once __DIR__.'/../services/SchoolSettingsValidator.php';
 class CoreSettingsController {
     public function school($id,$data=null) {
         $user=RBACMiddleware::requirePermission($data===null?'settings.view':'settings.update');
@@ -9,10 +10,10 @@ class CoreSettingsController {
         $db=getDB();
         if($data!==null){
             if(array_key_exists('school_type',$data)&&!in_array($data['school_type'],RegistrationValidator::SCHOOL_TYPES,true))return ApiResponse::error('Invalid school type',422);
-            $fields=[];$values=[];foreach(['name','email','phone','address','city','province','postal_code','logo','school_type']as$key)if(array_key_exists($key,$data)){$fields[]="`{$key}`=?";$values[]=$data[$key];}
+            $validation=SchoolSettingsValidator::validate($data);if($validation){$field=array_key_first($validation);return ApiResponse::error($validation[$field],422,['field'=>$field]);}
+            $fields=[];$values=[];foreach(['name','email','phone','address','city','province','postal_code','logo','school_type','registration_number','principal_name','student_count','year_founded','website']as$key)if(array_key_exists($key,$data)){$fields[]="`{$key}`=?";$values[]=$data[$key]===''?null:$data[$key];}
             $brand=[];foreach(['brand_primary'=>'primary','brand_secondary'=>'secondary','brand_accent'=>'accent']as$key=>$name)if(array_key_exists($key,$data)){if(!preg_match('/^#[0-9a-f]{6}$/i',(string)$data[$key]))return ApiResponse::error('Invalid '.$key,422);$brand[$name]=strtolower($data[$key]);}
             $capabilities=[];foreach(['parents','health','discipline','transport','alumni']as$name){$key='capability_'.$name;if(array_key_exists($key,$data)){if(!in_array($data[$key],[true,false,0,1,'0','1'],true))return ApiResponse::error('Invalid '.$key,422);$capabilities[$name]=(bool)(int)$data[$key];}}
-            if(array_key_exists('logo',$data)&&$data['logo']!==''&&!filter_var($data['logo'],FILTER_VALIDATE_URL))return ApiResponse::error('Logo must be a valid URL',422);
             $db->beginTransaction();
             try {
                 if($brand||$capabilities){$q=$db->prepare('SELECT settings FROM schools WHERE id=? FOR UPDATE');$q->execute([$id]);$settings=json_decode($q->fetchColumn()?:'{}',true);if($brand)$settings['branding']=array_merge($settings['branding']??[],$brand);if($capabilities)$settings['capabilities']=array_merge($settings['capabilities']??[],$capabilities);$fields[]='settings=?';$values[]=json_encode($settings,JSON_THROW_ON_ERROR);}
