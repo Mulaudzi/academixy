@@ -22,5 +22,19 @@ export const validateRegistrationField = (field: string, value: string): string 
     if (!Number.isInteger(year) || year < 1600 || year > new Date().getFullYear()) return "Enter a valid founding year";
   }
   if (field === "schoolType" && !isSchoolType(clean)) return "Select a school type";
+  const limits: Record<string, number> = {
+    schoolName: 255, city: 100, province: 100, address: 1000,
+    schoolRegistration: 100, organizationName: 255, groupCity: 100,
+    groupProvince: 100, groupAddress: 1000,
+  };
+  if (limits[field] && clean.length > limits[field]) return "Value is too long";
+  if (field === "schoolName" && clean && clean.length < 2) return "Enter a valid school name";
+  return undefined;
+};
+
+export const validateRegistrationPassword = (value: string): string | undefined => {
+  if (value.length < 10 || value.length > 1024 || !/\p{L}/u.test(value) || !/[0-9]/.test(value)) {
+    return "Use 10 to 1024 characters with at least one letter and one number";
+  }
   return undefined;
 };

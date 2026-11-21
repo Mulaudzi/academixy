@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { api, ApiError } from "@/lib/api";
 import { schoolTypeLabels, schoolTypes, type SchoolType } from "@/lib/schoolProfile";
-import { validateRegistrationField } from "@/lib/registrationValidation";
+import { validateRegistrationField, validateRegistrationPassword } from "@/lib/registrationValidation";
 
 type RegistrationType = "individual" | "group" | null;
 type Step = "type-select" | "account" | "school" | "group-schools" | "review" | "success";
@@ -119,7 +119,8 @@ const Register = () => {
       else if (validateRegistrationField("lastName", formData.lastName)) newErrors.lastName = validateRegistrationField("lastName", formData.lastName)!;
       if (!formData.email.trim()) newErrors.email = "Email is required";
       else if (validateRegistrationField("email", formData.email)) newErrors.email = validateRegistrationField("email", formData.email)!;
-      if (formData.password.length < 10) newErrors.password = "Password must be at least 10 characters";
+      const passwordError = validateRegistrationPassword(formData.password);
+      if (passwordError) newErrors.password = passwordError;
       if (formData.password !== formData.confirmPassword) newErrors.confirmPassword = "Passwords do not match";
       if (!formData.phone.trim()) newErrors.phone = "Phone number is required";
       else if (validateRegistrationField("phone", formData.phone)) newErrors.phone = validateRegistrationField("phone", formData.phone)!;
@@ -127,31 +128,40 @@ const Register = () => {
 
     if (step === "school") {
       if (!formData.schoolName.trim()) newErrors.schoolName = "School name is required";
+      else if (validateRegistrationField("schoolName", formData.schoolName)) newErrors.schoolName = validateRegistrationField("schoolName", formData.schoolName)!;
       if (!formData.schoolType) newErrors.schoolType = "School type is required";
       if (!formData.province) newErrors.province = "Province is required";
       if (!formData.city.trim()) newErrors.city = "City is required";
+      else if (validateRegistrationField("city", formData.city)) newErrors.city = validateRegistrationField("city", formData.city)!;
       if (!formData.address.trim()) newErrors.address = "Address is required";
+      else if (validateRegistrationField("address", formData.address)) newErrors.address = validateRegistrationField("address", formData.address)!;
       if (!formData.schoolPhone.trim()) newErrors.schoolPhone = "School phone is required";
       else if (validateRegistrationField("schoolPhone", formData.schoolPhone)) newErrors.schoolPhone = validateRegistrationField("schoolPhone", formData.schoolPhone)!;
       if (formData.schoolEmail && validateRegistrationField("schoolEmail", formData.schoolEmail)) newErrors.schoolEmail = validateRegistrationField("schoolEmail", formData.schoolEmail)!;
       if (!formData.principalName.trim()) newErrors.principalName = "Principal name is required";
+      else if (validateRegistrationField("principalName", formData.principalName)) newErrors.principalName = validateRegistrationField("principalName", formData.principalName)!;
       if (!formData.studentCount) newErrors.studentCount = "Expected student count is required";
+      if (formData.schoolRegistration && validateRegistrationField("schoolRegistration", formData.schoolRegistration)) newErrors.schoolRegistration = validateRegistrationField("schoolRegistration", formData.schoolRegistration)!;
     }
 
     if (step === "group-schools" && registrationType === "group") {
       if (!formData.organizationName.trim()) newErrors.organizationName = "Organization name is required";
+      else if (validateRegistrationField("organizationName", formData.organizationName)) newErrors.organizationName = validateRegistrationField("organizationName", formData.organizationName)!;
       if (!formData.schoolType) newErrors.schoolType = "Primary campus type is required";
       if (!formData.numberOfSchools || parseInt(formData.numberOfSchools) < 2) {
         newErrors.numberOfSchools = "At least 2 schools expected";
       }
       if (!formData.groupProvince) newErrors.groupProvince = "Organization province is required";
       if (!formData.groupCity.trim()) newErrors.groupCity = "Organization city is required";
+      else if (validateRegistrationField("groupCity", formData.groupCity)) newErrors.groupCity = validateRegistrationField("groupCity", formData.groupCity)!;
       if (!formData.groupAddress.trim()) newErrors.groupAddress = "Organization address is required";
+      else if (validateRegistrationField("groupAddress", formData.groupAddress)) newErrors.groupAddress = validateRegistrationField("groupAddress", formData.groupAddress)!;
       if (!formData.groupPhone.trim()) newErrors.groupPhone = "Organization phone is required";
       else if (validateRegistrationField("groupPhone", formData.groupPhone)) newErrors.groupPhone = validateRegistrationField("groupPhone", formData.groupPhone)!;
       if (!formData.groupEmail.trim()) newErrors.groupEmail = "Organization email is required";
       else if (validateRegistrationField("groupEmail", formData.groupEmail)) newErrors.groupEmail = validateRegistrationField("groupEmail", formData.groupEmail)!;
       if (!formData.principalName.trim()) newErrors.principalName = "Primary campus principal is required";
+      else if (validateRegistrationField("principalName", formData.principalName)) newErrors.principalName = validateRegistrationField("principalName", formData.principalName)!;
       if (!formData.studentCount) newErrors.studentCount = "Expected student count is required";
     }
 

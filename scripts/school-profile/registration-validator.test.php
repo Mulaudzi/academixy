@@ -4,9 +4,9 @@ require __DIR__.'/../../api/services/RegistrationValidator.php';
 function expect(bool $condition,string $message): void { if(!$condition) throw new RuntimeException($message); }
 
 $valid=[
-    'email'=>'admin@example.edu','password'=>'correct-horse-battery','first_name'=>'Nomsa','last_name'=>'Dlamini',
+    'email'=>'admin@example.edu','password'=>'correct-horse-battery-42','first_name'=>'Nomsa','last_name'=>'Dlamini',
     'phone'=>'+27 11 555 0100','subscription_tier'=>'prestige','school_name'=>'Example Academy',
-    'school_type'=>'combined','province'=>'Gauteng','principal_name'=>'Nomsa Dlamini','student_count'=>'301-500',
+    'school_type'=>'combined','province'=>'Gauteng','city'=>'Johannesburg','address'=>'1 Example Road','school_phone'=>'+27 11 555 0101','principal_name'=>'Nomsa Dlamini','student_count'=>'301-500',
     'school_email'=>'info@example.edu','website'=>'https://example.edu','year_founded'=>1998,
 ];
 expect(RegistrationValidator::validate($valid)===[],'Valid registration was rejected');
@@ -25,6 +25,15 @@ $invalid['year_founded']=1599;
 $invalid['student_count']='a lot';
 $errors=RegistrationValidator::validate($invalid);
 foreach(['school_type','email','phone','website','year_founded','student_count'] as $field) expect(isset($errors[$field]),"Missing validation error for $field");
+
+$missing=$valid;
+foreach(['city','address','school_phone'] as $field) unset($missing[$field]);
+$errors=RegistrationValidator::validate($missing);
+foreach(['city','address','school_phone'] as $field) expect(isset($errors[$field]),"Missing required-field error for $field");
+
+$weak=$valid;$weak['password']='letters-only-password';$weak['first_name']='N';$weak['email']=str_repeat('a',245).'@example.edu';
+$errors=RegistrationValidator::validate($weak);
+foreach(['password','first_name','email'] as $field) expect(isset($errors[$field]),"Missing bounded validation error for $field");
 
 $legacy=$valid;$legacy['subscription_tier']='legacy';
 $errors=RegistrationValidator::validate($legacy);
