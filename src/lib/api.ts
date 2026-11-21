@@ -699,8 +699,8 @@ class ApiService {
   }
 
   // Settings
-  async getSchoolSettings(schoolId: number) {
-    return this.request(`/settings/school/${schoolId}`);
+  async getSchoolSettings(schoolId: number, signal?: AbortSignal) {
+    return this.request(`/settings/school/${schoolId}`, {signal});
   }
 
   async updateSchoolSettings(schoolId: number, data: unknown) {
@@ -715,8 +715,8 @@ class ApiService {
     return this.request('/settings/notifications', { method: 'PUT', body: data });
   }
 
-  async getSecuritySettings(schoolId: number) {
-    return this.request(`/settings/security/${schoolId}`);
+  async getSecuritySettings(schoolId: number, signal?: AbortSignal) {
+    return this.request(`/settings/security/${schoolId}`, {signal});
   }
 
   async updateSecuritySettings(schoolId: number, data: unknown) {
