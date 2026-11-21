@@ -102,6 +102,7 @@ const BulkMessaging = () => {
   const [sendProgress, setSendProgress] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [deliveryEnabled, setDeliveryEnabled] = useState(false);
+  const [deliveryChannels, setDeliveryChannels] = useState({ sms: false, email: false });
   
   // Preview state
   const [previewRecipients, setPreviewRecipients] = useState<Recipient[]>([]);
@@ -115,6 +116,7 @@ const BulkMessaging = () => {
       try {
         const delivery=await api.getCommunicationDeliveryStatus();
         setDeliveryEnabled(delivery.data.enabled);
+        setDeliveryChannels(delivery.data.channels);
         // Load classes
         const classesRes = await api.getClasses();
         if (classesRes.success && Array.isArray(classesRes.data)) {
@@ -280,8 +282,8 @@ const BulkMessaging = () => {
   );
 
   const handleSend = async () => {
-    if (!deliveryEnabled) {
-      toast({title:"Delivery is disabled",description:"This draft is safe to review, but no external SMS or email provider is enabled.",variant:"destructive"});
+    if (!deliveryChannels[messageType]) {
+      toast({title:`${messageType === 'sms' ? 'SMS' : 'Email'} delivery is unavailable`,description:deliveryEnabled?`The ${messageType} provider is not configured. You can keep reviewing this draft, but it cannot be sent.`:"This draft is safe to review, but external delivery is not enabled.",variant:"destructive"});
       return;
     }
     if (totalRecipients === 0) {
@@ -314,6 +316,7 @@ const BulkMessaging = () => {
     setIsSending(true);
     setSendProgress(0);
 
+    let progressInterval: ReturnType<typeof setInterval> | undefined;
     try {
       // Build recipient list based on selection type
       let recipientList: { id: number; name: string; email?: string; phone?: string; type: string }[] = [];
@@ -344,7 +347,7 @@ const BulkMessaging = () => {
       }
 
       // Simulate progress while sending
-      const progressInterval = setInterval(() => {
+      progressInterval = setInterval(() => {
         setSendProgress((prev) => Math.min(prev + 10, 90));
       }, 500);
 
@@ -362,13 +365,15 @@ const BulkMessaging = () => {
       });
 
       clearInterval(progressInterval);
+      progressInterval=undefined;
       setSendProgress(100);
 
       if (response.success) {
-        const data = response.data as { sent?: number; failed?: number } | null;
+        const data = response.data as { sent?: number; failed?: number; skipped?: number; status?: 'sent'|'failed' } | null;
         toast({
-          title: "Messages Sent Successfully",
-          description: `Sent ${data?.sent || totalRecipients} ${messageType === "sms" ? "SMS" : "email"} messages. ${data?.failed || 0} failed.`,
+          title: data?.status === 'sent' ? "Messages sent" : "Delivery completed with failures",
+          description: `Sent ${data?.sent ?? 0} ${messageType === "sms" ? "SMS" : "email"} messages. ${data?.failed ?? 0} failed and ${data?.skipped ?? 0} skipped.`,
+          variant: data?.status === 'sent' ? 'default' : 'destructive',
         });
 
         // Reset form
@@ -389,6 +394,7 @@ const BulkMessaging = () => {
         variant: "destructive",
       });
     } finally {
+      if(progressInterval)clearInterval(progressInterval);
       setIsSending(false);
       setSendProgress(0);
     }
@@ -435,6 +441,7 @@ const BulkMessaging = () => {
           </Badge>
         </div>
         {!deliveryEnabled&&<div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">Message preparation, recipients and templates are available. External SMS/email delivery is not enabled yet, so you can review drafts but cannot send them.</div>}
+        {deliveryEnabled&&(!deliveryChannels.sms||!deliveryChannels.email)&&<div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">Only configured channels can send: SMS {deliveryChannels.sms?'ready':'not configured'}; email {deliveryChannels.email?'ready':'not configured'}.</div>}
 
         {/* Progress Steps */}
         <div className="flex items-center gap-2 overflow-x-auto pb-2">
@@ -964,7 +971,7 @@ const BulkMessaging = () => {
                     variant="default"
                     size="lg"
                     onClick={handleSend}
-                    disabled={isSending||!deliveryEnabled}
+                    disabled={isSending||!deliveryChannels[messageType]}
                     className="bg-primary hover:bg-primary/90"
                   >
                     {isSending ? (
@@ -972,13 +979,13 @@ const BulkMessaging = () => {
                         <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                         Sending...
                       </>
-                    ) : deliveryEnabled ? (
+                    ) : deliveryChannels[messageType] ? (
                       <>
                         <Send className="w-4 h-4 mr-2" />
                         Send to {totalRecipients} Recipients
                       </>
                     ) : (
-                      <>Delivery not enabled</>
+                      <>{messageType === 'sms' ? 'SMS' : 'Email'} delivery unavailable</>
                     )}
                   </Button>
                 </div>

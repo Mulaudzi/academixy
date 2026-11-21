@@ -20,6 +20,11 @@ for(const route of ['GET:templates','GET:templates/placeholders','POST:templates
 assert.match(page,/getTemplatePlaceholders/);assert.match(page,/content: newTemplate\.body/);assert.match(page,/addPlaceholder/);
 assert.match(guard,/'messaging' => 'MESSAGING_MODULE_ENABLED'/);assert.doesNotMatch(guard,/'messaging' => \[[^\]]*'templates'/s);assert.match(guard,/'messaging' => \['messaging\/send', 'communication\/bulk-send', 'credits'\]/);assert.match(guard,/campaigns\/\[\^\/\]\+\/send/);
 assert.match(routes,/GET:communication\/delivery-status/);assert.match(page,/addPlaceholder/);
+assert.match(guard,/deliveryReadiness/);assert.match(guard,/configuration_required/);assert.match(guard,/channelReady/);
+assert.match(controller,/ProviderDisableGuard::channelReady\(\$type\)/);assert.doesNotMatch(controller,/\$provider = 'mock'/);assert.doesNotMatch(controller,/Basic SMTP via PHP mail/);
+assert.match(controller,/getEmailService\(\)->send/);assert.match(controller,/RBACMiddleware::requirePermission\('campaigns\.send'\)/);
+assert.match(controller,/\$finalStatus = \$sentCount > 0 && \$failedCount === 0 \? 'sent' : 'failed'/);
+assert.match(controller,/'from' => \['email' => getenv\('SMTP_FROM_EMAIL'\)/);
 assert.match(chat,/requirePermission\('chat\.view'\)/);assert.match(chat,/requirePermission\('chat\.send'\)/);assert.match(chat,/ct\.school_id=\?/);assert.match(chat,/u\.school_id=\?/);assert.match(chat,/\['admin','master','developer','teacher','staff'\]/);
 for(const event of ['chat.thread_created','chat.message_sent','chat.message_deleted'])assert.ok(chat.includes(`'${event}'`));
 assert.match(chat,/ORDER BY id FOR UPDATE/);assert.match(chat,/Conversation already available/);assert.match(chat,/COUNT\(\*\) FROM chat_participants participants/);
@@ -30,7 +35,8 @@ assert.match(chat,/ct\.school_id=\? FOR UPDATE/);assert.doesNotMatch(chat,/\['me
 assert.match(rbac,/'chat\.view' => \[ROLE_STAFF,/);assert.match(rbac,/'chat\.send' => \[ROLE_STAFF,/);
 assert.doesNotMatch(modules,/messaging:\s*\[[^\]]*['"]\/communications['"]/s);assert.match(modules,/messaging:\s*\[['"]\/communications\/credits['"]\]/);
 assert.match(hub,/Draft and review only/);assert.match(hub,/getCommunicationDeliveryStatus/);assert.doesNotMatch(hub,/2,450 contacts|R 2,450 balance|89\.3% open rate/);
-assert.match(bulk,/if \(!deliveryEnabled\)/);assert.doesNotMatch(bulk,/school_id:\s*1/);assert.doesNotMatch(bulk,/allRecipients\.slice\(0, totalRecipients\)/);assert.match(bulk,/recipientList = \[\]/);
+assert.match(bulk,/if \(!deliveryChannels\[messageType\]\)/);assert.doesNotMatch(bulk,/school_id:\s*1/);assert.doesNotMatch(bulk,/allRecipients\.slice\(0, totalRecipients\)/);assert.match(bulk,/recipientList = \[\]/);
+assert.match(bulk,/deliveryChannels\[messageType\]/);assert.match(bulk,/if\(progressInterval\)clearInterval\(progressInterval\)/);assert.match(bulk,/data\?\.sent \?\? 0/);
 for(const token of ['student_name','parent_name','name','email','phone','date','time'])assert.ok(bulk.includes(`{${token}}`));
 for(const token of ['{class}','{amount}','{balance}'])assert.ok(!bulk.includes(token));
 assert.match(campaigns,/disabled=\{!deliveryEnabled\|\|sendingCampaignId!==null\|\|deletingCampaignId!==null\}/);assert.match(campaigns,/Campaign drafting and recipient preparation are available/);

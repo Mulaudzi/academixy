@@ -791,7 +791,7 @@ class ApiService {
 
   async getTemplatePlaceholders<T = unknown>() { return this.request<T>('/templates/placeholders'); }
 
-  async getCommunicationDeliveryStatus<T = {enabled:boolean;mode:'provider'|'draft_only'}>() { return this.request<T>('/communication/delivery-status'); }
+  async getCommunicationDeliveryStatus<T = {enabled:boolean;mode:'provider'|'draft_only'|'configuration_required';channels:{sms:boolean;email:boolean}}>() { return this.request<T>('/communication/delivery-status'); }
 
   async createTemplate(data: unknown) {
     return this.request('/templates', { method: 'POST', body: data });

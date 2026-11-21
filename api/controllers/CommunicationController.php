@@ -9,6 +9,7 @@ require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/ProviderDisableGuard.php';
+require_once __DIR__ . '/../config/email.php';
 
 class CommunicationController {
     private $db;
@@ -71,7 +72,7 @@ class CommunicationController {
 
     public function placeholderCatalog() {RBACMiddleware::requirePermission('templates.view');return ApiResponse::success(array_map(fn($name)=>['name'=>$name,'token'=>'{'.$name.'}'],$this->placeholderNames()));}
 
-    public function deliveryStatus() {RBACMiddleware::requirePermission('communication.view');return ApiResponse::success(['enabled'=>ProviderDisableGuard::deliveryEnabled(),'mode'=>ProviderDisableGuard::deliveryEnabled()?'provider':'draft_only']);}
+    public function deliveryStatus() {RBACMiddleware::requirePermission('communication.view');return ApiResponse::success(ProviderDisableGuard::deliveryReadiness());}
 
     private function placeholderNames(): array {return ['student_name','parent_name','name','email','phone','date','time'];}
 
@@ -127,19 +128,16 @@ class CommunicationController {
     
     // Bulk Messaging
     public function sendBulkMessage($data) {
-        $user = AuthMiddleware::authenticate();
-        if (!$user) return;
-        
-        // Check role - only admin, master, developer allowed
-        $allowedRoles = ['admin', 'master', 'developer'];
-        if (!in_array($user['role'] ?? '', $allowedRoles)) {
-            return $this->error('Access denied. Only administrators can send bulk messages.', 403);
-        }
-
-        $this->db->beginTransaction();
-
+        $user = RBACMiddleware::requirePermission('campaigns.send');
         try {
             $schoolId = (int)$user['school_id'];
+            $type = (string)($data['type'] ?? '');
+            $content = trim((string)($data['content'] ?? ''));
+            $subject = trim((string)($data['subject'] ?? ''));
+            if (!in_array($type, ['sms', 'email'], true)) return $this->error('Message type must be sms or email', 422);
+            if ($content === '' || mb_strlen($content) > 10000) return $this->error('Message content is required and must not exceed 10000 characters', 422);
+            if ($type === 'email' && ($subject === '' || mb_strlen($subject) > 255)) return $this->error('Email subject is required and must not exceed 255 characters', 422);
+            if (!ProviderDisableGuard::channelReady($type)) return $this->error(ucfirst($type).' delivery provider is not configured', 503);
             $recipients = $data['recipients'] ?? [];
             
             // Handle recipients that might be a string (like "teachers")
@@ -158,6 +156,8 @@ class CommunicationController {
                 return $this->error('No recipients specified', 400);
             }
 
+            $this->db->beginTransaction();
+
             $sql = "INSERT INTO bulk_messages (school_id, template_id, type, subject, content, recipients, recipient_count, status, created_by, bulk_code)
                     VALUES (?, ?, ?, ?, ?, ?, ?, 'sending', ?, ?)";
             
@@ -168,9 +168,9 @@ class CommunicationController {
             $stmt->execute([
                 $schoolId,
                 $data['template_id'] ?? null,
-                $data['type'],
-                $data['subject'] ?? null,
-                $data['content'],
+                $type,
+                $subject ?: null,
+                $content,
                 $recipientsJson,
                 $recipientCount,
                 $user['user_id'],
@@ -184,19 +184,19 @@ class CommunicationController {
 
             foreach ($recipients as $recipient) {
                 // Skip recipients without required contact info
-                if ($data['type'] === 'sms' && empty($recipient['phone'])) {
+                if ($type === 'sms' && empty($recipient['phone'])) {
                     $skippedCount++;
                     continue;
                 }
-                if ($data['type'] === 'email' && empty($recipient['email'])) {
+                if ($type === 'email' && empty($recipient['email'])) {
                     $skippedCount++;
                     continue;
                 }
                 
-                if ($data['type'] === 'sms') {
-                    $result = $this->sendSms($schoolId, $bulkId, $recipient, $data['content']);
+                if ($type === 'sms') {
+                    $result = $this->sendSms($schoolId, $bulkId, $recipient, $content);
                 } else {
-                    $result = $this->sendEmail($schoolId, $bulkId, $recipient, $data['subject'] ?? '', $data['content']);
+                    $result = $this->sendEmail($schoolId, $bulkId, $recipient, $subject, $content);
                 }
 
                 if ($result) {
@@ -207,18 +207,21 @@ class CommunicationController {
             }
 
             // Update bulk message
-            $stmt = $this->db->prepare("UPDATE bulk_messages SET sent_count = ?, failed_count = ?, status = 'sent', sent_at = NOW() WHERE id = ?");
-            $stmt->execute([$sentCount, $failedCount, $bulkId]);
+            $finalStatus = $sentCount > 0 && $failedCount === 0 ? 'sent' : 'failed';
+            $stmt = $this->db->prepare("UPDATE bulk_messages SET sent_count = ?, failed_count = ?, status = ?, sent_at = NOW() WHERE id = ?");
+            $stmt->execute([$sentCount, $failedCount, $finalStatus, $bulkId]);
 
             $this->db->commit();
 
             return ApiResponse::wrap(['bulk_id' => $bulkId,
                 'sent' => $sentCount,
-                'failed' => $failedCount
-            ], 'Bulk message sent');
+                'failed' => $failedCount,
+                'skipped' => $skippedCount,
+                'status' => $finalStatus,
+            ], $finalStatus === 'sent' ? 'Bulk message sent' : 'Bulk message completed with delivery failures');
 
         } catch (Exception $e) {
-            $this->db->rollBack();
+            if ($this->db->inTransaction()) $this->db->rollBack();
             return $this->error($e->getMessage(), 500);
         }
     }
@@ -367,9 +370,9 @@ class CommunicationController {
         $twilioToken = getenv('TWILIO_AUTH_TOKEN');
         $twilioFrom = getenv('TWILIO_PHONE_NUMBER');
         
-        $provider = 'mock';
-        $status = 'sent';
-        $errorMessage = null;
+        $provider = 'twilio';
+        $status = 'failed';
+        $errorMessage = 'SMS provider is not configured';
         
         if ($twilioSid && $twilioToken && $twilioFrom && !empty($recipient['phone'])) {
             // Real Twilio integration
@@ -392,10 +395,8 @@ class CommunicationController {
                 curl_close($ch);
                 
                 if ($httpCode >= 200 && $httpCode < 300) {
-                    $provider = 'twilio';
                     $status = 'sent';
                 } else {
-                    $provider = 'twilio';
                     $status = 'failed';
                     $errorMessage = $response;
                 }
@@ -428,14 +429,11 @@ class CommunicationController {
 
     private function sendEmail($schoolId, $bulkId, $recipient, $subject, $body) {
         // Check for SMTP/SendGrid credentials
-        $smtpHost = getenv('SMTP_HOST');
-        $smtpUser = getenv('SMTP_USERNAME');
-        $smtpPass = getenv('SMTP_PASSWORD');
         $sendgridKey = getenv('SENDGRID_API_KEY');
         
-        $provider = 'mock';
-        $status = 'sent';
-        $errorMessage = null;
+        $provider = $sendgridKey ? 'sendgrid' : 'smtp';
+        $status = 'failed';
+        $errorMessage = 'Email provider is not configured';
         
         $processedBody = $this->processMessagePlaceholders($body, $recipient);
         $processedSubject = $this->processMessagePlaceholders($subject, $recipient);
@@ -448,7 +446,7 @@ class CommunicationController {
                     'personalizations' => [
                         ['to' => [['email' => $recipient['email'], 'name' => $recipient['name'] ?? '']]]
                     ],
-                    'from' => ['email' => 'noreply@academixy.com', 'name' => 'Academixy'],
+                    'from' => ['email' => getenv('SMTP_FROM_EMAIL'), 'name' => getenv('SMTP_FROM_NAME') ?: 'Academixy'],
                     'subject' => $processedSubject,
                     'content' => [['type' => 'text/html', 'value' => nl2br($processedBody)]]
                 ];
@@ -478,11 +476,10 @@ class CommunicationController {
                 $status = 'failed';
                 $errorMessage = $e->getMessage();
             }
-        } elseif ($smtpHost && $smtpUser && !empty($recipient['email'])) {
-            // Basic SMTP via PHP mail() or socket - simplified
-            $provider = 'smtp';
-            // In production, use PHPMailer or similar
-            $status = 'sent';
+        } elseif (ProviderDisableGuard::channelReady('email') && !empty($recipient['email'])) {
+            $result = getEmailService()->send($recipient['email'], $processedSubject, nl2br(htmlspecialchars($processedBody, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')));
+            $status = !empty($result['success']) ? 'sent' : 'failed';
+            $errorMessage = $status === 'sent' ? null : (string)($result['message'] ?? 'SMTP delivery failed');
         }
         
         // Log to database

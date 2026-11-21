@@ -5,6 +5,10 @@ foreach (['FINANCE_MODULE_ENABLED', 'PAYROLL_MODULE_ENABLED', 'MESSAGING_MODULE_
     putenv($flag . '=false');
 }
 ProviderDisableGuard::assertLaunchPolicy();
+$readiness = ProviderDisableGuard::deliveryReadiness();
+if ($readiness['enabled'] || $readiness['mode'] !== 'draft_only' || $readiness['channels']['sms'] || $readiness['channels']['email']) {
+    throw new RuntimeException('Disabled messaging did not remain draft-only');
+}
 
 foreach (['templates','templates/placeholders','contacts','contact-groups','campaigns','campaigns/42','campaigns/42/prepare-recipients','logs/sms','logs/email','chat/threads','messages/unread','communication/delivery-status'] as $uri) {
     if (ProviderDisableGuard::blockedModule($uri) !== null) throw new RuntimeException("Local communication route was blocked: {$uri}");
@@ -27,5 +31,22 @@ foreach (['FINANCE_MODULE_ENABLED', 'PAYROLL_MODULE_ENABLED', 'MESSAGING_MODULE_
     }
     putenv($flag . '=false');
 }
+
+putenv('MESSAGING_MODULE_ENABLED=true');
+foreach (['TWILIO_ACCOUNT_SID','TWILIO_AUTH_TOKEN','TWILIO_PHONE_NUMBER','SENDGRID_API_KEY','SMTP_HOST','SMTP_USERNAME','SMTP_PASSWORD','SMTP_FROM_EMAIL'] as $flag) putenv($flag . '=');
+$readiness = ProviderDisableGuard::deliveryReadiness();
+if (!$readiness['enabled'] || $readiness['mode'] !== 'configuration_required' || ProviderDisableGuard::channelReady('sms') || ProviderDisableGuard::channelReady('email')) {
+    throw new RuntimeException('Missing provider credentials did not fail closed');
+}
+putenv('TWILIO_ACCOUNT_SID=test-sid');
+putenv('TWILIO_AUTH_TOKEN=test-token');
+putenv('TWILIO_PHONE_NUMBER=+10000000000');
+if (!ProviderDisableGuard::channelReady('sms') || ProviderDisableGuard::channelReady('email')) throw new RuntimeException('SMS readiness was not channel-specific');
+putenv('SENDGRID_API_KEY=test-key');
+putenv('SMTP_FROM_EMAIL=noreply@example.invalid');
+$readiness = ProviderDisableGuard::deliveryReadiness();
+if ($readiness['mode'] !== 'provider' || !ProviderDisableGuard::channelReady('email')) throw new RuntimeException('Configured provider was not reported ready');
+
+foreach (['FINANCE_MODULE_ENABLED','PAYROLL_MODULE_ENABLED','MESSAGING_MODULE_ENABLED','TWILIO_ACCOUNT_SID','TWILIO_AUTH_TOKEN','TWILIO_PHONE_NUMBER','SENDGRID_API_KEY','SMTP_HOST','SMTP_USERNAME','SMTP_PASSWORD','SMTP_FROM_EMAIL'] as $flag) putenv($flag . '=');
 
 echo "Provider-disable guard tests passed\n";

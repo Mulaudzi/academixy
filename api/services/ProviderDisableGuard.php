@@ -64,6 +64,53 @@ final class ProviderDisableGuard
         return self::configuration()['messaging'];
     }
 
+    /**
+     * Report provider readiness without returning credential values.
+     * The launch flag and provider configuration are separate gates: enabling
+     * messaging must never silently turn a missing provider into a fake send.
+     */
+    public static function deliveryReadiness(): array
+    {
+        $moduleEnabled = self::deliveryEnabled();
+        $smsConfigured = self::hasValues([
+            'TWILIO_ACCOUNT_SID',
+            'TWILIO_AUTH_TOKEN',
+            'TWILIO_PHONE_NUMBER',
+        ]);
+        $sendGridConfigured = self::hasValues(['SENDGRID_API_KEY', 'SMTP_FROM_EMAIL']);
+        $smtpConfigured = self::hasValues([
+            'SMTP_HOST',
+            'SMTP_USERNAME',
+            'SMTP_PASSWORD',
+            'SMTP_FROM_EMAIL',
+        ]);
+
+        return [
+            'enabled' => $moduleEnabled,
+            'mode' => !$moduleEnabled
+                ? 'draft_only'
+                : (($smsConfigured || $sendGridConfigured || $smtpConfigured) ? 'provider' : 'configuration_required'),
+            'channels' => [
+                'sms' => $moduleEnabled && $smsConfigured,
+                'email' => $moduleEnabled && ($sendGridConfigured || $smtpConfigured),
+            ],
+        ];
+    }
+
+    public static function channelReady(string $channel): bool
+    {
+        $readiness = self::deliveryReadiness();
+        return (bool)($readiness['channels'][$channel] ?? false);
+    }
+
+    private static function hasValues(array $names): bool
+    {
+        foreach ($names as $name) {
+            if (trim((string)(getenv($name) ?: '')) === '') return false;
+        }
+        return true;
+    }
+
     private static function deny(string $module): void
     {
         http_response_code(503);
