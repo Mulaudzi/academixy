@@ -11,6 +11,7 @@ const csvTemplateParity=importResources.every(resource=>{
 });
 const checks=[
  ['template lifecycle actions are wired',templates.includes('handleUpdateTemplate')&&templates.includes('setPreviewTemplate(template)')&&templates.includes('duplicateTemplate(template)')&&templates.includes('deleteTemplate(id)')],
+ ['template saves freeze their submitted modal',templates.includes('else if(!isSubmitting)setIsAddOpen(false)')&&templates.includes('isAddOpen&&!isSubmitting')&&templates.match(/<fieldset disabled=\{isSubmitting\}/g)?.length===2],
  ['workbook validates all sheets before committing',workbook.includes('All sections passed server validation')&&workbook.indexOf('for(const resource of resources)')<workbook.indexOf('async function commit()')],
  ['workbook reuses idempotent sheet tokens',workbook.includes("'Idempotency-Key':item.token")&&workbook.includes('/operations/${item.token}')],
  ['all supported directories accept reviewed CSV',workbook.includes('Single CSV directory')&&workbook.includes('accept=".csv,text/csv"')&&workbook.includes('previewCsv')&&workbook.includes('new Map([[csvResource')],
