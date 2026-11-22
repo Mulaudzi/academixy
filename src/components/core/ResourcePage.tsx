@@ -60,11 +60,12 @@ function ScopedResourcePage({ title, endpoint, fields, columns, editRoles = ['de
   const mutating = mutation!==null;
   const ownSaving = saving&&saveLease.current===formLease.current;
   const ownSavePending = ()=>currentMutation()==='save'&&saveLease.current===formLease.current;
+  const suggestionResource=endpoint.replace(/^\//,'').replace(/[^a-z_-]/g,''),suggestionsEnabled=['tasks','events','opportunities','assignments','subjects','transportroutes'].includes(suggestionResource);
   const applySuggestion = useCallback((field:string,value:string)=>{
     if(currentMutation())return;
     setValues(previous=>({...previous,[field]:value}));
   },[currentMutation]);
-  const suggestion = useSuggestionShortcut(endpoint.replace(/^\//,''),values,applySuggestion,open&&!mutating);
+  const suggestion = useSuggestionShortcut(suggestionResource,values,applySuggestion,open&&!mutating&&suggestionsEnabled);
   function changeValue(key:string,value:string){
     if(ownSavePending())return;
     setValues(previous=>({...previous,[key]:value}));

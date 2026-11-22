@@ -5,9 +5,11 @@ require_once __DIR__.'/../services/ApiResponse.php';
 
 class SuggestionController {
     private const FIELDS=['title','description','eligibility','notes','remarks','subject','content'];
+    private const RESOURCE_FIELDS=['tasks'=>['title','description'],'events'=>['title','description'],'opportunities'=>['title','description','eligibility'],'assignments'=>['title','description'],'message-template'=>['subject','content'],'campaign'=>['subject','content'],'subjects'=>['description'],'transportroutes'=>['description']];
     public function suggest(array $data): array {
         $actor=RBACMiddleware::requirePermission('assist.suggest');$field=(string)($data['field']??'');$resource=preg_replace('/[^a-z_-]/','',(string)($data['resource']??''));
         if(!in_array($field,self::FIELDS,true))return ApiResponse::error('Suggestions are not available for this field',422);
+        if(!in_array($field,self::RESOURCE_FIELDS[$resource]??[],true))return ApiResponse::error('Suggestions are not available for this workflow field',422);
         $draft=$data['draft']??[];if(!is_array($draft)||count($draft)>50)return ApiResponse::error('Invalid suggestion context',422);
         $context=[];foreach($draft as $key=>$value)if(is_string($key)&&is_scalar($value)&&in_array($key,['title','category','type','status','grade','subject','description'],true))$context[$key]=mb_substr(trim((string)$value),0,300);
         $db=getDB();$q=$db->prepare('SELECT name,school_type FROM schools WHERE id=?');$q->execute([$actor['school_id']]);$school=$q->fetch(PDO::FETCH_ASSOC);
