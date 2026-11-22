@@ -38,8 +38,8 @@ class CommunicationController {
         $actor=RBACMiddleware::requirePermission('templates.create');
         $validated=$this->validateTemplate($data);if(isset($validated['error']))return $this->error($validated['error'],422);
 
-        $sql = "INSERT INTO message_templates (school_id, name, type, category, subject, content, variables, created_by, template_code)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        $sql = "INSERT INTO message_templates (school_id, name, type, category, subject, content, variables, is_active, created_by, template_code)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $variables = json_encode($validated['variables'],JSON_THROW_ON_ERROR);
@@ -52,6 +52,7 @@ class CommunicationController {
             $validated['subject'],
             $validated['content'],
             $variables,
+            $validated['status']==='active'?1:0,
             $actor['user_id'],
             $templateCode
         ]);

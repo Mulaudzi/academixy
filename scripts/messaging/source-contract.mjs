@@ -32,9 +32,9 @@ assert.match(controller,/MessageTemplateValidator::validate/);assert.match(templ
 for(const permission of ['templates.view','templates.create','templates.update','templates.delete'])assert.match(controller,new RegExp(permission.replace('.','\\.')));
 assert.match(controller,/WHERE school_id = \?/);assert.match(controller,/\$user\['school_id'\]/);assert.doesNotMatch(controller,/\$data\['school_id'\]/);
 for(const route of ['GET:templates','GET:templates/placeholders','POST:templates','PUT:templates/{id}','DELETE:templates/{id}'])assert.ok(routes.includes(`'${route}'`));
-assert.match(page,/getTemplatePlaceholders/);assert.match(page,/content: newTemplate\.body/);assert.match(page,/addPlaceholder/);
+assert.match(page,/getTemplatePlaceholders/);assert.match(page,/content: newTemplate\.body/);assert.match(page,/addPlaceholder/);assert.match(page,/const scope=JSON\.stringify\(\[user\?\.id\?\?null,currentSchoolId\?\?user\?\.school_id\?\?null,user\?\.role\?\?'',token\]\)/);assert.match(page,/<ScopedTemplates key=\{scope\}/);
 assert.ok((page.match(/error instanceof Error \? error\.message/g)||[]).length>=2,'template mutations must surface server validation errors');
-assert.match(controller,/SELECT id,template_code AS entity_code,name,type,category/);assert.match(controller,/INSERT INTO message_templates \(school_id, name, type, category/);assert.match(controller,/SET name=\?,type=\?,category=\?/);
+assert.match(controller,/SELECT id,template_code AS entity_code,name,type,category/);assert.match(controller,/INSERT INTO message_templates \(school_id, name, type, category, subject, content, variables, is_active/);assert.match(controller,/\$validated\['status'\]===\s*'active'\?1:0/);assert.match(controller,/SET name=\?,type=\?,category=\?/);
 assert.match(page,/category:editingTemplate\.category\?\?'General'/);assert.match(page,/value=\{editingTemplate\.category\?\?'General'\}/);
 assert.match(guard,/'messaging' => 'MESSAGING_MODULE_ENABLED'/);assert.doesNotMatch(guard,/'messaging' => \[[^\]]*'templates'/s);assert.match(guard,/'messaging' => \['messaging\/send', 'communication\/bulk-send', 'credits'\]/);assert.match(guard,/campaigns\/\[\^\/\]\+\/send/);
 assert.match(routes,/GET:communication\/delivery-status/);assert.match(page,/addPlaceholder/);

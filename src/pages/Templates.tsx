@@ -51,6 +51,7 @@ import { toast } from "sonner";
 import api from "@/lib/api";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {useSuggestionShortcut} from '@/hooks/useSuggestionShortcut';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface Template {
   id: number;
@@ -66,7 +67,7 @@ interface Template {
 }
 type Placeholder={name:string;token:string};
 
-const Templates = () => {
+const ScopedTemplates = () => {
   const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -370,6 +371,13 @@ const Templates = () => {
       </div>
     </DashboardLayout>
   );
+};
+
+const Templates = () => {
+  const {user,currentSchoolId,isLoading}=useAuth();
+  const token=api.getToken();
+  const scope=JSON.stringify([user?.id??null,currentSchoolId??user?.school_id??null,user?.role??'',token]);
+  return user&&token&&!isLoading?<ScopedTemplates key={scope}/>:null;
 };
 
 export default Templates;
