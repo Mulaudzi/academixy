@@ -3,9 +3,9 @@ import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
 
-const blockPrivatePreviewPaths = () => ({
-  name: "academixy-preview-private-paths",
-  configurePreviewServer(server: { middlewares: { use: (handler: (request: { url?: string }, response: { statusCode: number; end: () => void }, next: () => void) => void) => void } }) {
+type MiddlewareServer = { middlewares: { use: (handler: (request: { url?: string }, response: { statusCode: number; end: () => void }, next: () => void) => void) => void } };
+const blockPrivatePaths = () => {
+  const install = (server: MiddlewareServer) => {
     server.middlewares.use((request, response, next) => {
       const pathname = new URL(request.url || '/', 'http://127.0.0.1').pathname;
       if (/^\/(?:storage|config)(?:\/|$)/.test(pathname) || /^\/\.env(?:\.|$)/.test(pathname)) {
@@ -15,8 +15,13 @@ const blockPrivatePreviewPaths = () => ({
       }
       next();
     });
-  },
-});
+  };
+  return {
+    name: "academixy-private-paths",
+    configureServer: install,
+    configurePreviewServer: install,
+  };
+};
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
@@ -45,7 +50,7 @@ export default defineConfig(({ mode }) => ({
       },
     },
   },
-  plugins: [react(), blockPrivatePreviewPaths(), mode === "development" && componentTagger()].filter(Boolean),
+  plugins: [react(), blockPrivatePaths(), mode === "development" && componentTagger()].filter(Boolean),
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),
