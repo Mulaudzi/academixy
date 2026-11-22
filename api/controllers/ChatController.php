@@ -43,6 +43,17 @@ class ChatController {
             $pStmt = $this->db->prepare("SELECT u.id, u.first_name, u.last_name, u.avatar FROM users u INNER JOIN chat_participants cp ON u.id = cp.user_id WHERE cp.thread_id = ? AND u.school_id=?");
             $pStmt->execute([$thread['id'],$schoolId]);
             $thread['participants'] = $pStmt->fetchAll(PDO::FETCH_ASSOC);
+            $thread['id'] = (int)$thread['id'];
+            $thread['unread_count'] = (int)$thread['unread_count'];
+            $thread['participants_count'] = count($thread['participants']);
+            if (trim((string)($thread['name'] ?? '')) === '') {
+                $otherNames = [];
+                foreach ($thread['participants'] as $participant) {
+                    if ((int)$participant['id'] === (int)$user['user_id']) continue;
+                    $otherNames[] = trim($participant['first_name'] . ' ' . $participant['last_name']);
+                }
+                $thread['name'] = $otherNames ? implode(', ', $otherNames) : 'Conversation';
+            }
         }
 
         return ApiResponse::wrap($threads, 'chats');
@@ -58,7 +69,7 @@ class ChatController {
             return $this->error('Access denied', 403);
         }
 
-        $limit = isset($params['limit']) ? min((int)$params['limit'], 100) : 50;
+        $limit = isset($params['limit']) ? max(1, min((int)$params['limit'], 100)) : 50;
         $before = isset($params['before']) ? (int)$params['before'] : null;
 
         $where = "WHERE thread_id = ? AND is_deleted = FALSE";
@@ -69,16 +80,25 @@ class ChatController {
             $bindParams[] = $before;
         }
 
-        $sql = "SELECT cm.*, u.first_name, u.last_name, u.avatar
+        $sql = "SELECT cm.id,cm.thread_id,cm.sender_id,cm.message AS content,cm.attachment,cm.attachment_type,cm.reply_to_id,cm.created_at,
+                       TRIM(CONCAT(u.first_name,' ',u.last_name)) AS sender_name,u.avatar,
+                       COALESCE((SELECT r.role_name FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=cm.sender_id ORDER BY r.id LIMIT 1),'user') AS sender_role,
+                       EXISTS(SELECT 1 FROM chat_participants seen WHERE seen.thread_id=cm.thread_id AND seen.user_id<>cm.sender_id AND seen.last_read_at>=cm.created_at) AS `read`
                 FROM chat_messages cm
-                LEFT JOIN users u ON cm.sender_id = u.id
+                LEFT JOIN users u ON cm.sender_id = u.id AND u.school_id = ?
                 {$where}
                 ORDER BY cm.created_at DESC
                 LIMIT {$limit}";
         
         $stmt = $this->db->prepare($sql);
-        $stmt->execute($bindParams);
+        $stmt->execute(array_merge([$user['school_id']],$bindParams));
         $messages = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($messages as &$message) {
+            $message['id'] = (int)$message['id'];
+            $message['thread_id'] = (int)$message['thread_id'];
+            $message['sender_id'] = (int)$message['sender_id'];
+            $message['read'] = (bool)$message['read'];
+        }
 
         // Mark as read
         $stmt = $this->db->prepare("UPDATE chat_participants SET last_read_at = NOW() WHERE thread_id = ? AND user_id = ?");
@@ -129,9 +149,18 @@ class ChatController {
             (new DomainEventService($this->db))->append((int)$user['school_id'],(int)$user['user_id'],'chat_message',(string)$messageId,'chat.message_sent',['message_id'=>(string)$messageId,'thread_id'=>(string)$threadId],"chat-message:{$messageId}:sent");
 
             // Get the message
-            $stmt = $this->db->prepare("SELECT cm.*, u.first_name, u.last_name, u.avatar FROM chat_messages cm LEFT JOIN users u ON cm.sender_id = u.id WHERE cm.id = ?");
-            $stmt->execute([$messageId]);
+            $stmt = $this->db->prepare("SELECT cm.id,cm.thread_id,cm.sender_id,cm.message AS content,cm.attachment,cm.attachment_type,cm.reply_to_id,cm.created_at,
+                TRIM(CONCAT(u.first_name,' ',u.last_name)) AS sender_name,u.avatar,
+                COALESCE((SELECT r.role_name FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=cm.sender_id ORDER BY r.id LIMIT 1),'user') AS sender_role,
+                FALSE AS `read` FROM chat_messages cm LEFT JOIN users u ON cm.sender_id=u.id AND u.school_id=? WHERE cm.id=?");
+            $stmt->execute([$user['school_id'],$messageId]);
             $message = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($message) {
+                $message['id'] = (int)$message['id'];
+                $message['thread_id'] = (int)$message['thread_id'];
+                $message['sender_id'] = (int)$message['sender_id'];
+                $message['read'] = false;
+            }
 
             $this->db->commit();return ApiResponse::wrap($message, 'chats');
         }

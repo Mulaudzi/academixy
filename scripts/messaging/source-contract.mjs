@@ -61,6 +61,8 @@ for(const guard of ['Message must be text of at most 10000 characters','Reply ta
 for(const guard of ['if(!id||isCreatingThread)return','if(!isCreatingThread)setNewThreadOpen(open)','<fieldset disabled={isCreatingThread}'])assert.ok(chatPanel.includes(guard));
 assert.match(apiHooks,/messagesRequest\.current\?\.abort\(\)/);assert.match(apiHooks,/messagesRequest\.current===controller/);
 assert.match(chat,/ct\.school_id=\? FOR UPDATE/);assert.doesNotMatch(chat,/\['message_id'[^\n]*(message_text|content|body|attachment)/);
+for(const field of ['cm.message AS content','AS sender_name','AS sender_role','participants_count'])assert.ok(chat.includes(field),`Chat API contract is missing ${field}`);
+assert.match(chat,/\$thread\['name'\] = \$otherNames \? implode/);assert.match(chat,/u\.school_id = \?/);
 assert.match(rbac,/'chat\.view' => \[ROLE_STAFF,/);assert.match(rbac,/'chat\.send' => \[ROLE_STAFF,/);
 assert.doesNotMatch(modules,/messaging:\s*\[[^\]]*['"]\/communications['"]/s);assert.match(modules,/messaging:\s*\[['"]\/communications\/credits['"]\]/);
 assert.match(hub,/Draft and review only/);assert.match(hub,/getCommunicationDeliveryStatus/);assert.doesNotMatch(hub,/2,450 contacts|R 2,450 balance|89\.3% open rate/);
