@@ -3,16 +3,19 @@ require_once __DIR__.'/../middleware/RBACMiddleware.php';
 require_once __DIR__.'/../services/ApiResponse.php';
 require_once __DIR__.'/../services/RegistrationValidator.php';
 require_once __DIR__.'/../services/SchoolSettingsValidator.php';
+require_once __DIR__.'/../services/SchoolLogoPolicy.php';
+require_once __DIR__.'/../services/UploadPathService.php';
 class CoreSettingsController {
     public function school($id,$data=null) {
         $user=RBACMiddleware::requirePermission($data===null?'settings.view':'settings.update');
         if((int)$id!==(int)$user['school_id'])return ApiResponse::error('School access denied',403);
         $db=getDB();
         if($data!==null){
+            if(array_key_exists('logo',$data))return ApiResponse::error('Use the dedicated school logo upload',422,['field'=>'logo']);
             if(array_key_exists('school_type',$data)&&!in_array($data['school_type'],RegistrationValidator::SCHOOL_TYPES,true))return ApiResponse::error('Invalid school type',422);
             $validation=SchoolSettingsValidator::validate($data);if($validation){$field=array_key_first($validation);return ApiResponse::error($validation[$field],422,['field'=>$field]);}
             if(($data['registration_number']??'')!==''){$q=$db->prepare('SELECT id FROM schools WHERE registration_number=? AND id<>?');$q->execute([$data['registration_number'],$id]);if($q->fetchColumn())return ApiResponse::error('School registration number is already registered',409,['field'=>'registration_number']);}
-            $fields=[];$values=[];foreach(['name','email','phone','address','city','province','postal_code','logo','school_type','registration_number','principal_name','student_count','year_founded','website']as$key)if(array_key_exists($key,$data)){$fields[]="`{$key}`=?";$values[]=$data[$key]===''?null:$data[$key];}
+            $fields=[];$values=[];foreach(['name','email','phone','address','city','province','postal_code','school_type','registration_number','principal_name','student_count','year_founded','website']as$key)if(array_key_exists($key,$data)){$fields[]="`{$key}`=?";$values[]=$data[$key]===''?null:$data[$key];}
             $brand=[];foreach(['brand_primary'=>'primary','brand_secondary'=>'secondary','brand_accent'=>'accent']as$key=>$name)if(array_key_exists($key,$data)){if(!preg_match('/^#[0-9a-f]{6}$/i',(string)$data[$key]))return ApiResponse::error('Invalid '.$key,422);$brand[$name]=strtolower($data[$key]);}
             $capabilities=[];foreach(['parents','health','discipline','transport','alumni']as$name){$key='capability_'.$name;if(array_key_exists($key,$data)){if(!in_array($data[$key],[true,false,0,1,'0','1'],true))return ApiResponse::error('Invalid '.$key,422);$capabilities[$name]=(bool)(int)$data[$key];}}
             $db->beginTransaction();
@@ -25,6 +28,41 @@ class CoreSettingsController {
                 throw $e;
             }}
         $q=$db->prepare('SELECT * FROM schools WHERE id=?');$q->execute([$id]);$school=$q->fetch();$settings=json_decode($school['settings']?:'{}',true);foreach(($settings['branding']??[])as$key=>$value)$school['brand_'.$key]=$value;foreach(($settings['capabilities']??[])as$key=>$value)$school['capability_'.$key]=(bool)$value;return ApiResponse::success($school);
+    }
+    public function uploadLogo($id,$data) {
+        $actor=RBACMiddleware::requirePermission('settings.update');
+        if((int)$id!==(int)$actor['school_id'])return ApiResponse::error('School access denied',403);
+        try{$logo=SchoolLogoPolicy::inspect($_FILES['file']??[]);}catch(LengthException $error){return ApiResponse::error($error->getMessage(),413);}catch(InvalidArgumentException|DomainException $error){return ApiResponse::error($error->getMessage(),422);}
+        $source=@imagecreatefromstring(file_get_contents($logo['path']));
+        if(!$source)return ApiResponse::error('School logo cannot be decoded',422);
+        $scale=min(1,SchoolLogoPolicy::OUTPUT_DIMENSION/$logo['width'],SchoolLogoPolicy::OUTPUT_DIMENSION/$logo['height']);$width=max(1,(int)round($logo['width']*$scale));$height=max(1,(int)round($logo['height']*$scale));
+        $image=imagecreatetruecolor($width,$height);imagealphablending($image,false);imagesavealpha($image,true);$transparent=imagecolorallocatealpha($image,0,0,0,127);imagefilledrectangle($image,0,0,$width,$height,$transparent);imagecopyresampled($image,$source,0,0,0,0,$width,$height,$logo['width'],$logo['height']);imagedestroy($source);
+        $db=getDB();$paths=new UploadPathService($db);$newPath=null;$oldPath=null;$commitAttempted=false;
+        try{
+            if($db->inTransaction())throw new RuntimeException('School logo upload requires its own transaction');
+            $db->beginTransaction();$q=$db->prepare('SELECT logo FROM schools WHERE id=? FOR UPDATE');$q->execute([$id]);$oldUrl=$q->fetchColumn();if($oldUrl===false){$db->rollBack();return ApiResponse::error('School not found',404);}
+            $old=$this->managedLogo($db,(int)$id,(string)$oldUrl,true);
+            $directory=$paths->getUploadPath($id,'school',$id,'branding');$paths->ensureDirectoryExists($directory);$filename='school_logo_'.bin2hex(random_bytes(16)).'.png';$newPath=$directory.DIRECTORY_SEPARATOR.$filename;
+            if(!imagepng($image,$newPath,6))throw new RuntimeException('School logo encoding failed');chmod($newPath,0600);$size=filesize($newPath);$relative=$paths->getRelativePath($directory,$filename);
+            $quota=$paths->getUploadQuota($actor['user_id']);if($quota['total_uploaded_mb']*1048576-(int)($old['file_size']??0)+$size>500*1048576){$db->rollBack();unlink($newPath);$newPath=null;return ApiResponse::error('Upload quota exceeded',413);}
+            $paths->saveFileMetadata($id,$actor['user_id'],'school',$id,'branding','school-logo.png',$relative,$size,'image/png','public');$fileId=(int)$db->lastInsertId();$url='/api/branding/schools/'.(int)$id.'/logo/'.$fileId;
+            $db->prepare('UPDATE schools SET logo=?,updated_at=NOW() WHERE id=?')->execute([$url,$id]);
+            if($old){$db->prepare('UPDATE uploaded_files SET deleted_at=NOW() WHERE id=? AND school_id=?')->execute([$old['id'],$id]);$oldPath=$paths->resolveStoredFile($old['file_path']);}
+            $paths->logFileAccess($fileId,$actor['user_id'],$id,'school_logo_uploaded',$_SERVER['REMOTE_ADDR']??null,$_SERVER['HTTP_USER_AGENT']??null);
+            $commitAttempted=true;if(!$db->commit())throw new RuntimeException('School logo commit was not confirmed');$newPath=null;if($oldPath&&!@unlink($oldPath))error_log('Obsolete managed school logo could not be removed');
+            return ApiResponse::success(['url'=>$url,'width'=>$width,'height'=>$height,'size'=>$size],'School logo saved',201);
+        }catch(Throwable $error){$rolledBack=false;try{if($db->inTransaction())$rolledBack=$db->rollBack();}catch(Throwable $rollbackError){error_log('School logo rollback could not be confirmed');}$uncertain=$commitAttempted||($newPath!==null&&!$rolledBack);if($newPath&&!$commitAttempted&&$rolledBack&&is_file($newPath)&&!@unlink($newPath))$uncertain=true;if($uncertain){error_log('School logo outcome could not be confirmed; bytes retained');return ApiResponse::error('We could not confirm whether the school logo was saved. Reload branding before trying again.',503,['outcome'=>'OUTCOME_UNKNOWN']);}error_log('School logo could not be saved');return ApiResponse::error('School logo could not be saved',500);
+        }finally{imagedestroy($image);}
+    }
+    public function deleteLogo($id) {
+        $actor=RBACMiddleware::requirePermission('settings.update');if((int)$id!==(int)$actor['school_id'])return ApiResponse::error('School access denied',403);$db=getDB();$paths=new UploadPathService($db);$oldPath=null;$commitAttempted=false;
+        try{if($db->inTransaction())throw new RuntimeException('School logo removal requires its own transaction');$db->beginTransaction();$q=$db->prepare('SELECT logo FROM schools WHERE id=? FOR UPDATE');$q->execute([$id]);$oldUrl=$q->fetchColumn();if($oldUrl===false){$db->rollBack();return ApiResponse::error('School not found',404);}$old=$this->managedLogo($db,(int)$id,(string)$oldUrl,true);$db->prepare('UPDATE schools SET logo=NULL,updated_at=NOW() WHERE id=?')->execute([$id]);if($old){$db->prepare('UPDATE uploaded_files SET deleted_at=NOW() WHERE id=? AND school_id=?')->execute([$old['id'],$id]);$oldPath=$paths->resolveStoredFile($old['file_path']);}$commitAttempted=true;if(!$db->commit())throw new RuntimeException('School logo removal commit was not confirmed');if($oldPath&&!@unlink($oldPath))error_log('Removed managed school logo bytes could not be deleted');return ApiResponse::success(['url'=>null],'School logo removed');}catch(Throwable $error){try{if($db->inTransaction())$db->rollBack();}catch(Throwable $rollbackError){error_log('School logo removal rollback could not be confirmed');}if($commitAttempted){error_log('School logo removal outcome could not be confirmed; bytes retained');return ApiResponse::error('We could not confirm whether the school logo was removed. Reload branding before trying again.',503,['outcome'=>'OUTCOME_UNKNOWN']);}error_log('School logo could not be removed');return ApiResponse::error('School logo could not be removed',500);}
+    }
+    public function logo($id,$fileId) {
+        if(!ctype_digit((string)$id)||!ctype_digit((string)$fileId)){http_response_code(404);exit;}$db=getDB();$url='/api/branding/schools/'.(int)$id.'/logo/'.(int)$fileId;$q=$db->prepare("SELECT f.* FROM uploaded_files f JOIN schools s ON s.id=f.entity_id AND s.logo=? WHERE f.id=? AND f.school_id=? AND f.entity_type='school' AND f.entity_id=? AND f.file_category='branding' AND f.access_level='public' AND f.mime_type='image/png' AND f.deleted_at IS NULL");$q->execute([$url,$fileId,$id,$id]);$file=$q->fetch(PDO::FETCH_ASSOC);if(!$file){http_response_code(404);exit;}$path=(new UploadPathService($db))->resolveStoredFile($file['file_path']);if(!$path){http_response_code(404);exit;}while(ob_get_level()>0)ob_end_clean();header('Content-Type: image/png');header('Content-Length: '.filesize($path));header('Content-Disposition: inline; filename="school-logo.png"');header('X-Content-Type-Options: nosniff');header("Content-Security-Policy: default-src 'none'; sandbox");header('Cross-Origin-Resource-Policy: same-site');header('Cache-Control: public, max-age=31536000, immutable');readfile($path);exit;
+    }
+    private function managedLogo(PDO $db,int $schoolId,string $url,bool $lock=false): array|false {
+        if(!preg_match('#^/api/branding/schools/'.preg_quote((string)$schoolId,'#').'/logo/([0-9]+)$#D',$url,$match))return false;$sql="SELECT * FROM uploaded_files WHERE id=? AND school_id=? AND entity_type='school' AND entity_id=? AND file_category='branding' AND access_level='public' AND mime_type='image/png' AND deleted_at IS NULL".($lock?' FOR UPDATE':'');$q=$db->prepare($sql);$q->execute([$match[1],$schoolId,$schoolId]);return $q->fetch(PDO::FETCH_ASSOC);
     }
     public function security($id,$data=null) {
         $user=RBACMiddleware::requirePermission($data===null?'settings.view':'settings.update');

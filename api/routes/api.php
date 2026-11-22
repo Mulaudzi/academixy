@@ -420,6 +420,9 @@ function handleRoute($method, $uri, $params) {
         'GET:settings' => fn($p) => (new NotificationController())->getSettings($p),
         'GET:settings/school/{id}' => fn($p,$id) => (new CoreSettingsController())->school($id),
         'PUT:settings/school/{id}' => fn($p,$id) => (new CoreSettingsController())->school($id,$p),
+        'POST:settings/school/{id}/logo' => fn($p,$id) => (new CoreSettingsController())->uploadLogo($id,$p),
+        'DELETE:settings/school/{id}/logo' => fn($p,$id) => (new CoreSettingsController())->deleteLogo($id),
+        'GET:branding/schools/{id}/logo/{fileId}' => fn($p,$id,$fileId) => (new CoreSettingsController())->logo($id,$fileId),
         'GET:settings/security/{id}' => fn($p,$id) => (new CoreSettingsController())->security($id),
         'PUT:settings/security/{id}' => fn($p,$id) => (new CoreSettingsController())->security($id,$p),
         

@@ -715,6 +715,15 @@ class ApiService {
     return this.request(`/settings/school/${schoolId}`, { method: 'PUT', body: data });
   }
 
+  async uploadSchoolLogo(schoolId: number, file: File) {
+    const body = new FormData(); body.set('file', file);
+    return this.request<{url:string;width:number;height:number;size:number}>(`/settings/school/${schoolId}/logo`, { method: 'POST', body });
+  }
+
+  async deleteSchoolLogo(schoolId: number) {
+    return this.request<{url:null}>(`/settings/school/${schoolId}/logo`, { method: 'DELETE' });
+  }
+
   async getNotificationSettings() {
     return this.request('/settings/notifications');
   }
