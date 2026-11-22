@@ -248,7 +248,7 @@ class RegistrationController {
 
             // Email is deliberately after commit: provider availability must not
             // decide whether a valid registration transaction is persisted.
-            $this->sendWelcomeEmail($data['email'], $data['first_name'], $data['school_name'], $tier, $trialEndsAt);
+            $welcomeEmail = $this->sendWelcomeEmail($data['email'], $data['first_name'], $data['school_name'], $tier, $trialEndsAt);
 
             // ========================================
             // 13. RETURN SUCCESS RESPONSE
@@ -260,6 +260,7 @@ class RegistrationController {
                 'subscription_tier' => $tier,
                 'school_type' => $data['school_type'],
                 'trial_ends_at' => $trialEndsAt,
+                'welcome_email' => $welcomeEmail['status'],
                 'login_url' => 'https://academixy.com/login',
                 'message' => "Welcome to Academixy! Your $tier plan is now active with a 30-day free trial."
             ], 'Registration successful. Trial period started.', 201);
@@ -288,11 +289,14 @@ class RegistrationController {
     /**
      * Send welcome email to new registrant
      */
-    private function sendWelcomeEmail($email, $name, $schoolName, $tier, $trialEndsAt) {
+    private function sendWelcomeEmail($email, $name, $schoolName, $tier, $trialEndsAt): array {
+        $safeName=htmlspecialchars((string)$name,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+        $safeSchool=htmlspecialchars((string)$schoolName,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+        $safeTier=htmlspecialchars((string)$tier,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
         $subject = "Welcome to Academixy - Your Trial Has Started!";
         $message = "
-            <h2>Welcome to Academixy, $name!</h2>
-            <p>Your $tier plan is now active for <strong>$schoolName</strong>.</p>
+            <h2>Welcome to Academixy, $safeName!</h2>
+            <p>Your $safeTier plan is now active for <strong>$safeSchool</strong>.</p>
             <p><strong>Trial Period:</strong> 30 days (ends " . date('F j, Y', strtotime($trialEndsAt)) . ")</p>
             <p><strong>Getting Started:</strong></p>
             <ul>
@@ -304,8 +308,19 @@ class RegistrationController {
             <p>If you need help, contact us at support@academixy.com</p>
         ";
 
-        require_once __DIR__ . '/../config/email.php';
-        EmailService::getInstance()->send($email, $subject, $message);
+        try {
+            require_once __DIR__ . '/../config/email.php';
+            if (!EmailService::isConfigured()) {
+                return ['success' => false, 'status' => 'not_sent', 'reason' => 'provider_not_configured'];
+            }
+            $result = EmailService::getInstance()->send($email, $subject, $message);
+            $success = (bool)($result['success'] ?? false);
+            $status = $success && !($result['delivered'] ?? true) ? 'captured' : ($success ? 'sent' : 'not_sent');
+            return ['success' => $success, 'status' => $status, 'reason' => $success ? null : 'delivery_failed'];
+        } catch (Throwable $error) {
+            error_log('Welcome email was not sent after registration commit: '.$error->getMessage());
+            return ['success' => false, 'status' => 'not_sent', 'reason' => 'delivery_unavailable'];
+        }
     }
 
     /**

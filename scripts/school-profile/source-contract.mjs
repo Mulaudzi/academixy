@@ -17,6 +17,7 @@ const auth=await read('api/controllers/AuthController.php');
 const settings=await read('api/controllers/CoreSettingsController.php');
 const ui=await read('src/pages/Register.tsx');
 const settingsUi=await read('src/pages/Settings.tsx');
+const emailConfig=await read('api/config/email.php');
 const menu=await read('src/config/roleMenuConfig.ts');
 const pdfReview=await read('src/components/settings/PdfOnboardingReview.tsx');
 const profileSetup=await read('src/pages/Communications/ProfileSetup.tsx');
@@ -51,4 +52,6 @@ if(!resourcePages.every(source=>source.includes('schoolTerminology')))throw Erro
 if(!menu.includes('terms.assessmentPlural')||!menu.includes('terms.gradePlural'))throw Error('Academic navigation does not apply assessment and result terminology');
 if(!/label: "Settings",\s*href: "\/dashboard\/settings",\s*roles: \["developer", "owner", "master", "admin"\]/.test(menu))throw Error('Authorized owners cannot navigate to school branding and type settings');
 if(!contactPages.every(source=>source.includes('schoolTerminology')))throw Error('Communication recipient pages do not apply school-type terminology');
+for(const guard of ["$welcomeEmail = $this->sendWelcomeEmail", "'welcome_email' => $welcomeEmail['status']", "'captured'", "catch (Throwable $error)"])if(!registration.includes(guard))throw Error(`Post-commit welcome-email guard is missing: ${guard}`);
+if(!emailConfig.includes('public static function isConfigured()')||!emailConfig.includes('$smtpConfigured')||!emailConfig.includes('if (!$localCapture && $smtpConfigured)'))throw Error('Email dependencies are loaded without an explicit provider configuration guard');
 console.log('school profile source contract: PASS');

@@ -10,7 +10,12 @@ use PHPMailer\PHPMailer\Exception;
 
 require_once __DIR__ . '/environment.php';
 // Local capture does not need SMTP dependencies or contact a provider.
-if (!(getenv('APP_ENV') === 'local' && getenv('MAIL_TRANSPORT') === 'log')) {
+$localCapture = getenv('APP_ENV') === 'local' && getenv('MAIL_TRANSPORT') === 'log';
+$smtpConfigured = true;
+foreach (['SMTP_HOST','SMTP_USERNAME','SMTP_PASSWORD','SMTP_FROM_EMAIL'] as $requiredMailSetting) {
+    if (trim((string)(getenv($requiredMailSetting) ?: '')) === '') $smtpConfigured = false;
+}
+if (!$localCapture && $smtpConfigured) {
     require_once __DIR__ . '/../vendor/autoload.php';
 }
 
@@ -23,6 +28,7 @@ class EmailService {
         if (getenv('APP_ENV') === 'local' && getenv('MAIL_TRANSPORT') === 'log') {
             return;
         }
+        if (!self::isConfigured()) throw new \RuntimeException('Email provider is not configured');
         $this->config = [
             'host' => getenv('SMTP_HOST') ?: 'mail.academixy.com',
             'port' => (int)(getenv('SMTP_PORT') ?: 465),
@@ -41,6 +47,14 @@ class EmailService {
             self::$instance = new EmailService();
         }
         return self::$instance;
+    }
+
+    public static function isConfigured(): bool {
+        if (getenv('APP_ENV') === 'local' && getenv('MAIL_TRANSPORT') === 'log') return true;
+        foreach (['SMTP_HOST','SMTP_USERNAME','SMTP_PASSWORD','SMTP_FROM_EMAIL'] as $name) {
+            if (trim((string)(getenv($name) ?: '')) === '') return false;
+        }
+        return true;
     }
 
     private function initMailer() {
