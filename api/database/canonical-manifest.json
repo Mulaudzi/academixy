@@ -168,6 +168,15 @@
         "canonical-pre-school-registration-identity-manifest.json": "0005ecfe26794090ff037e97e4acc70aed93c1a6ad78f416c96173e91f97f22a"
       },
       "kind": "php"
+    },
+    {
+      "file": "migrations/20261122_workbook_imports.php",
+      "version": "20261122_workbook_imports",
+      "sha256": "9c7fe7c779bfd8f3443086f5fd8405f74a8e88a7fbfc14e5064f0f443ab4edec",
+      "dependencies": {
+        "canonical-pre-workbook-import-manifest.json": "341b4e6d59f73439e2e78e88dabaf21b57d9a2a6b8c3c952137d807404cb3a35"
+      },
+      "kind": "php"
     }
   ]
 }

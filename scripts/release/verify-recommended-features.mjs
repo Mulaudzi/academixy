@@ -17,6 +17,7 @@ const checks=[
   ['php','scripts/experience/suggestion-policy.test.php'],
  ['node','scripts/people-import/source-contract.mjs'],
  ['php','scripts/people-import/field-validator.test.php'],
+ ['php','scripts/people-import/workbook-reference-graph.test.php'],
  ['node','scripts/platform-workflows/source-contract.mjs'],
  ['node','scripts/school-profile/source-contract.mjs'],
  ['node','scripts/academic-imports/structured-document.test.mjs'],

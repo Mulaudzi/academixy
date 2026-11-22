@@ -10,6 +10,9 @@ for(const[file,digest]of Object.entries(importEntry.dependencies))assert.equal(s
 const migration=await read('api/database/'+importEntry.file),controller=await read('api/controllers/PeopleImportController.php'),dialog=await read('src/components/core/BulkImportDialog.tsx'),routes=await read('api/routes/api.php'),runner=await read('scripts/checkpoint/container-runner.mjs');
 const students=await read('src/pages/Students.tsx'),parents=await read('src/pages/Parents.tsx'),drivers=await read('src/pages/Drivers.tsx'),apiBoundary=await read('api/index.php');
 const fieldValidator=await read('api/services/PeopleImportFieldValidator.php');
+const workbookGraph=await read('api/services/WorkbookReferenceGraph.php');
+const workbookEntry=manifest.migrations.find(entry=>entry.version==='20261122_workbook_imports');assert.ok(workbookEntry);
+assert.equal(sha(await read('api/database/'+workbookEntry.file)),workbookEntry.sha256);for(const[file,digest]of Object.entries(workbookEntry.dependencies))assert.equal(sha(await read('api/database/'+file)),digest);
 for(const resource of ['students','teachers','parents','staff','drivers'])assert.match(controller,new RegExp("'"+resource+"'=>\\['permission'=>'"+resource+"\\.create'"));
 for(const resource of ['student','teacher','parent','staff','driver'])assert.ok(controller.includes(`$this->personEvent($actor,$token,$item,'${resource}'`),`${resource} imports do not publish their created event`);
 assert.match(controller,/private function personEvent/);assert.match(controller,/'source'=>'people_import'/);assert.doesNotMatch(controller,/personEvent[^\n]*(password|medical_info|license_number|email|phone)/);
@@ -20,6 +23,9 @@ assert.match(routes,/POST:imports\/\{resource\}\/preview/);assert.match(routes,/
 assert.match(students,/"key": "relationship"[\s\S]*?"importOnly": true/);assert.match(parents,/"key": "student_id"[\s\S]*?"importOnly": true[\s\S]*?"key": "relationship"[\s\S]*?"importOnly": true/);
 assert.match(drivers,/"key": "user_id"[\s\S]*?"importable": false/);for(const field of ['first_name','last_name','email'])assert.match(drivers,new RegExp(`"key": "${field}"[\\s\\S]*?"importOnly": true`));for(const field of ['license_number','license_expiry_date','emergency_contact_name','emergency_contact_phone'])assert.match(drivers,new RegExp(`"key": "${field}"`));assert.match(dialog,/field\.importable!==false/);assert.match(apiBoundary,/students\|teachers\|parents\|staff\|drivers/);assert.match(dialog,/read-excel-file\/browser/);assert.match(dialog,/\.xlsx/);assert.match(dialog,/fileToCsv/);
 assert.match(controller,/PeopleImportFieldValidator::validate/);for(const field of ['first_name','last_name','phone','alternate_phone','parent_phone','emergency_contact_phone'])assert.ok(fieldValidator.includes(`'${field}'`));
+for(const value of ['previewWorkbook','commitWorkbook',"resource='workbook'",'WorkbookReferenceGraph::validate','linkStudentParent'])assert.ok(controller.includes(value),`Atomic workbook contract is missing: ${value}`);
+for(const field of ['import_ref','teacher_ref','class_ref','parent_ref','student_ref'])assert.ok(workbookGraph.includes(`'${field}'`),`Workbook reference field is missing: ${field}`);
+for(const path of ['/imports/workbook/preview','/imports/workbook/commit','/imports/workbook/operations/'])assert.ok((await read('src/pages/PeopleWorkbookImport.tsx')).includes(path),`Workbook UI path is missing: ${path}`);
 const driverFieldSource=drivers.slice(drivers.indexOf('"fields"'),drivers.indexOf('"columns"'));
 const driverTemplateFields=[...driverFieldSource.matchAll(/\{\s*"key": "([^"]+)"([\s\S]*?)\n\s*\}/g)].filter(match=>!match[2].includes('"importable": false')).map(match=>match[1]);
 assert.deepEqual(driverTemplateFields,['first_name','last_name','email','phone','license_number','license_expiry_date','license_class','emergency_contact_name','emergency_contact_phone','employment_date']);

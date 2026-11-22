@@ -147,6 +147,9 @@ function handleRoute($method, $uri, $params) {
         'GET:export/staff/csv' => fn($p) => (new ExportController())->exportStaffCsv($p),
 
         // ==================== PEOPLE CSV IMPORTS ====================
+        'POST:imports/workbook/preview' => fn($p) => (new PeopleImportController())->previewWorkbook($p),
+        'POST:imports/workbook/commit' => fn($p) => (new PeopleImportController())->commitWorkbook($p),
+        'GET:imports/workbook/operations/{token}' => fn($p, $token) => (new PeopleImportController())->workbookStatus($token),
         'POST:imports/{resource}/preview' => fn($p, $resource) => (new PeopleImportController())->preview($resource, $p),
         'POST:imports/{resource}/commit' => fn($p, $resource) => (new PeopleImportController())->commit($resource, $p),
         'GET:imports/{resource}/operations/{token}' => fn($p, $resource, $token) => (new PeopleImportController())->status($resource, $token),

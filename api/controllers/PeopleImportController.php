@@ -7,12 +7,14 @@ require_once __DIR__.'/../services/JsonTextField.php';
 require_once __DIR__.'/../services/DomainEventService.php';
 require_once __DIR__.'/../services/ContactSyncService.php';
 require_once __DIR__.'/../services/PeopleImportFieldValidator.php';
+require_once __DIR__.'/../services/WorkbookReferenceGraph.php';
 
 /** Atomic, replay-safe CSV imports for people and foundational academic records. */
 class PeopleImportController {
     private PDO $db;
     private const MAX_BYTES=1048576;
     private const MAX_ROWS=200;
+    private const WORKBOOK_ORDER=['teachers','staff','drivers','subjects','classes','parents','students','admissions'];
     private const SPECS=[
         'students'=>['permission'=>'students.create','required'=>['first_name','last_name'],'headers'=>['first_name','last_name','email','phone','date_of_birth','gender','grade','class_code','parent_code','relationship','address','medical_info','emergency_contact']],
         'teachers'=>['permission'=>'teachers.create','required'=>['first_name','last_name'],'headers'=>['first_name','last_name','email','phone','qualification','specialization','experience_years','hire_date']],
@@ -22,6 +24,9 @@ class PeopleImportController {
         'classes'=>['permission'=>'classes.create','required'=>['name','grade'],'headers'=>['name','grade','section','teacher_code','capacity','academic_year']],
         'subjects'=>['permission'=>'subjects.create','required'=>['name'],'headers'=>['name','code','description','credits','is_elective']],
         'admissions'=>['permission'=>'admissions.create','required'=>['first_name','last_name','date_of_birth','grade_applying','parent_name','parent_phone'],'headers'=>['first_name','last_name','date_of_birth','gender','grade_applying','academic_year','parent_name','parent_email','parent_phone','address','previous_school']],
+    ];
+    private const WORKBOOK_FIELDS=[
+        'teachers'=>['import_ref'],'classes'=>['import_ref','teacher_ref'],'parents'=>['import_ref','student_ref'],'students'=>['import_ref','class_ref','parent_ref'],
     ];
 
     public function __construct(){ $this->db=getDB(); }
@@ -64,6 +69,49 @@ class PeopleImportController {
         return ApiResponse::success(['valid'=>true,'token'=>$token,'rows'=>$this->safePreview($rows),'errors'=>[]],'CSV preview is ready');
     }
 
+    /** Preview all workbook sections as one immutable, all-or-nothing operation. */
+    public function previewWorkbook(array $data): array {
+        $actor=RBACMiddleware::requirePermission('settings.update');$sections=$data['sections']??null;
+        if(!is_array($sections)||$sections===[])return $this->fail('At least one workbook section is required',422);
+        $unknown=array_values(array_diff(array_keys($sections),array_keys(self::SPECS)));
+        if($unknown)return $this->fail('Unknown workbook sections: '.implode(', ',$unknown),422);
+        $bytes=0;$totalRows=0;$parsedSections=[];$errors=[];$canonical=[];$emails=[];$identities=[];
+        foreach(self::WORKBOOK_ORDER as$resource){
+            if(!array_key_exists($resource,$sections))continue;$csv=$sections[$resource];
+            if(!is_string($csv)||$csv===''){$errors[]=['resource'=>$resource,'row'=>1,'message'=>'CSV content is required'];continue;}
+            $bytes+=strlen($csv);$canonical[$resource]=$csv;
+            try{$parsed=$this->parseCsv($csv);}catch(DomainException $error){$errors[]=['resource'=>$resource,'row'=>1,'message'=>$error->getMessage()];continue;}
+            if(count($parsed)<2){$errors[]=['resource'=>$resource,'row'=>1,'message'=>'The worksheet needs a header and at least one data row'];continue;}
+            $headers=array_map(fn($value)=>trim((string)$value),array_shift($parsed));$spec=$this->spec($resource);$allowed=array_merge($spec['headers'],self::WORKBOOK_FIELDS[$resource]??[]);
+            if(count(array_unique($headers))!==count($headers)){$errors[]=['resource'=>$resource,'row'=>1,'message'=>'Worksheet headers must be unique'];continue;}
+            $unknownHeaders=array_values(array_diff($headers,$allowed));if($unknownHeaders){$errors[]=['resource'=>$resource,'row'=>1,'message'=>'Unknown columns: '.implode(', ',$unknownHeaders)];continue;}
+            foreach($spec['required']as$required)if(!in_array($required,$headers,true))$errors[]=['resource'=>$resource,'row'=>1,'message'=>"Missing required column: {$required}"];
+            if(count($parsed)>self::MAX_ROWS){$errors[]=['resource'=>$resource,'row'=>1,'message'=>'A worksheet is limited to 200 records'];continue;}
+            $totalRows+=count($parsed);$rows=[];
+            foreach($parsed as$offset=>$values){
+                $line=$offset+2;if(count($values)!==count($headers)){$errors[]=['resource'=>$resource,'row'=>$line,'message'=>'Column count does not match the header'];continue;}
+                $row=array_fill_keys($allowed,'');foreach($headers as$index=>$header)$row[$header]=trim((string)$values[$index]," \t\n\r");
+                foreach($this->validateRow($resource,$row,(int)$actor['school_id'],$emails,$identities)as$message)$errors[]=['resource'=>$resource,'row'=>$line,'message'=>$message];
+                $rows[]=['row'=>$line,'values'=>$row];
+            }
+            $parsedSections[$resource]=$rows;
+        }
+        if($bytes>self::MAX_BYTES)return $this->fail('The combined workbook data must be 1 MB or smaller',413);
+        if($totalRows>1000)$errors[]=['resource'=>'workbook','row'=>1,'message'=>'A workbook is limited to 1,000 total records'];
+        $errors=array_merge($errors,WorkbookReferenceGraph::validate($parsedSections));
+        $summaries=$this->workbookSummaries($parsedSections,$errors);
+        if($errors)return ApiResponse::success(['valid'=>false,'sections'=>$summaries,'errors'=>$errors],'Workbook validation failed');
+        $preview=['resource'=>'workbook','sections'=>$parsedSections];$json=json_encode($preview,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);$request=json_encode($canonical,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);$hash=hash('sha256',"workbook\n".$request);
+        $prior=$this->db->prepare("SELECT import_token,state FROM people_imports WHERE actor_user_id=? AND school_id=? AND resource='workbook' AND request_hash=?");$prior->execute([$actor['user_id'],$actor['school_id'],$hash]);$existing=$prior->fetch(PDO::FETCH_ASSOC);
+        if($existing)return ApiResponse::success(['valid'=>true,'token'=>$existing['import_token'],'state'=>$existing['state'],'sections'=>$summaries,'errors'=>[]],'Existing workbook preview recovered');
+        $token=$this->uuid();$statement=$this->db->prepare("INSERT INTO people_imports(import_token,actor_user_id,school_id,resource,request_hash,preview_json) VALUES(?,?,?,'workbook',?,?)");
+        try{$statement->execute([$token,$actor['user_id'],$actor['school_id'],$hash,$json]);}catch(PDOException $error){
+            if($error->getCode()!=='23000')throw$error;$prior->execute([$actor['user_id'],$actor['school_id'],$hash]);$existing=$prior->fetch(PDO::FETCH_ASSOC);if(!$existing)throw$error;
+            return ApiResponse::success(['valid'=>true,'token'=>$existing['import_token'],'state'=>$existing['state'],'sections'=>$summaries,'errors'=>[]],'Existing workbook preview recovered');
+        }
+        return ApiResponse::success(['valid'=>true,'token'=>$token,'sections'=>$summaries,'errors'=>[]],'Workbook preview is ready');
+    }
+
     public function commit(string $resource,array $data): array {
         $spec=$this->spec($resource);if(!$spec)return $this->fail('Import resource not found',404);$actor=RBACMiddleware::requirePermission($spec['permission']);$token=$data['token']??'';
         if(!is_string($token)||!preg_match('/^[0-9a-f-]{36}$/D',$token))return $this->fail('A valid import token is required',422);
@@ -99,8 +147,37 @@ class PeopleImportController {
         }
     }
 
+    /** Commit every reviewed workbook section in one transaction. */
+    public function commitWorkbook(array $data): array {
+        $actor=RBACMiddleware::requirePermission('settings.update');$token=$data['token']??'';
+        if(!is_string($token)||!preg_match('/^[0-9a-f-]{36}$/D',$token))return $this->fail('A valid import token is required',422);
+        $lock='people-import:'.hash('sha256',$token);$lockStatement=$this->db->prepare('SELECT GET_LOCK(?,10)');$lockStatement->execute([$lock]);
+        if((int)$lockStatement->fetchColumn()!==1)return $this->fail('This workbook import is already being committed',409);
+        try{
+            $this->db->beginTransaction();$query=$this->db->prepare("SELECT * FROM people_imports WHERE import_token=? AND actor_user_id=? AND school_id=? AND resource='workbook' FOR UPDATE");$query->execute([$token,$actor['user_id'],$actor['school_id']]);$receipt=$query->fetch(PDO::FETCH_ASSOC);
+            if(!$receipt){$this->db->rollBack();return$this->fail('Workbook preview not found',404);}
+            if($receipt['state']!=='PREVIEWED'){$response=json_decode($receipt['response_json'],true,512,JSON_THROW_ON_ERROR);$this->db->commit();http_response_code((int)$response['status']);return$response['body'];}
+            $preview=json_decode($receipt['preview_json'],true,512,JSON_THROW_ON_ERROR);$sections=$preview['sections']??[];$ids=[];$created=[];$deferred=[];
+            try{
+                foreach(self::WORKBOOK_ORDER as$resource)foreach($sections[$resource]??[]as$item){
+                    $values=&$item['values'];
+                    foreach(['teacher_ref'=>'teachers','class_ref'=>'classes','parent_ref'=>'parents']as$field=>$target)if(($values[$field]??'')!=='')$values[substr($field,0,-4).'_id']=$ids[$target][$values[$field]]??throw new DomainException("{$field} could not be resolved from this workbook");
+                    $result=$this->insertRow($resource,$item,$actor,$token);$created[$resource][]=$result;
+                    $kind=WorkbookReferenceGraph::ownKind($resource);$ref=$values['import_ref']??'';
+                    $createdId=null;if($kind){$createdId=$this->codeId($resource,$kind.'_code',$result['code'],$actor['school_id']);if(!$createdId)throw new DomainException("Created {$kind} reference could not be recovered");if($ref!=='')$ids[$resource][$ref]=$createdId;}
+                    if($resource==='parents'&&($values['student_ref']??'')!=='')$deferred[]=['parent_id'=>$createdId,'student_ref'=>$values['student_ref'],'relationship'=>$values['relationship']?:'guardian'];
+                }
+                foreach($deferred as$link){$student=$ids['students'][$link['student_ref']]??throw new DomainException('student_ref could not be resolved from this workbook');$this->linkStudentParent($student,(int)$link['parent_id'],$link['relationship']);}
+                $count=array_sum(array_map('count',$created));$body=ApiResponse::success(['token'=>$token,'outcome'=>'COMMITTED','created'=>$created,'count'=>$count],$count.' workbook records imported');$stored=json_encode(['status'=>201,'body'=>$body],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+                $update=$this->db->prepare("UPDATE people_imports SET state='COMMITTED',preview_json='{\"redacted\":true}',response_json=?,committed_at=NOW() WHERE id=? AND state='PREVIEWED'");$update->execute([$stored,$receipt['id']]);$this->audit($actor,'workbook',$token,$count);
+                (new DomainEventService($this->db))->append((int)$actor['school_id'],(int)$actor['user_id'],'people_import',(string)$receipt['id'],'people_import.committed',['import_token'=>$token,'resource'=>'workbook','count'=>$count,'sections'=>array_map('count',$created)],"people-import:{$token}:committed");
+            }catch(Throwable$error){if($this->db->inTransaction())$this->db->rollBack();return$this->fail($error instanceof DomainException?$error->getMessage():'Workbook import could not be committed; no records were created',409);}
+            try{$this->db->commit();}catch(Throwable$error){return$this->uncertain();}http_response_code(201);return$body;
+        }finally{if($this->db->inTransaction())$this->db->rollBack();try{$release=$this->db->prepare('SELECT RELEASE_LOCK(?)');$release->execute([$lock]);}catch(Throwable$ignored){}}
+    }
+
     public function status(string $resource,string $token): array {
-        $spec=$this->spec($resource);if(!$spec)return $this->fail('Import resource not found',404);$actor=RBACMiddleware::requirePermission($spec['permission']);
+        if($resource==='workbook')$actor=RBACMiddleware::requirePermission('settings.update');else{$spec=$this->spec($resource);if(!$spec)return $this->fail('Import resource not found',404);$actor=RBACMiddleware::requirePermission($spec['permission']);}
         if(!preg_match('/^[0-9a-f-]{36}$/D',$token))return $this->fail('A valid import token is required',422);
         header('Cache-Control: private, no-store, max-age=0');header('Pragma: no-cache');
         $query=$this->db->prepare('SELECT state,response_json FROM people_imports WHERE import_token=? AND actor_user_id=? AND school_id=? AND resource=?');
@@ -112,6 +189,10 @@ class PeopleImportController {
         $body=$stored['body']??null;
         if(!is_array($body)||($body['success']??false)!==true||($body['data']['outcome']??null)!=='COMMITTED')return $this->fail('Import receipt is invalid',500);
         return ApiResponse::success($body['data'],'Committed import receipt recovered');
+    }
+
+    public function workbookStatus(string $token): array {
+        RBACMiddleware::requirePermission('settings.update');return$this->status('workbook',$token);
     }
 
     private function spec(string $resource): ?array {return self::SPECS[$resource]??null;}
@@ -194,6 +275,8 @@ class PeopleImportController {
         $q->execute([$number,$user,$school,$data['first_name'],$data['last_name'],$data['email']?:null,$data['phone']?:null,$data['department']?:null,$data['position']?:null,$data['hire_date']?:date('Y-m-d'),$data['address']?:null,$code]);$id=(int)$this->db->lastInsertId();(new ContactSyncService($this->db))->sync($school,(int)$actor['user_id'],'staff',$id,$user,$data);$this->personEvent($actor,$token,$item,'staff',$id);return ['row'=>$item['row'],'code'=>$code,'record_id'=>$number];
     }
     private function personEvent(array $actor,string $token,array $item,string $type,int $id,array $links=[]): void {(new DomainEventService($this->db))->append((int)$actor['school_id'],(int)$actor['user_id'],$type,(string)$id,$type.'.created',array_merge([$type.'_id'=>$id,'source'=>'people_import'],$links),"people-import:{$token}:row:{$item['row']}:{$type}.created");}
+    private function linkStudentParent(int $student,int $parent,string $relationship): void {$q=$this->db->prepare('SELECT relation FROM student_parents WHERE student_id=? AND parent_id=? FOR UPDATE');$q->execute([$student,$parent]);$existing=$q->fetchColumn();if($existing!==false){if($existing!==$relationship)throw new DomainException('Conflicting family relationships were supplied for the same student and parent');return;}$this->db->prepare('INSERT INTO student_parents(student_id,parent_id,relation) VALUES(?,?,?)')->execute([$student,$parent,$relationship]);}
+    private function workbookSummaries(array $sections,array $errors): array {$summaries=[];foreach($sections as$resource=>$rows)$summaries[]=['resource'=>$resource,'rows'=>count($rows),'preview'=>$this->safePreview($rows),'errors'=>array_values(array_filter($errors,fn($error)=>$error['resource']===$resource))];return$summaries;}
     private function codeId(string $table,string $column,string $value,int $school): ?int {$allowed=['classes'=>'class_code','teachers'=>'teacher_code','parents'=>'parent_code','students'=>'student_code'];if(($allowed[$table]??null)!==$column)return null;$q=$this->db->prepare("SELECT id FROM `{$table}` WHERE `{$column}`=? AND school_id=? ORDER BY id LIMIT 2");$q->execute([$value,$school]);$ids=$q->fetchAll(PDO::FETCH_COLUMN);if(count($ids)>1)throw new DomainException("{$column} is ambiguous in this school; repair duplicate stable codes before importing");return $ids?(int)$ids[0]:null;}
     private function safePreview(array $rows): array {return array_map(function($item){$values=$item['values'];unset($values['password'],$values['class_id'],$values['teacher_id'],$values['parent_id'],$values['student_id']);return ['row'=>$item['row'],'values'=>$values];},$rows);}
     private function rowError(int $row,string $message): array {return ['row'=>$row,'message'=>$message];}
