@@ -206,7 +206,7 @@ export const OwnerWidgets = () => {
           />
         </div>
 
-        <MessagesWidget onViewAll={() => {}} />
+        <MessagesWidget />
       </div>
 
       {/* Real-time Activity */}

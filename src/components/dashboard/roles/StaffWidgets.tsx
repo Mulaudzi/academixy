@@ -142,7 +142,7 @@ export const StaffWidgets = () => {
         onViewMore={() => navigate("/dashboard/reports")}
       />
 
-      <MessagesWidget onViewAll={() => navigate("/dashboard/notifications")} />
+      <MessagesWidget />
 
       <div className="lg:col-span-2">
         <RealtimeActivity limit={8} onViewAll={() => navigate("/dashboard/tasks")} />

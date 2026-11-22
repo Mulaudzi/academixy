@@ -18,6 +18,8 @@ const campaignController=await readFile('api/controllers/CampaignController.php'
 const contactController=await readFile('api/controllers/ContactController.php','utf8');
 const chatPanel=await readFile('src/components/chat/ChatPanelWithPolling.tsx','utf8');
 const dashboard=await readFile('api/controllers/DashboardController.php','utf8');
+const dashboardLayout=await readFile('src/components/dashboard/DashboardLayout.tsx','utf8');
+const messagesWidget=await readFile('src/components/dashboard/widgets/MessagesWidget.tsx','utf8');
 const apiHooks=await readFile('src/hooks/useApi.ts','utf8');
 const menu=await readFile('src/config/roleMenuConfig.ts','utf8');
 const manifest=JSON.parse(await readFile('api/database/canonical-manifest.json','utf8'));
@@ -62,6 +64,8 @@ assert.match(controller,/'from' => \['email' => getenv\('SMTP_FROM_EMAIL'\)/);
 assert.match(chat,/requirePermission\('chat\.view'\)/);assert.match(chat,/requirePermission\('chat\.send'\)/);assert.match(chat,/ct\.school_id=\?/);assert.match(chat,/u\.school_id=\?/);assert.match(chat,/STARTER_ROLES=\['admin','master','developer','owner','teacher','staff'\]/);assert.match(chatPanel,/starterRoles=\['admin','master','developer','owner','teacher','staff'\]/);
 for(const guard of ["requirePermission('chat.view')",'JOIN chat_participants cp','ct.school_id=?','cp.last_read_at','cm.is_deleted=FALSE'])assert.ok(dashboard.includes(guard),`Unread chat summary is missing: ${guard}`);
 for(const falseControl of ['Paperclip','Smile','MoreVertical'])assert.ok(!chatPanel.includes(falseControl),`Chat still presents an unimplemented ${falseControl} control`);
+assert.ok(messagesWidget.includes("new Event('academixy:open-chat')")&&dashboardLayout.includes("addEventListener('academixy:open-chat'"),'Dashboard messages do not open the live chat panel');
+assert.ok(!messagesWidget.includes('/dashboard/notifications'),'Dashboard messages still route to notification records');
 assert.match(menu,/label: "Communication",\s*roles: \["developer", "owner", "master", "admin"\]/);assert.match(menu,/label: "Communications Hub",\s*roles: \["developer", "owner", "master", "admin"\]/);
 for(const event of ['chat.thread_created','chat.message_sent','chat.message_deleted'])assert.ok(chat.includes(`'${event}'`));
 assert.match(chat,/ORDER BY id FOR UPDATE/);assert.match(chat,/Conversation already available/);assert.match(chat,/COUNT\(\*\) FROM chat_participants participants/);

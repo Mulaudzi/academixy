@@ -4,24 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useUnreadMessages } from "@/hooks/useRealtimeUpdates";
-import { useNavigate } from "react-router-dom";
 import { Skeleton } from "@/components/ui/skeleton";
 
-interface MessagesWidgetProps {
-  onViewAll?: () => void;
-}
-
-export const MessagesWidget = ({ onViewAll }: MessagesWidgetProps) => {
-  const navigate = useNavigate();
+export const MessagesWidget = () => {
   const { unreadCount, recentMessages, loading } = useUnreadMessages();
 
-  const handleViewAll = () => {
-    if (onViewAll) {
-      onViewAll();
-    } else {
-      navigate("/dashboard/notifications");
-    }
-  };
+  const handleViewAll = () => window.dispatchEvent(new Event('academixy:open-chat'));
 
   if (loading) {
     return (
