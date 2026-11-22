@@ -99,7 +99,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
               <div className="w-10 h-10 rounded-lg bg-sidebar-primary flex items-center justify-center flex-shrink-0">
                 <GraduationCap className="w-6 h-6 text-sidebar-primary-foreground" />
               </div>
-              {user?.branding?.logo&&<img src={user.branding.logo} alt="School logo" className="h-9 w-9 rounded object-contain bg-white"/>}
+              {user?.branding?.logo&&<img src={user.branding.logo} alt="School logo" referrerPolicy="no-referrer" className="h-9 w-9 rounded object-contain bg-white" onError={event=>{event.currentTarget.hidden=true;}}/>}
               {sidebarOpen && (
                 <motion.span
                   initial={{ opacity: 0 }}
@@ -240,7 +240,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                   <div className="w-10 h-10 rounded-lg bg-sidebar-primary flex items-center justify-center">
                     <GraduationCap className="w-6 h-6 text-sidebar-primary-foreground" />
                   </div>
-                  {user?.branding?.logo&&<img src={user.branding.logo} alt="School logo" className="h-9 w-9 rounded object-contain bg-white"/>}
+                  {user?.branding?.logo&&<img src={user.branding.logo} alt="School logo" referrerPolicy="no-referrer" className="h-9 w-9 rounded object-contain bg-white" onError={event=>{event.currentTarget.hidden=true;}}/>}
                   <span className="text-lg font-medium text-sidebar-foreground">
                     Academixy
                   </span>

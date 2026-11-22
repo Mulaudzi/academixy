@@ -26,6 +26,7 @@ const pdfProposals=await read('src/lib/schoolDocumentProposals.ts');
 const settingsValidator=await read('api/services/SchoolSettingsValidator.php');
 const authProvider=await read('src/contexts/AuthProvider.tsx');
 const branding=await read('src/lib/branding.ts');
+const dashboardLayout=await read('src/components/dashboard/DashboardLayout.tsx');
 const resourcePages=await Promise.all(['Students','Classes','Subjects','Teachers','Parents','Admissions','Assignments','Exams','Grades','Dashboard'].map(name=>read(`src/pages/${name}.tsx`)));
 const contactPages=await Promise.all(['src/pages/Communications/Contacts.tsx','src/pages/BulkMessaging.tsx'].map(read));
 const pricingPages=await Promise.all(['src/pages/Pricing.tsx','src/components/landing/PricingSection.tsx'].map(read));
@@ -45,6 +46,8 @@ for(const guard of ['Website must be a valid http or https URL','Year founded mu
 if(!pdfReview.includes('readTextPdf')||!pdfText.includes("item.hasEOL?'\\n':' '")||!pdfProposals.includes('schoolDocumentProposals')) throw Error('Line-preserving PDF proposal extraction is missing');
 if(!settingsUi.includes('await refreshUser?.()')||!authProvider.includes('const refreshUser = useCallback')||!authProvider.includes('setAvailableSchools'))throw Error('Saved branding and school type do not refresh the active UI');
 for(const guard of ['foregroundForHex','--primary-foreground','--secondary-foreground','--accent-foreground','root.style.removeProperty(foreground)'])if(!branding.includes(guard))throw Error(`School branding contrast or reset guard is missing: ${guard}`);
+for(const guard of ['safeLogoUrl','aria-label="Co-branding preview"','School logo preview','referrerPolicy="no-referrer"'])if(!settingsUi.includes(guard))throw Error(`School branding preview guard is missing: ${guard}`);
+if((dashboardLayout.match(/referrerPolicy="no-referrer"/g)||[]).length<2)throw Error('School logos expose dashboard referrers');
 for(const part of ['getSchoolSettings','useRequestLease','/dashboard/settings?tab=school','/dashboard/people-import','/communications/onboarding','This score reflects saved profile data only'])if(!profileSetup.includes(part))throw Error(`Real setup checklist is missing ${part}`);
 for(const fake of ['2024-01-','handleToggleComplete','unlock all features','access to all premium features'])if(profileSetup.includes(fake))throw Error(`Setup checklist still contains fabricated state: ${fake}`);
 if(!settingsUi.includes('useSearchParams')||!settingsUi.includes("searchParams.get('tab')"))throw Error('Setup actions cannot open the requested settings area');
