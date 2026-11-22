@@ -35,19 +35,27 @@ export function useRealtimeUpdates(intervalMs: number = 10000) {
 
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
   const requestRef = useRef<AbortController | null>(null);
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
 
   const fetchUpdates = useCallback(async () => {
     requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
     const token = api.getToken();
+    const requestScope = scope;
 
     try {
       const [messagesRes, activityRes] = await Promise.allSettled([
         api.getUnreadMessages(controller.signal),
         api.getRecentActivity(5, controller.signal),
       ]);
-      if (controller.signal.aborted || requestRef.current !== controller || api.getToken() !== token) return;
+      if (
+        controller.signal.aborted ||
+        requestRef.current !== controller ||
+        api.getToken() !== token ||
+        scopeRef.current !== requestScope
+      ) return;
       setData(prev => {
         const messagesData = messagesRes.status === 'fulfilled' && messagesRes.value.success 
           ? messagesRes.value.data as UnreadMessages
@@ -65,7 +73,12 @@ export function useRealtimeUpdates(intervalMs: number = 10000) {
         };
       });
     } catch (err) {
-      if (controller.signal.aborted || requestRef.current !== controller || api.getToken() !== token) return;
+      if (
+        controller.signal.aborted ||
+        requestRef.current !== controller ||
+        api.getToken() !== token ||
+        scopeRef.current !== requestScope
+      ) return;
       console.error('Realtime update error:', err);
       setData(prev => ({
         ...prev,
@@ -124,12 +137,15 @@ export function useUnreadMessages(intervalMs: number = 10000) {
   const [recentMessages, setRecentMessages] = useState<UnreadMessages['recent_messages']>([]);
   const [loading, setLoading] = useState(true);
   const requestRef = useRef<AbortController | null>(null);
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
 
   const fetchMessages = useCallback(async () => {
     requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
     const token = api.getToken();
+    const requestScope = scope;
 
     try {
       const response = await api.getUnreadMessages(controller.signal);
@@ -137,6 +153,7 @@ export function useUnreadMessages(intervalMs: number = 10000) {
         !controller.signal.aborted &&
         requestRef.current === controller &&
         api.getToken() === token &&
+        scopeRef.current === requestScope &&
         response.success &&
         response.data
       ) {
@@ -145,7 +162,12 @@ export function useUnreadMessages(intervalMs: number = 10000) {
         setRecentMessages(data.recent_messages || []);
       }
     } catch (err) {
-      if (!controller.signal.aborted && requestRef.current === controller && api.getToken() === token) {
+      if (
+        !controller.signal.aborted &&
+        requestRef.current === controller &&
+        api.getToken() === token &&
+        scopeRef.current === requestScope
+      ) {
         console.error('Failed to fetch unread messages:', err);
       }
     } finally {
@@ -178,12 +200,15 @@ export function useActivityFeed(limit: number = 10, intervalMs: number = 15000) 
   const [activities, setActivities] = useState<ActivityRow[]>([]);
   const [loading, setLoading] = useState(true);
   const requestRef = useRef<AbortController | null>(null);
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
 
   const fetchActivities = useCallback(async () => {
     requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
     const token = api.getToken();
+    const requestScope = scope;
 
     try {
       const response = await api.getRecentActivity(limit, controller.signal);
@@ -191,13 +216,19 @@ export function useActivityFeed(limit: number = 10, intervalMs: number = 15000) 
         !controller.signal.aborted &&
         requestRef.current === controller &&
         api.getToken() === token &&
+        scopeRef.current === requestScope &&
         response.success &&
         response.data
       ) {
         setActivities(Array.isArray(response.data) ? response.data : []);
       }
     } catch (err) {
-      if (!controller.signal.aborted && requestRef.current === controller && api.getToken() === token) {
+      if (
+        !controller.signal.aborted &&
+        requestRef.current === controller &&
+        api.getToken() === token &&
+        scopeRef.current === requestScope
+      ) {
         console.error('Failed to fetch activities:', err);
       }
     } finally {
