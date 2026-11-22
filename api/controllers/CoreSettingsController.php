@@ -7,6 +7,8 @@ require_once __DIR__.'/../services/SchoolLogoPolicy.php';
 require_once __DIR__.'/../services/UploadPathService.php';
 require_once __DIR__.'/../services/ProviderDisableGuard.php';
 class CoreSettingsController {
+    private const CUSTOM_FIELD_ENTITIES=['student','parent','teacher','staff','class'];
+    private const CUSTOM_FIELD_TYPES=['text','number','date','select','multiselect','checkbox','textarea'];
     public function school($id,$data=null) {
         $user=RBACMiddleware::requirePermission($data===null?'settings.view':'settings.update');
         if((int)$id!==(int)$user['school_id'])return ApiResponse::error('School access denied',403);
@@ -84,5 +86,36 @@ class CoreSettingsController {
             $db->beginTransaction();try{$db->prepare("DELETE FROM system_settings WHERE school_id=? AND setting_key='security'")->execute([$id]);$db->prepare("INSERT INTO system_settings(school_id,setting_key,setting_value,setting_type) VALUES(?,'security',?,'json')")->execute([$id,json_encode($settings)]);$db->commit();}finally{if($db->inTransaction())$db->rollBack();}
         }
         return ApiResponse::success($settings);
+    }
+    public function customFields($schoolId): array {
+        $actor=RBACMiddleware::requirePermission('settings.view');
+        if((int)$schoolId!==(int)$actor['school_id'])return ApiResponse::error('School access denied',403);
+        $q=getDB()->prepare('SELECT id,field_code,entity_type,field_name,field_label,field_type,options,is_required,display_order,is_active,created_at FROM custom_fields WHERE school_id=? AND is_active=1 ORDER BY entity_type,display_order,id');
+        $q->execute([(int)$actor['school_id']]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);
+        foreach($rows as &$row){$row['options']=$row['options']===null?[]:(json_decode($row['options'],true)?:[]);$row['is_required']=(bool)$row['is_required'];$row['is_active']=(bool)$row['is_active'];$row['display_order']=(int)$row['display_order'];}
+        return ApiResponse::success($rows);
+    }
+    public function createCustomField(array $data): array {
+        $actor=RBACMiddleware::requirePermission('settings.update');$validation=$this->customFieldData($data,false);if(isset($validation['error']))return $validation['error'];$value=$validation['data'];$db=getDB();
+        try{$db->beginTransaction();$q=$db->prepare('INSERT INTO custom_fields(school_id,field_code,entity_type,field_name,field_label,field_type,options,is_required,display_order,is_active) VALUES(?,?,?,?,?,?,?,?,?,1)');$q->execute([(int)$actor['school_id'],'f'.bin2hex(random_bytes(6)),$value['entity_type'],$value['field_name'],$value['field_label'],$value['field_type'],$value['options'],(int)$value['is_required'],$value['display_order']]);$id=(int)$db->lastInsertId();$db->commit();return ApiResponse::success(['id'=>$id],'Custom field created',201);}catch(PDOException $error){if($db->inTransaction())$db->rollBack();if($error->getCode()==='23000')return ApiResponse::error('A field with this name already exists for the selected record type',409);throw $error;}
+    }
+    public function updateCustomField($id,array $data): array {
+        $actor=RBACMiddleware::requirePermission('settings.update');if(!ctype_digit((string)$id))return ApiResponse::error('Custom field not found',404);$validation=$this->customFieldData($data,true);if(isset($validation['error']))return $validation['error'];$value=$validation['data'];if(!$value)return ApiResponse::error('No valid fields to update',422);$db=getDB();$fields=[];$bindings=[];foreach($value as$key=>$item){$fields[]="`{$key}`=?";$bindings[]=$item;}$bindings[]=(int)$id;$bindings[]=(int)$actor['school_id'];$q=$db->prepare('UPDATE custom_fields SET '.implode(',',$fields).' WHERE id=? AND school_id=? AND is_active=1');$q->execute($bindings);return $q->rowCount()?ApiResponse::success(['id'=>(int)$id],'Custom field updated'):ApiResponse::error('Custom field not found',404);
+    }
+    public function deleteCustomField($id): array {
+        $actor=RBACMiddleware::requirePermission('settings.update');if(!ctype_digit((string)$id))return ApiResponse::error('Custom field not found',404);$q=getDB()->prepare('UPDATE custom_fields SET is_active=0 WHERE id=? AND school_id=? AND is_active=1');$q->execute([(int)$id,(int)$actor['school_id']]);return $q->rowCount()?ApiResponse::success(null,'Custom field archived'):ApiResponse::error('Custom field not found',404);
+    }
+    private function customFieldData(array $data,bool $partial): array {
+        $allowed=['entity_type','field_name','field_label','field_type','options','is_required','display_order'];foreach($data as$key=>$value)if(!in_array($key,$allowed,true)&&$key!=='school_id')return ['error'=>ApiResponse::error('Unsupported custom field property: '.$key,422)];$result=[];
+        foreach(['entity_type','field_name','field_label','field_type']as$key)if(!$partial&&!array_key_exists($key,$data))return ['error'=>ApiResponse::error($key.' is required',422,['field'=>$key])];
+        if(array_key_exists('entity_type',$data)){if(!is_string($data['entity_type'])||!in_array($data['entity_type'],self::CUSTOM_FIELD_ENTITIES,true))return ['error'=>ApiResponse::error('Invalid entity type',422,['field'=>'entity_type'])];$result['entity_type']=$data['entity_type'];}
+        if(array_key_exists('field_name',$data)){if(!is_string($data['field_name'])||!preg_match('/^[a-z][a-z0-9_]{0,99}$/',$data['field_name']))return ['error'=>ApiResponse::error('Field name must use lowercase letters, numbers and underscores',422,['field'=>'field_name'])];$result['field_name']=$data['field_name'];}
+        if(array_key_exists('field_label',$data)){if(!is_string($data['field_label'])||trim($data['field_label'])===''||mb_strlen(trim($data['field_label']))>255)return ['error'=>ApiResponse::error('Field label must be between 1 and 255 characters',422,['field'=>'field_label'])];$result['field_label']=trim($data['field_label']);}
+        if(array_key_exists('field_type',$data)){if(!is_string($data['field_type'])||!in_array($data['field_type'],self::CUSTOM_FIELD_TYPES,true))return ['error'=>ApiResponse::error('Invalid field type',422,['field'=>'field_type'])];$result['field_type']=$data['field_type'];}
+        if(array_key_exists('options',$data)){if(!is_array($data['options'])||count($data['options'])>100)return ['error'=>ApiResponse::error('Options must be a list with at most 100 values',422,['field'=>'options'])];$options=[];foreach($data['options']as$option){if(!is_string($option)||trim($option)===''||mb_strlen(trim($option))>100)return ['error'=>ApiResponse::error('Each option must be between 1 and 100 characters',422,['field'=>'options'])];$options[]=trim($option);}if(count(array_unique($options))!==count($options))return ['error'=>ApiResponse::error('Options must be unique',422,['field'=>'options'])];$result['options']=$options?json_encode($options,JSON_THROW_ON_ERROR):null;}
+        if(array_key_exists('is_required',$data)){if(!in_array($data['is_required'],[true,false,0,1,'0','1'],true))return ['error'=>ApiResponse::error('Invalid required value',422,['field'=>'is_required'])];$result['is_required']=(bool)(int)$data['is_required'];}
+        if(array_key_exists('display_order',$data)){if(filter_var($data['display_order'],FILTER_VALIDATE_INT)===false||(int)$data['display_order']<0||(int)$data['display_order']>10000)return ['error'=>ApiResponse::error('Display order must be between 0 and 10000',422,['field'=>'display_order'])];$result['display_order']=(int)$data['display_order'];}
+        if(!$partial){$result['options']=$result['options']??null;$result['is_required']=$result['is_required']??false;$result['display_order']=$result['display_order']??0;}
+        return ['data'=>$result];
     }
 }

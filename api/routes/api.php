@@ -450,10 +450,10 @@ function handleRoute($method, $uri, $params) {
         // ==================== SETTINGS ====================
         'GET:settings/notifications' => fn($p) => (new NotificationController())->getSettings($p),
         'PUT:settings/notifications' => fn($p) => (new NotificationController())->updateSettings($p),
-        'GET:settings/custom-fields/{id}' => fn($p, $id) => (new NotificationController())->getCustomFields($id),
-        'POST:settings/custom-fields' => fn($p) => (new NotificationController())->createCustomField($p),
-        'PUT:settings/custom-fields/{id}' => fn($p, $id) => (new NotificationController())->updateCustomField($id, $p),
-        'DELETE:settings/custom-fields/{id}' => fn($p, $id) => (new NotificationController())->deleteCustomField($id),
+        'GET:settings/custom-fields/{id}' => fn($p, $id) => (new CoreSettingsController())->customFields($id),
+        'POST:settings/custom-fields' => fn($p) => (new CoreSettingsController())->createCustomField($p),
+        'PUT:settings/custom-fields/{id}' => fn($p, $id) => (new CoreSettingsController())->updateCustomField($id, $p),
+        'DELETE:settings/custom-fields/{id}' => fn($p, $id) => (new CoreSettingsController())->deleteCustomField($id),
         
         // ==================== SETUP/SEED ====================
         'POST:setup/seed' => fn($p) => (new SetupController())->seed($p),
