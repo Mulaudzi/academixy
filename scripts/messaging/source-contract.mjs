@@ -45,6 +45,11 @@ assert.equal((controller.match(/RBACMiddleware::requirePermission\('communicatio
 assert.doesNotMatch(logs,/mockLogs|Retry Queued/);assert.match(logs,/Promise\.all/);assert.match(logs,/\/logs\/sms\?limit=100/);assert.match(logs,/\/logs\/email\?limit=100/);assert.match(logs,/saveCsv\(filtered\)/);assert.match(logs,/useRequestLease/);
 assert.doesNotMatch(notifications,/Math\.random|source \|\| "System"/);assert.match(notifications,/useRequestLease/);assert.match(notifications,/signal:lease\.signal/);assert.match(notifications,/pending\.current\.has\(key\)/);assert.match(notifications,/window\.confirm/);assert.match(notifications,/scopeRef\.current!==submittedScope/);
 assert.match(controller,/\$finalStatus = \$sentCount > 0 && \$failedCount === 0 \? 'sent' : 'failed'/);
+assert.equal((controller.match(/return \$status === 'sent';/g)||[]).length,2,'SMS and email delivery must count provider acceptance, not log insertion');
+assert.match(controller,/catch \(Throwable \$e\)/);assert.doesNotMatch(controller,/return \$this->error\(\$e->getMessage\(\), 500\)/);
+assert.ok(controller.indexOf('$this->db->commit();',controller.indexOf('$bulkId = $this->db->lastInsertId();'))<controller.indexOf('foreach ($recipients as $recipient)'),'External delivery starts before the delivery-intent transaction commits');
+assert.equal((controller.match(/CURLOPT_CONNECTTIMEOUT/g)||[]).length,2);assert.equal((controller.match(/CURLOPT_TIMEOUT/g)||[]).length,2);
+assert.doesNotMatch(controller,/\$errorMessage = \$response/);assert.match(controller,/nl2br\(htmlspecialchars\(\$processedBody/);
 assert.match(controller,/'from' => \['email' => getenv\('SMTP_FROM_EMAIL'\)/);
 assert.match(chat,/requirePermission\('chat\.view'\)/);assert.match(chat,/requirePermission\('chat\.send'\)/);assert.match(chat,/ct\.school_id=\?/);assert.match(chat,/u\.school_id=\?/);assert.match(chat,/STARTER_ROLES=\['admin','master','developer','owner','teacher','staff'\]/);assert.match(chatPanel,/starterRoles=\['admin','master','developer','owner','teacher','staff'\]/);
 assert.match(menu,/label: "Communication",\s*roles: \["developer", "owner", "master", "admin"\]/);assert.match(menu,/label: "Communications Hub",\s*roles: \["developer", "owner", "master", "admin"\]/);

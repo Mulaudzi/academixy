@@ -121,6 +121,10 @@ class CommunicationController {
     // Bulk Messaging
     public function sendBulkMessage($data) {
         $user = RBACMiddleware::requirePermission('campaigns.send');
+        $bulkId = null;
+        $sentCount = 0;
+        $failedCount = 0;
+        $skippedCount = 0;
         try {
             $schoolId = (int)$user['school_id'];
             $type = (string)($data['type'] ?? '');
@@ -169,10 +173,9 @@ class CommunicationController {
                 $bulkCode
             ]);
             $bulkId = $this->db->lastInsertId();
-
-            $sentCount = 0;
-            $failedCount = 0;
-            $skippedCount = 0;
+            // Persist the delivery intent before contacting an external provider.
+            // Network activity must never keep the database transaction open.
+            $this->db->commit();
 
             foreach ($recipients as $recipient) {
                 // Skip recipients without required contact info
@@ -203,8 +206,6 @@ class CommunicationController {
             $stmt = $this->db->prepare("UPDATE bulk_messages SET sent_count = ?, failed_count = ?, status = ?, sent_at = NOW() WHERE id = ?");
             $stmt->execute([$sentCount, $failedCount, $finalStatus, $bulkId]);
 
-            $this->db->commit();
-
             return ApiResponse::wrap(['bulk_id' => $bulkId,
                 'sent' => $sentCount,
                 'failed' => $failedCount,
@@ -212,9 +213,18 @@ class CommunicationController {
                 'status' => $finalStatus,
             ], $finalStatus === 'sent' ? 'Bulk message sent' : 'Bulk message completed with delivery failures');
 
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             if ($this->db->inTransaction()) $this->db->rollBack();
-            return $this->error($e->getMessage(), 500);
+            if ($bulkId !== null) {
+                try {
+                    $stmt = $this->db->prepare("UPDATE bulk_messages SET sent_count = ?, failed_count = ?, status = 'failed', sent_at = NOW() WHERE id = ? AND school_id = ?");
+                    $stmt->execute([$sentCount, $failedCount, $bulkId, $user['school_id']]);
+                } catch (Throwable $recoveryError) {
+                    error_log('Unable to record bulk message failure: ' . get_class($recoveryError));
+                }
+            }
+            error_log('Bulk message delivery failed: ' . get_class($e));
+            return $this->error('Unable to complete bulk message delivery', 500);
         }
     }
     
@@ -381,20 +391,23 @@ class CommunicationController {
                 curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($data));
                 curl_setopt($ch, CURLOPT_USERPWD, "$twilioSid:$twilioToken");
                 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
+                curl_setopt($ch, CURLOPT_TIMEOUT, 30);
                 
                 $response = curl_exec($ch);
                 $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                $transportError = $response === false ? curl_error($ch) : '';
                 curl_close($ch);
                 
                 if ($httpCode >= 200 && $httpCode < 300) {
                     $status = 'sent';
                 } else {
                     $status = 'failed';
-                    $errorMessage = $response;
+                    $errorMessage = $transportError !== '' ? 'SMS provider transport failed' : "SMS provider rejected delivery with HTTP {$httpCode}";
                 }
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
                 $status = 'failed';
-                $errorMessage = $e->getMessage();
+                $errorMessage = 'SMS provider delivery failed';
             }
         }
         
@@ -403,7 +416,7 @@ class CommunicationController {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())";
         
         $stmt = $this->db->prepare($sql);
-        return $stmt->execute([
+        $stmt->execute([
             $schoolId,
             $bulkId,
             $recipient['phone'] ?? null,
@@ -415,6 +428,7 @@ class CommunicationController {
             $status,
             $errorMessage,
         ]);
+        return $status === 'sent';
     }
 
     private function sendEmail($schoolId, $bulkId, $recipient, $subject, $body) {
@@ -438,7 +452,7 @@ class CommunicationController {
                     ],
                     'from' => ['email' => getenv('SMTP_FROM_EMAIL'), 'name' => getenv('SMTP_FROM_NAME') ?: 'Academixy'],
                     'subject' => $processedSubject,
-                    'content' => [['type' => 'text/html', 'value' => nl2br($processedBody)]]
+                    'content' => [['type' => 'text/html', 'value' => nl2br(htmlspecialchars($processedBody, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'))]]
                 ];
                 
                 $ch = curl_init($url);
@@ -449,9 +463,12 @@ class CommunicationController {
                     'Content-Type: application/json'
                 ]);
                 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
+                curl_setopt($ch, CURLOPT_TIMEOUT, 30);
                 
                 $response = curl_exec($ch);
                 $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                $transportError = $response === false ? curl_error($ch) : '';
                 curl_close($ch);
                 
                 if ($httpCode >= 200 && $httpCode < 300) {
@@ -460,16 +477,21 @@ class CommunicationController {
                 } else {
                     $provider = 'sendgrid';
                     $status = 'failed';
-                    $errorMessage = $response;
+                    $errorMessage = $transportError !== '' ? 'Email provider transport failed' : "Email provider rejected delivery with HTTP {$httpCode}";
                 }
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
                 $status = 'failed';
-                $errorMessage = $e->getMessage();
+                $errorMessage = 'Email provider delivery failed';
             }
         } elseif (ProviderDisableGuard::channelReady('email') && !empty($recipient['email'])) {
-            $result = getEmailService()->send($recipient['email'], $processedSubject, nl2br(htmlspecialchars($processedBody, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')));
-            $status = !empty($result['success']) ? 'sent' : 'failed';
-            $errorMessage = $status === 'sent' ? null : (string)($result['message'] ?? 'SMTP delivery failed');
+            try {
+                $result = getEmailService()->send($recipient['email'], $processedSubject, nl2br(htmlspecialchars($processedBody, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')));
+                $status = !empty($result['success']) ? 'sent' : 'failed';
+                $errorMessage = $status === 'sent' ? null : 'SMTP delivery failed';
+            } catch (Throwable $e) {
+                $status = 'failed';
+                $errorMessage = 'SMTP delivery failed';
+            }
         }
         
         // Log to database
@@ -477,7 +499,7 @@ class CommunicationController {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())";
         
         $stmt = $this->db->prepare($sql);
-        return $stmt->execute([
+        $stmt->execute([
             $schoolId,
             $bulkId,
             $recipient['email'] ?? null,
@@ -490,6 +512,7 @@ class CommunicationController {
             $status,
             $errorMessage
         ]);
+        return $status === 'sent';
     }
     
     private function placeholderValues($recipient) {
