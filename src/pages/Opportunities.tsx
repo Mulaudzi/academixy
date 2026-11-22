@@ -1,4 +1,5 @@
 import { ResourcePage, type Field } from '@/components/core/ResourcePage';
+import { Button } from '@/components/ui/button';
 
 const fields: Field[] = [
   {key:'title',label:'Title',required:true},
@@ -9,7 +10,7 @@ const fields: Field[] = [
   {key:'opens_at',label:'Opens',type:'date'},
   {key:'closes_at',label:'Closes',type:'date'},
   {key:'application_url',label:'Application URL'},
-  {key:'status',label:'Status',options:['draft','published','archived'],default:'draft',required:true},
+  {key:'status',label:'Status',options:['draft','published','archived'],optionsFor:row=>row?.status==='archived'?['archived']:row?.status==='published'?['published','archived']:['draft','published','archived'],default:'draft',required:true},
 ];
 
 export default function Opportunities(){
@@ -27,5 +28,7 @@ export default function Opportunities(){
     createRoles={['developer','owner','master','admin']}
     editRoles={['developer','owner','master','admin']}
     deleteRoles={['developer','owner','master','admin']}
+    actions={row=>row.is_open===true&&typeof row.application_url==='string'?<Button size="sm" asChild><a href={row.application_url} target="_blank" rel="noopener noreferrer">Apply / View details</a></Button>:null}
+    headerExtra={<p className="text-sm text-muted-foreground">Published opportunities appear only to the selected roles while their application window is open. Archiving is permanent.</p>}
   />;
 }

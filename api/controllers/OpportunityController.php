@@ -38,7 +38,7 @@ class OpportunityController {
     public function update($id,array $data): array {
         $actor=RBACMiddleware::requirePermission('opportunities.update');$existing=$this->find((string)$id,(int)$actor['school_id']);
         if(!$existing)return $this->error('Opportunity not found',404);
-        $clean=$this->validate(array_merge($existing,$data));$this->db->beginTransaction();
+        $clean=$this->validate(array_merge($existing,$data));$this->assertTransition((string)$existing['status'],$clean['status']);$this->db->beginTransaction();
         try{
             $publish=$existing['status']!=='published'&&$clean['status']==='published';
             $stmt=$this->db->prepare('UPDATE opportunities SET title=?,category=?,description=?,eligibility=?,audience_roles=?,opens_at=?,closes_at=?,application_url=?,status=?,published_at=CASE WHEN ? THEN NOW() ELSE published_at END WHERE id=? AND school_id=?');
@@ -76,8 +76,12 @@ class OpportunityController {
         return ['title'=>$title,'description'=>$description,'category'=>$category,'status'=>$status,'audience_roles'=>$roles,'eligibility'=>$eligibility?:null,'opens_at'=>$opens,'closes_at'=>$closes,'application_url'=>$url?:null];
     }
     private function date($value,bool $endOfDay=false): ?string {if($value===null||$value==='')return null;$value=substr((string)$value,0,10);$date=DateTimeImmutable::createFromFormat('!Y-m-d',$value);if(!$date||$date->format('Y-m-d')!==$value)return $this->invalid('Dates must use YYYY-MM-DD');return $date->format('Y-m-d').' '.($endOfDay?'23:59:59':'00:00:00');}
+    private function assertTransition(string $from,string $to): void {
+        $allowed=['draft'=>['draft','published','archived'],'published'=>['published','archived'],'archived'=>['archived']];
+        if(!in_array($to,$allowed[$from]??[],true))$this->invalid('Published opportunities cannot return to draft, and archived opportunities cannot be reopened');
+    }
     private function find(string $id,int $schoolId): ?array {$key=ctype_digit($id)?'id':'opportunity_code';$stmt=$this->db->prepare("SELECT * FROM opportunities WHERE $key=? AND school_id=?");$stmt->execute([$id,$schoolId]);$row=$stmt->fetch(PDO::FETCH_ASSOC);if(!$row)return null;$this->present($row);return $row;}
-    private function present(array &$row): void {$row['audience_roles']=json_decode($row['audience_roles'],true,512,JSON_THROW_ON_ERROR);foreach(['opens_at','closes_at'] as $field)if(!empty($row[$field]))$row[$field]=substr($row[$field],0,10);}
+    private function present(array &$row): void {$now=(new DateTimeImmutable())->format('Y-m-d H:i:s');$row['is_open']=$row['status']==='published'&&(empty($row['opens_at'])||$row['opens_at']<=$now)&&(empty($row['closes_at'])||$row['closes_at']>=$now);$row['audience_roles']=json_decode($row['audience_roles'],true,512,JSON_THROW_ON_ERROR);foreach(['opens_at','closes_at'] as $field)if(!empty($row[$field]))$row[$field]=substr($row[$field],0,10);}
     private function code(): string {return substr(bin2hex(random_bytes(7)),0,13);}
     private function notifyAudience(int $schoolId,string $opportunityId,string $title,array $roles): void {
         $placeholders=implode(',',array_fill(0,count($roles),'?'));$query=$this->db->prepare("SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.school_id=? AND u.status='active' AND r.role_name IN ($placeholders)");$query->execute([$schoolId,...$roles]);$insert=$this->db->prepare("INSERT INTO notifications(school_id,user_id,type,title,message,data) VALUES(?,?,'opportunity',?,?,?)");
