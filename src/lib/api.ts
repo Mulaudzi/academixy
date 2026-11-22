@@ -711,6 +711,10 @@ class ApiService {
     return this.request(`/settings/school/${schoolId}`, {signal});
   }
 
+  async getSchoolReadiness<T = unknown>(schoolId: number, signal?: AbortSignal) {
+    return this.request<T>(`/settings/school/${schoolId}/readiness`, {signal});
+  }
+
   async updateSchoolSettings(schoolId: number, data: unknown) {
     return this.request(`/settings/school/${schoolId}`, { method: 'PUT', body: data });
   }

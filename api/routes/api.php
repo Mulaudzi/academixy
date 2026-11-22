@@ -422,6 +422,7 @@ function handleRoute($method, $uri, $params) {
         // ==================== SETTINGS ====================
         'GET:settings' => fn($p) => (new NotificationController())->getSettings($p),
         'GET:settings/school/{id}' => fn($p,$id) => (new CoreSettingsController())->school($id),
+        'GET:settings/school/{id}/readiness' => fn($p,$id) => (new CoreSettingsController())->readiness($id),
         'PUT:settings/school/{id}' => fn($p,$id) => (new CoreSettingsController())->school($id,$p),
         'POST:settings/school/{id}/logo' => fn($p,$id) => (new CoreSettingsController())->uploadLogo($id,$p),
         'DELETE:settings/school/{id}/logo' => fn($p,$id) => (new CoreSettingsController())->deleteLogo($id),

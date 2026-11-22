@@ -5,6 +5,7 @@ require_once __DIR__.'/../services/RegistrationValidator.php';
 require_once __DIR__.'/../services/SchoolSettingsValidator.php';
 require_once __DIR__.'/../services/SchoolLogoPolicy.php';
 require_once __DIR__.'/../services/UploadPathService.php';
+require_once __DIR__.'/../services/ProviderDisableGuard.php';
 class CoreSettingsController {
     public function school($id,$data=null) {
         $user=RBACMiddleware::requirePermission($data===null?'settings.view':'settings.update');
@@ -28,6 +29,13 @@ class CoreSettingsController {
                 throw $e;
             }}
         $q=$db->prepare('SELECT * FROM schools WHERE id=?');$q->execute([$id]);$school=$q->fetch();$settings=json_decode($school['settings']?:'{}',true);foreach(($settings['branding']??[])as$key=>$value)$school['brand_'.$key]=$value;foreach(($settings['capabilities']??[])as$key=>$value)$school['capability_'.$key]=(bool)$value;return ApiResponse::success($school);
+    }
+    public function readiness($id): array {
+        $actor=RBACMiddleware::requirePermission('settings.view');if((int)$id!==(int)$actor['school_id'])return ApiResponse::error('School access denied',403);
+        $tables=['users','students','teachers','parents','staff','classes','subjects','admissions','opportunities','message_templates','contacts','chat_threads'];
+        $parts=[];$values=[];foreach($tables as$table){$parts[]="SELECT '{$table}' AS resource,COUNT(*) AS count FROM `{$table}` WHERE school_id=?";$values[]=(int)$actor['school_id'];}
+        $query=getDB()->prepare(implode(' UNION ALL ',$parts));$query->execute($values);$counts=array_fill_keys($tables,0);foreach($query->fetchAll(PDO::FETCH_ASSOC)as$row)$counts[$row['resource']]=(int)$row['count'];
+        return ApiResponse::success(['counts'=>$counts,'delivery'=>ProviderDisableGuard::deliveryReadiness()]);
     }
     public function uploadLogo($id,$data) {
         $actor=RBACMiddleware::requirePermission('settings.update');
