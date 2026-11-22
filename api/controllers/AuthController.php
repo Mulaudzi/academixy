@@ -6,6 +6,7 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
+require_once __DIR__ . '/../services/ApiResponse.php';
 
 require_once __DIR__.'/../services/PasswordPolicy.php';
 class AuthController {
@@ -322,31 +323,55 @@ $user['school_id']=$payload['school_id'];
             return $this->success(null, 'If an account exists with that email, a reset link has been sent.');
         }
 
-        // Generate reset token
-        $token = bin2hex(random_bytes(32));
-        $expiry = date('Y-m-d H:i:s', strtotime('+1 hour'));
+        $resetId = null;
+        $delivery = 'not_sent';
+        try {
+            require_once __DIR__ . '/../config/email.php';
+            if (!EmailService::isConfigured()) {
+                throw new RuntimeException('Email provider is not configured');
+            }
 
-        // Invalidate existing tokens
-        $stmt = $this->db->prepare("UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL");
-        $stmt->execute([$user['id']]);
+            $token = bin2hex(random_bytes(32));
+            $expiry = date('Y-m-d H:i:s', strtotime('+1 hour'));
+            $this->db->beginTransaction();
+            $stmt = $this->db->prepare("UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL");
+            $stmt->execute([$user['id']]);
+            $stmt = $this->db->prepare("
+                INSERT INTO password_resets (user_id, token, expires_at, created_at)
+                VALUES (?, ?, ?, NOW())
+            ");
+            $stmt->execute([$user['id'], $token, $expiry]);
+            $resetId = (int)$this->db->lastInsertId();
+            $this->db->commit();
 
-        // Create new reset token
-        $stmt = $this->db->prepare("
-            INSERT INTO password_resets (user_id, token, expires_at, created_at)
-            VALUES (?, ?, ?, NOW())
-        ");
-        $stmt->execute([$user['id'], $token, $expiry]);
+            $result = EmailService::getInstance()->sendPasswordReset($user['email'], $token, $user['first_name']);
+            $sent = (bool)($result['success'] ?? false);
+            $delivery = $sent && !($result['delivered'] ?? true) ? 'captured' : ($sent ? 'sent' : 'not_sent');
+            if (!$sent) {
+                $this->retirePasswordResetToken($resetId);
+            }
+        } catch (Throwable $error) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            if ($resetId !== null) {
+                $this->retirePasswordResetToken($resetId);
+            }
+            error_log('Password reset delivery was unavailable: ' . get_class($error));
+        }
 
-        // Send email
-        require_once __DIR__ . '/../config/email.php';
-require_once __DIR__ . '/../services/IdentifierService.php';
-require_once __DIR__ . '/../services/ApiResponse.php';
-        $emailService = EmailService::getInstance();
-        $emailService->sendPasswordReset($user['email'], $token, $user['first_name']);
-
-        $this->logAudit($user['id'], 'password_reset_request', 'Password reset requested');
+        $this->logAudit($user['id'], 'password_reset_request', "Password reset requested; delivery={$delivery}");
 
         return $this->success(null, 'If an account exists with that email, a reset link has been sent.');
+    }
+
+    private function retirePasswordResetToken(int $resetId): void {
+        try {
+            $stmt = $this->db->prepare('UPDATE password_resets SET used_at = NOW() WHERE id = ? AND used_at IS NULL');
+            $stmt->execute([$resetId]);
+        } catch (Throwable $error) {
+            error_log('Unable to retire an undelivered password reset token: ' . get_class($error));
+        }
     }
 
     /**

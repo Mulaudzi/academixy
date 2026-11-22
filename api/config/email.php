@@ -181,7 +181,7 @@ class EmailService {
     public function sendPasswordReset(string $to, string $resetToken, string $userName): array {
         $subject = "Password Reset Request - Academixy";
         
-        $resetUrl = (getenv('APP_URL') ?: 'https://www.academixy.com') . "/reset-password?token={$resetToken}";
+        $resetUrl = rtrim((string)(getenv('APP_URL') ?: 'https://www.academixy.com'), '/') . "/reset-password?token=" . rawurlencode($resetToken);
         
         $body = $this->getPasswordResetTemplate($userName, $resetUrl);
         
@@ -309,6 +309,8 @@ class EmailService {
      * Get password reset email template
      */
     private function getPasswordResetTemplate(string $userName, string $resetUrl): string {
+        $safeUserName = htmlspecialchars($userName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $safeResetUrl = htmlspecialchars($resetUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         return "
         <!DOCTYPE html>
         <html>
@@ -329,16 +331,16 @@ class EmailService {
                     <h1>🔐 Password Reset</h1>
                 </div>
                 <div class='content'>
-                    <p>Hello {$userName},</p>
+                    <p>Hello {$safeUserName},</p>
                     <p>We received a request to reset your password for your Academixy account.</p>
                     <p style='text-align: center; margin: 30px 0;'>
-                        <a href='{$resetUrl}' class='btn'>Reset My Password</a>
+                        <a href='{$safeResetUrl}' class='btn'>Reset My Password</a>
                     </p>
                     <div class='warning'>
                         <strong>⚠️ Security Notice:</strong> This link will expire in 1 hour. If you didn't request this reset, please ignore this email.
                     </div>
                     <p>If the button doesn't work, copy and paste this URL into your browser:</p>
-                    <p style='word-break: break-all; font-size: 12px; color: #666;'>{$resetUrl}</p>
+                    <p style='word-break: break-all; font-size: 12px; color: #666;'>{$safeResetUrl}</p>
                 </div>
                 <div class='footer'>
                     <p>© " . date('Y') . " Academixy. All rights reserved.</p>

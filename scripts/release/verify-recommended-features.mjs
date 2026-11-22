@@ -21,6 +21,7 @@ const checks=[
  ['node','scripts/school-profile/pdf-extraction.test.mjs'],
  ['php','scripts/school-profile/registration-validator.test.php'],
  ['php','scripts/school-profile/auth-input-normalization.test.php'],
+ ['node','scripts/school-profile/password-reset-source-contract.mjs'],
  ['php','scripts/school-profile/settings-validator.test.php'],
  ['php','scripts/hosted-initialization/provider-disable-guard.test.php'],
 ];
