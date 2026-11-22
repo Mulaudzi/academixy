@@ -1,4 +1,8 @@
-param([string]$MariaDbBin = 'C:\xampp\mysql\bin', [string]$Php = 'php')
+param(
+    [string]$MariaDbBin = 'C:\xampp\mysql\bin',
+    [string]$Php = 'php',
+    [ValidateRange(1024, 65535)][int]$FrontendPort = 8090
+)
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $statePath = Join-Path $projectRoot 'storage\local'
@@ -42,6 +46,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Core migrations failed. Existing data retained
 $phpPath = (Get-Command $Php).Source
 $null = Start-LocalService 'api' $phpPath @('-S', '127.0.0.1:8081', '-t', 'api', 'api/router.php') 8081
 $nodePath = (Get-Command node).Source
-$null = Start-LocalService 'frontend' $nodePath @('node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '8090', '--strictPort') 8090
-Write-Output 'Frontend: http://127.0.0.1:8090 | API: http://127.0.0.1:8090/api | Database: 127.0.0.1:3318'
+$null = Start-LocalService 'frontend' $nodePath @('node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', $FrontendPort, '--strictPort') $FrontendPort
+Write-Output "Frontend: http://127.0.0.1:$FrontendPort | API: http://127.0.0.1:$FrontendPort/api | Database: 127.0.0.1:3318"
 Write-Output 'Synthetic login details: storage/local/test-accounts.json. Stop with scripts/local/stop.ps1.'
