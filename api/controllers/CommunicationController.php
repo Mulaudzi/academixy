@@ -405,7 +405,7 @@ class CommunicationController {
         } elseif (ProviderDisableGuard::channelReady('email') && !empty($recipient['email'])) {
             try {
                 $result = getEmailService()->send($recipient['email'], $processedSubject, nl2br(htmlspecialchars($processedBody, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')));
-                $status = !empty($result['success']) ? 'sent' : 'failed';
+                $status = !empty($result['success']) && !empty($result['delivered']) ? 'sent' : 'failed';
                 $errorMessage = $status === 'sent' ? null : 'SMTP delivery failed';
             } catch (Throwable $e) {
                 $status = 'failed';

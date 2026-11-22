@@ -140,6 +140,7 @@ class EmailService {
             
             return [
                 'success' => true,
+                'delivered' => true,
                 'message' => 'Email sent successfully'
             ];
             
@@ -147,6 +148,7 @@ class EmailService {
             error_log("Email Error: " . $this->mailer->ErrorInfo);
             return [
                 'success' => false,
+                'delivered' => false,
                 'message' => 'Failed to send email: ' . $this->mailer->ErrorInfo
             ];
         }

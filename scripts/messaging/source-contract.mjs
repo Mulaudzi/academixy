@@ -41,6 +41,7 @@ assert.match(routes,/GET:communication\/delivery-status/);assert.match(page,/add
 assert.match(guard,/deliveryReadiness/);assert.match(guard,/configuration_required/);assert.match(guard,/channelReady/);
 assert.match(controller,/ProviderDisableGuard::channelReady\(\$type\)/);assert.doesNotMatch(controller,/\$provider = 'mock'/);assert.doesNotMatch(controller,/Basic SMTP via PHP mail/);
 assert.match(controller,/getEmailService\(\)->send/);assert.match(controller,/RBACMiddleware::requirePermission\('campaigns\.send'\)/);
+assert.match(controller,/!empty\(\$result\['success'\]\) && !empty\(\$result\['delivered'\]\)/);assert.match(await readFile('api/config/email.php','utf8'),/'delivered' => false[\s\S]*Email captured locally[\s\S]*'delivered' => true/);
 assert.match(controller,/Recipient contact details must be resolved by the server/);assert.match(controller,/resolveRecipientIds/);assert.match(controller,/source_active=TRUE AND is_opted_out=FALSE/);
 assert.match(controller,/COUNT\(contacts\.id\) as student_count/);assert.match(controller,/\$gradeCounts\[\$grade\]/);
 assert.equal((controller.match(/RBACMiddleware::requirePermission\('communication\.view'\)/g)||[]).length,3);
