@@ -28,6 +28,17 @@ $db->exec("ALTER USER 'academixy_local'@'127.0.0.1' IDENTIFIED BY " . $db->quote
 $db->exec("GRANT ALL PRIVILEGES ON academixy_local_acceptance.* TO 'academixy_local'@'127.0.0.1'");
 $db->exec('USE academixy_local_acceptance');
 if (is_file($state . '/initialized.json')) {
+    $receipt = json_decode(file_get_contents($state . '/initialized.json'), true, 512, JSON_THROW_ON_ERROR);
+    $expectedHash = hash_file('sha256', $root . '/api/database/canonical-manifest.json');
+    if (($receipt['database'] ?? null) !== 'academixy_local_acceptance' || ($receipt['schema_sha256'] ?? null) !== $expectedHash || !is_file($state . '/test-accounts.json')) {
+        throw new RuntimeException('Existing local bootstrap receipt does not match this canonical acceptance environment.');
+    }
+    $markerExists = (int) $db->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='checkpoint_environment'")->fetchColumn() === 1;
+    if (!$markerExists) {
+        $runId = (new DateTimeImmutable((string) $receipt['created_at']))->setTimezone(new DateTimeZone('UTC'))->format('Ymd\\THis\\Z');
+        $db->exec('CREATE TABLE checkpoint_environment(run_id VARCHAR(100) PRIMARY KEY,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)');
+        $db->prepare('INSERT INTO checkpoint_environment(run_id) VALUES(?)')->execute([$runId]);
+    }
     echo "Existing local database retained; schema and fixtures were not reapplied.\n";
     exit;
 }
@@ -51,7 +62,10 @@ foreach (['admin', 'teacher', 'developer', 'master', 'student', 'parent'] as $ro
     $accounts[] = ['email' => $email, 'role' => $role, 'password' => $password];
 }
 $db->exec('INSERT IGNORE INTO user_school_access(user_id,school_id,is_primary) SELECT id,school_id,1 FROM users WHERE school_id IS NOT NULL');
+$runId = gmdate('Ymd\\THis\\Z');
+$db->exec('CREATE TABLE checkpoint_environment(run_id VARCHAR(100) PRIMARY KEY,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)');
+$db->prepare('INSERT INTO checkpoint_environment(run_id) VALUES(?)')->execute([$runId]);
 file_put_contents($state . '/test-accounts.json', json_encode($accounts, JSON_PRETTY_PRINT), LOCK_EX);
-$receipt = ['created_at' => gmdate('c'), 'database' => 'academixy_local_acceptance', 'schema_file' => 'api/database/canonical-manifest.json', 'schema_sha256' => hash_file('sha256', $root . '/api/database/canonical-manifest.json'), 'demo_section_imported' => false, 'table_count' => (int)$db->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='academixy_local_acceptance'")->fetchColumn(), 'additional_migrations' => count($canonical['migrations']), 'schema_fingerprint' => $canonical['schema_fingerprint'], 'note' => 'Fresh canonical synthetic acceptance database. Production acceptance remains separate.'];
+$receipt = ['created_at' => gmdate('c'), 'run_id' => $runId, 'database' => 'academixy_local_acceptance', 'schema_file' => 'api/database/canonical-manifest.json', 'schema_sha256' => hash_file('sha256', $root . '/api/database/canonical-manifest.json'), 'demo_section_imported' => false, 'table_count' => (int)$db->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='academixy_local_acceptance'")->fetchColumn(), 'additional_migrations' => count($canonical['migrations']), 'schema_fingerprint' => $canonical['schema_fingerprint'], 'note' => 'Fresh canonical synthetic acceptance database. Production acceptance remains separate.'];
 file_put_contents($state . '/initialized.json', json_encode($receipt, JSON_PRETTY_PRINT), LOCK_EX);
 echo "Local baseline schema and synthetic accounts created. No production database was contacted.\n";
