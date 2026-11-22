@@ -72,20 +72,17 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
       if(starterRoles.includes(user?.role??''))api.getChatParticipants<ChatParticipant[]>(controller.signal).then(response=>{if(!controller.signal.aborted)setParticipants(response.data);}).catch(()=>{if(!controller.signal.aborted)setParticipants([]);});
     }
     return()=>controller.abort();
-  }, [isOpen, fetchThreads, user?.role]);
+  }, [isOpen, fetchThreads, user?.role, user?.school_id]);
 
   // Update local threads when API returns data
   useEffect(() => {
-    if (apiThreads && apiThreads.length > 0) {
-      setLocalThreads(apiThreads);
-    }
+    setLocalThreads(apiThreads??[]);
+    setActiveThread(current=>current&&(apiThreads??[]).some(thread=>thread.id===current.id)?current:null);
   }, [apiThreads]);
 
   // Update local messages when API returns data
   useEffect(() => {
-    if (apiMessages && apiMessages.length > 0) {
-      setLocalMessages(apiMessages);
-    }
+    setLocalMessages(apiMessages??[]);
   }, [apiMessages]);
 
   // Scroll to bottom when messages change

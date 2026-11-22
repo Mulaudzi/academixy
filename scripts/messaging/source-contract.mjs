@@ -59,6 +59,7 @@ for(const event of ['chat.thread_created','chat.message_sent','chat.message_dele
 assert.match(chat,/ORDER BY id FOR UPDATE/);assert.match(chat,/Conversation already available/);assert.match(chat,/COUNT\(\*\) FROM chat_participants participants/);
 for(const guard of ['Message must be text of at most 10000 characters','Reply target is not available in this thread','Attachment must reference a saved school upload'])assert.ok(chat.includes(guard));
 for(const guard of ['if(!id||isCreatingThread)return','if(!isCreatingThread)setNewThreadOpen(open)','<fieldset disabled={isCreatingThread}'])assert.ok(chatPanel.includes(guard));
+for(const guard of ['setLocalThreads(apiThreads??[])','setLocalMessages(apiMessages??[])','user?.school_id','some(thread=>thread.id===current.id)?current:null'])assert.ok(chatPanel.includes(guard),`Chat scope reset is missing ${guard}`);
 assert.match(apiHooks,/messagesRequest\.current\?\.abort\(\)/);assert.match(apiHooks,/messagesRequest\.current===controller/);
 assert.match(chat,/ct\.school_id=\? FOR UPDATE/);assert.doesNotMatch(chat,/\['message_id'[^\n]*(message_text|content|body|attachment)/);
 for(const field of ['cm.message AS content','AS sender_name','AS sender_role','participants_count'])assert.ok(chat.includes(field),`Chat API contract is missing ${field}`);
