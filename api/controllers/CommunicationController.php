@@ -81,40 +81,34 @@ class CommunicationController {
         return MessageTemplateValidator::validate($data);
     }
 
-    // Get recipient options (grades, classes, custom groups)
+    // Get school-owned, contact-consented recipient options.
     public function getRecipientOptions($params = []) {
-        $user = AuthMiddleware::authenticate();
-        if (!$user) return;
-        
+        $user = RBACMiddleware::requirePermission('campaigns.send');
         $schoolId = (int)$user['school_id'];
         
-        // Get grades
-        $gradesSql = "SELECT DISTINCT grade, COUNT(*) as count FROM classes WHERE school_id = ? GROUP BY grade ORDER BY grade";
-        $stmt = $this->db->prepare($gradesSql);
-        $stmt->execute([$schoolId]);
-        $grades = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-        
-        // Get classes
-        $classesSql = "SELECT c.id, c.name, c.grade, COUNT(s.id) as student_count 
+        $classesSql = "SELECT c.id, c.name, c.grade, COUNT(contacts.id) as student_count
                        FROM classes c 
-                       LEFT JOIN students s ON s.class_id = c.id 
+                       LEFT JOIN students s ON s.class_id = c.id AND s.school_id = c.school_id
+                       LEFT JOIN contacts ON contacts.school_id = c.school_id AND contacts.source_type = 'student'
+                            AND contacts.source_id = s.id AND contacts.source_active = TRUE AND contacts.is_opted_out = FALSE
                        WHERE c.school_id = ? 
                        GROUP BY c.id, c.name, c.grade 
                        ORDER BY c.grade, c.name";
         $stmt = $this->db->prepare($classesSql);
         $stmt->execute([$schoolId]);
         $classes = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        $gradeCounts = [];
+        foreach ($classes as $class) {
+            $grade = (string)($class['grade'] ?? '');
+            if ($grade !== '') $gradeCounts[$grade] = ($gradeCounts[$grade] ?? 0) + (int)$class['student_count'];
+        }
+        $grades = array_map(fn($grade, $count) => ['grade' => $grade, 'count' => $count], array_keys($gradeCounts), array_values($gradeCounts));
         
-        // Custom groups (calculated)
-        $customGroups = [
-            ['id' => 'overdue_fees', 'name' => 'Parents with Overdue Fees', 'count' => 0],
-            ['id' => 'at_risk', 'name' => 'At-Risk Students', 'count' => 0],
-            ['id' => 'new_admissions', 'name' => 'New Admissions', 'count' => 0],
-        ];
+        $recipients = $this->activeContactRecipients($schoolId, ['student', 'parent', 'teacher', 'staff']);
         
         return ApiResponse::wrap(['grades' => $grades,
             'classes' => $classes,
-            'custom_groups' => $customGroups
+            'recipients' => $recipients,
         ]);
     }
     
@@ -134,18 +128,15 @@ class CommunicationController {
             if ($content === '' || mb_strlen($content) > 10000) return $this->error('Message content is required and must not exceed 10000 characters', 422);
             if ($type === 'email' && ($subject === '' || mb_strlen($subject) > 255)) return $this->error('Email subject is required and must not exceed 255 characters', 422);
             if (!ProviderDisableGuard::channelReady($type)) return $this->error(ucfirst($type).' delivery provider is not configured', 503);
-            $recipients = $data['recipients'] ?? [];
-            
-            // Handle recipients that might be a string (like "teachers")
-            if (is_string($recipients)) {
-                // If recipients is a string like "teachers", convert it to recipient_selection
-                $data['recipient_selection'] = $recipients;
-                $recipients = [];
-            }
-            
-            // If no direct recipients, fetch based on selection criteria
-            if (empty($recipients) && isset($data['recipient_selection'])) {
-                $recipients = $this->fetchRecipientsFromSelection($data['recipient_selection'], $schoolId);
+            if (array_key_exists('recipients', $data)) return $this->error('Recipient contact details must be resolved by the server', 422);
+            $recipientIds = $data['recipient_ids'] ?? [];
+            if (!is_array($recipientIds)) return $this->error('Recipient IDs must be an array', 422);
+            try {
+                $recipients = $recipientIds
+                    ? $this->resolveRecipientIds($recipientIds, $schoolId)
+                    : $this->fetchRecipientsFromSelection($data['recipient_selection'] ?? [], $schoolId);
+            } catch (InvalidArgumentException $error) {
+                return $this->error($error->getMessage(), 422);
             }
             
             if (empty($recipients)) {
@@ -228,142 +219,69 @@ class CommunicationController {
         }
     }
     
-    private function fetchRecipientsFromSelection($selection, $schoolId) {
-        $recipients = [];
-        
-        // Handle string selection like "teachers" or "students"
-        if (is_string($selection)) {
-            $selection = ['type' => $selection];
+    private function fetchRecipientsFromSelection($selection, int $schoolId): array {
+        if (is_string($selection)) $selection = ['type' => $selection];
+        if (!is_array($selection)) throw new InvalidArgumentException('Recipient selection must be an object');
+        $type = (string)($selection['type'] ?? 'everyone');
+        if ($type === 'everyone') return $this->activeContactRecipients($schoolId, ['student', 'parent', 'teacher', 'staff']);
+        $typeMap = ['students' => 'student', 'parents' => 'parent', 'teachers' => 'teacher', 'staff' => 'staff'];
+        if (isset($typeMap[$type])) return $this->activeContactRecipients($schoolId, [$typeMap[$type]]);
+        if (!in_array($type, ['grade', 'class'], true)) throw new InvalidArgumentException('Unsupported recipient selection');
+
+        $values = $selection[$type === 'grade' ? 'grades' : 'classes'] ?? [];
+        if (!is_array($values) || !$values || count($values) > 100) throw new InvalidArgumentException('Recipient selection is empty or too large');
+        if ($type === 'class') {
+            foreach ($values as $value) if (!is_scalar($value) || !ctype_digit((string)$value) || (int)$value < 1) throw new InvalidArgumentException('Invalid class selection');
+            $values = array_values(array_unique(array_map('intval', $values)));
+        } else {
+            foreach ($values as $value) if (!is_scalar($value) || trim((string)$value) === '' || mb_strlen((string)$value) > 50) throw new InvalidArgumentException('Invalid grade selection');
+            $values = array_values(array_unique(array_map(fn($value) => trim((string)$value), $values)));
         }
-        
-        $type = $selection['type'] ?? 'everyone';
-        
-        switch ($type) {
-            case 'teachers':
-                // Get all teachers - role_id 3 is typically teacher
-                // Fallback to using user_roles where they have teacher role
-                $sql = "SELECT u.id, u.first_name, u.last_name, u.email, u.phone, 'teacher' as type 
-                        FROM users u 
-                        INNER JOIN teachers t ON t.user_id = u.id
-                        WHERE u.school_id = ?";
-                $stmt = $this->db->prepare($sql);
-                $stmt->execute([$schoolId]);
-                $results = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-                if (empty($results)) {
-                    // Fallback: try user_roles table with role_id
-                    $sql = "SELECT u.id, u.first_name, u.last_name, u.email, u.phone, 'teacher' as type 
-                            FROM users u 
-                            INNER JOIN user_roles ur ON ur.user_id = u.id
-                            WHERE ur.role_id = 3 AND u.school_id = ?";
-                    $stmt = $this->db->prepare($sql);
-                    $stmt->execute([$schoolId]);
-                    $results = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-                }
-                foreach ($results as $row) {
-                    $recipients[] = [
-                        'id' => $row['id'],
-                        'name' => $row['first_name'] . ' ' . $row['last_name'],
-                        'email' => $row['email'],
-                        'phone' => $row['phone'],
-                        'type' => $row['type']
-                    ];
-                }
-                break;
-                
-            case 'students':
-                // Get all students
-                $sql = "SELECT u.id, u.first_name, u.last_name, u.email, u.phone, 'student' as type 
-                        FROM users u 
-                        INNER JOIN students s ON s.user_id = u.id 
-                        WHERE s.school_id = ?";
-                $stmt = $this->db->prepare($sql);
-                $stmt->execute([$schoolId]);
-                $results = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-                foreach ($results as $row) {
-                    $recipients[] = [
-                        'id' => $row['id'],
-                        'name' => $row['first_name'] . ' ' . $row['last_name'],
-                        'email' => $row['email'],
-                        'phone' => $row['phone'],
-                        'type' => $row['type']
-                    ];
-                }
-                break;
-            
-            case 'everyone':
-                // Get all students 
-                $sql = "SELECT u.id, u.first_name, u.last_name, u.email, u.phone, 'student' as type 
-                        FROM users u 
-                        INNER JOIN students s ON s.user_id = u.id 
-                        WHERE s.school_id = ?
-                        UNION
-                        SELECT u.id, u.first_name, u.last_name, u.email, u.phone, 'parent' as type 
-                        FROM users u 
-                        INNER JOIN user_roles ur ON ur.user_id = u.id
-                        WHERE ur.role_id = 2 AND u.school_id = ?";
-                $stmt = $this->db->prepare($sql);
-                $stmt->execute([$schoolId, $schoolId]);
-                $results = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-                foreach ($results as $row) {
-                    $recipients[] = [
-                        'id' => $row['id'],
-                        'name' => $row['first_name'] . ' ' . $row['last_name'],
-                        'email' => $row['email'],
-                        'phone' => $row['phone'],
-                        'type' => $row['type']
-                    ];
-                }
-                break;
-                
-            case 'grade':
-                $grades = $selection['grades'] ?? [];
-                if (!empty($grades)) {
-                    $placeholders = implode(',', array_fill(0, count($grades), '?'));
-                    $sql = "SELECT u.id, u.first_name, u.last_name, u.email, u.phone, 'student' as type 
-                            FROM users u 
-                            INNER JOIN students s ON s.user_id = u.id 
-                            INNER JOIN classes c ON s.class_id = c.id
-                            WHERE s.school_id = ? AND c.grade IN ($placeholders)";
-                    $stmt = $this->db->prepare($sql);
-                    $stmt->execute(array_merge([$schoolId], $grades));
-                    $results = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-                    foreach ($results as $row) {
-                        $recipients[] = [
-                            'id' => $row['id'],
-                            'name' => $row['first_name'] . ' ' . $row['last_name'],
-                            'email' => $row['email'],
-                            'phone' => $row['phone'],
-                            'type' => $row['type']
-                        ];
-                    }
-                }
-                break;
-                
-            case 'class':
-                $classIds = $selection['classes'] ?? [];
-                if (!empty($classIds)) {
-                    $placeholders = implode(',', array_fill(0, count($classIds), '?'));
-                    $sql = "SELECT u.id, u.first_name, u.last_name, u.email, u.phone, 'student' as type 
-                            FROM users u 
-                            INNER JOIN students s ON s.user_id = u.id 
-                            WHERE s.school_id = ? AND s.class_id IN ($placeholders)";
-                    $stmt = $this->db->prepare($sql);
-                    $stmt->execute(array_merge([$schoolId], $classIds));
-                    $results = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-                    foreach ($results as $row) {
-                        $recipients[] = [
-                            'id' => $row['id'],
-                            'name' => $row['first_name'] . ' ' . $row['last_name'],
-                            'email' => $row['email'],
-                            'phone' => $row['phone'],
-                            'type' => $row['type']
-                        ];
-                    }
-                }
-                break;
+        $placeholders = implode(',', array_fill(0, count($values), '?'));
+        $field = $type === 'grade' ? 'classes.grade' : 'students.class_id';
+        $sql = "SELECT contacts.id,TRIM(CONCAT(contacts.first_name,' ',COALESCE(contacts.last_name,''))) AS name,contacts.email,contacts.phone,'student' AS type
+                FROM contacts
+                JOIN students ON contacts.source_type='student' AND contacts.source_id=students.id AND students.school_id=contacts.school_id
+                LEFT JOIN classes ON classes.id=students.class_id AND classes.school_id=students.school_id
+                WHERE contacts.school_id=? AND contacts.source_active=TRUE AND contacts.is_opted_out=FALSE AND {$field} IN ({$placeholders})
+                ORDER BY contacts.last_name,contacts.first_name";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute(array_merge([$schoolId], $values));
+        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    private function resolveRecipientIds(array $recipientIds, int $schoolId): array {
+        if (count($recipientIds) > 1000) throw new InvalidArgumentException('Recipient selection exceeds 1000 contacts');
+        $ids = [];
+        foreach ($recipientIds as $value) {
+            if (!is_scalar($value) || !ctype_digit((string)$value) || (int)$value < 1) throw new InvalidArgumentException('Invalid recipient selection');
+            $ids[] = (int)$value;
         }
-        
-        return $recipients;
+        $ids = array_values(array_unique($ids));
+        if (!$ids) return [];
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $rows = $this->activeContactRecipients($schoolId, [], " AND id IN ({$placeholders})", $ids);
+        $byId = [];
+        foreach ($rows as $row) $byId[(int)$row['id']] = $row;
+        if (count($byId) !== count($ids)) throw new InvalidArgumentException('One or more recipients are unavailable');
+        return array_map(fn($id) => $byId[$id], $ids);
+    }
+
+    private function activeContactRecipients(int $schoolId, array $sourceTypes = [], string $extraSql = '', array $extraParams = []): array {
+        $params = [$schoolId];
+        $sourceSql = '';
+        if ($sourceTypes) {
+            $sourceSql = ' AND source_type IN (' . implode(',', array_fill(0, count($sourceTypes), '?')) . ')';
+            $params = array_merge($params, $sourceTypes);
+        }
+        $sql = "SELECT id,TRIM(CONCAT(first_name,' ',COALESCE(last_name,''))) AS name,email,phone,
+                       CASE WHEN source_type IN ('student','parent','teacher','staff') THEN source_type ELSE 'other' END AS type
+                FROM contacts
+                WHERE school_id=? AND source_active=TRUE AND is_opted_out=FALSE{$sourceSql}{$extraSql}
+                ORDER BY last_name,first_name";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute(array_merge($params, $extraParams));
+        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
     }
 
     private function sendSms($schoolId, $bulkId, $recipient, $message) {

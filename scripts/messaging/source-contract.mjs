@@ -41,6 +41,8 @@ assert.match(routes,/GET:communication\/delivery-status/);assert.match(page,/add
 assert.match(guard,/deliveryReadiness/);assert.match(guard,/configuration_required/);assert.match(guard,/channelReady/);
 assert.match(controller,/ProviderDisableGuard::channelReady\(\$type\)/);assert.doesNotMatch(controller,/\$provider = 'mock'/);assert.doesNotMatch(controller,/Basic SMTP via PHP mail/);
 assert.match(controller,/getEmailService\(\)->send/);assert.match(controller,/RBACMiddleware::requirePermission\('campaigns\.send'\)/);
+assert.match(controller,/Recipient contact details must be resolved by the server/);assert.match(controller,/resolveRecipientIds/);assert.match(controller,/source_active=TRUE AND is_opted_out=FALSE/);
+assert.match(controller,/COUNT\(contacts\.id\) as student_count/);assert.match(controller,/\$gradeCounts\[\$grade\]/);
 assert.equal((controller.match(/RBACMiddleware::requirePermission\('communication\.view'\)/g)||[]).length,3);
 assert.doesNotMatch(logs,/mockLogs|Retry Queued/);assert.match(logs,/Promise\.all/);assert.match(logs,/\/logs\/sms\?limit=100/);assert.match(logs,/\/logs\/email\?limit=100/);assert.match(logs,/saveCsv\(filtered\)/);assert.match(logs,/useRequestLease/);
 assert.doesNotMatch(notifications,/Math\.random|source \|\| "System"/);assert.match(notifications,/useRequestLease/);assert.match(notifications,/signal:lease\.signal/);assert.match(notifications,/pending\.current\.has\(key\)/);assert.match(notifications,/window\.confirm/);assert.match(notifications,/scopeRef\.current!==submittedScope/);
@@ -62,7 +64,8 @@ assert.match(chat,/ct\.school_id=\? FOR UPDATE/);assert.doesNotMatch(chat,/\['me
 assert.match(rbac,/'chat\.view' => \[ROLE_STAFF,/);assert.match(rbac,/'chat\.send' => \[ROLE_STAFF,/);
 assert.doesNotMatch(modules,/messaging:\s*\[[^\]]*['"]\/communications['"]/s);assert.match(modules,/messaging:\s*\[['"]\/communications\/credits['"]\]/);
 assert.match(hub,/Draft and review only/);assert.match(hub,/getCommunicationDeliveryStatus/);assert.doesNotMatch(hub,/2,450 contacts|R 2,450 balance|89\.3% open rate/);
-assert.match(bulk,/if \(!deliveryChannels\[messageType\]\)/);assert.doesNotMatch(bulk,/school_id:\s*1/);assert.doesNotMatch(bulk,/allRecipients\.slice\(0, totalRecipients\)/);assert.match(bulk,/recipientList = \[\]/);
+assert.match(bulk,/if \(!deliveryChannels\[messageType\]\)/);assert.doesNotMatch(bulk,/school_id:\s*1/);assert.doesNotMatch(bulk,/allRecipients\.slice\(0, totalRecipients\)/);assert.doesNotMatch(bulk,/recipients:\s*recipientList/);
+assert.match(bulk,/recipient_ids: recipientType === 'specific'/);assert.match(bulk,/\/communication\/recipients\/options/);
 assert.match(bulk,/deliveryChannels\[messageType\]/);assert.match(bulk,/if\(progressInterval\)clearInterval\(progressInterval\)/);assert.match(bulk,/data\?\.sent \?\? 0/);
 assert.match(bulk,/getTemplatePlaceholders<Placeholder\[\]>/);assert.match(bulk,/placeholders\.map\(\(\{ token \}\)/);
 for(const token of ['student_name','parent_name','name','email','phone','date','time'])assert.ok(templateValidator.includes(`'${token}'`));

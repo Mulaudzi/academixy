@@ -123,35 +123,23 @@ const BulkMessaging = () => {
         const delivery=await api.getCommunicationDeliveryStatus();
         setDeliveryEnabled(delivery.data.enabled);
         setDeliveryChannels(delivery.data.channels);
-        // Load classes
-        const classesRes = await api.getClasses();
-        if (classesRes.success && Array.isArray(classesRes.data)) {
-          const classData = classesRes.data.map((c: { id: number; name: string; grade: string; student_count?: number }) => ({
+        const [recipientOptionsRes, templatesRes, placeholdersRes] = await Promise.all([
+          api.get<{grades:{grade:string;count:number}[];classes:{id:number;name:string;grade:string;student_count:number}[];recipients:Recipient[]}>('/communication/recipients/options'),
+          api.getTemplates<Template[]>(),
+          api.getTemplatePlaceholders<Placeholder[]>(),
+        ]);
+        if (recipientOptionsRes.success) {
+          const classData = (recipientOptionsRes.data.classes??[]).map((c) => ({
             id: String(c.id),
             name: c.name,
             grade: c.grade || '',
             count: c.student_count || 0,
           }));
           setClasses(classData);
-          
-          // Extract unique grades
-          const gradeSet = new Map<string, number>();
-          classData.forEach((c) => {
-            const current = gradeSet.get(c.grade) || 0;
-            gradeSet.set(c.grade, current + c.count);
-          });
-          setGrades(Array.from(gradeSet.entries()).map(([id, count]) => ({
-            id,
-            name: `Grade ${id}`,
-            count,
-          })));
+          setGrades((recipientOptionsRes.data.grades??[]).map(({grade,count})=>({id:grade,name:`Grade ${grade}`,count:Number(count)||0})));
+          setAllRecipients(recipientOptionsRes.data.recipients??[]);
         }
 
-        // Load templates
-        const [templatesRes, placeholdersRes] = await Promise.all([
-          api.getTemplates<Template[]>(),
-          api.getTemplatePlaceholders<Placeholder[]>(),
-        ]);
         if (templatesRes.success && Array.isArray(templatesRes.data)) {
           setTemplates(templatesRes.data.map((t) => ({
             id: t.id,
@@ -164,40 +152,6 @@ const BulkMessaging = () => {
         if (placeholdersRes.success && Array.isArray(placeholdersRes.data)) {
           setPlaceholders(placeholdersRes.data);
         }
-
-        // Load all possible recipients (students + parents)
-        const [studentsRes, parentsRes] = await Promise.all([
-          api.getStudents({ limit: 500 }),
-          api.getParents({ limit: 500 }),
-        ]);
-
-        const recipients: Recipient[] = [];
-        
-        if (studentsRes.success && Array.isArray(studentsRes.data)) {
-          studentsRes.data.forEach((s: { id: number; first_name: string; last_name: string; email?: string; phone?: string }) => {
-            recipients.push({
-              id: s.id,
-              name: `${s.first_name} ${s.last_name}`,
-              email: s.email,
-              phone: s.phone,
-              type: "student",
-            });
-          });
-        }
-        
-        if (parentsRes.success && Array.isArray(parentsRes.data)) {
-          parentsRes.data.forEach((p: { id: number; first_name: string; last_name: string; email?: string; phone?: string }) => {
-            recipients.push({
-              id: p.id,
-              name: `${p.first_name} ${p.last_name}`,
-              email: p.email,
-              phone: p.phone,
-              type: "parent",
-            });
-          });
-        }
-        
-        setAllRecipients(recipients);
       } catch (error) {
         console.error("Failed to load data:", error);
         toast({
@@ -330,34 +284,6 @@ const BulkMessaging = () => {
 
     let progressInterval: ReturnType<typeof setInterval> | undefined;
     try {
-      // Build recipient list based on selection type
-      let recipientList: { id: number; name: string; email?: string; phone?: string; type: string }[] = [];
-      
-      switch (recipientType) {
-        case "everyone":
-          recipientList = allRecipients.map((r) => ({
-            id: r.id,
-            name: r.name,
-            email: r.email,
-            phone: r.phone,
-            type: r.type,
-          }));
-          break;
-        case "specific":
-          recipientList = selectedRecipients.map((r) => ({
-            id: r.id,
-            name: r.name,
-            email: r.email,
-            phone: r.phone,
-            type: r.type,
-          }));
-          break;
-        default:
-          // The server resolves grade/class membership inside the active school.
-          // Never approximate those recipients from a client-side slice.
-          recipientList = [];
-      }
-
       // Simulate progress while sending
       progressInterval = setInterval(() => {
         setSendProgress((prev) => Math.min(prev + 10, 90));
@@ -368,7 +294,7 @@ const BulkMessaging = () => {
         subject: messageType === "email" ? subject : undefined,
         content: message,
         template_id: selectedTemplate ? parseInt(selectedTemplate) : undefined,
-        recipients: recipientList,
+        recipient_ids: recipientType === 'specific' ? selectedRecipients.map(({id})=>id) : [],
         recipient_selection: {
           type: recipientType,
           grades: selectedGrades,
