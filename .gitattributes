@@ -1,26 +1,45 @@
-# Migration receipts hash exact source bytes. Do not normalize these resources on commit/checkout.
-api/database/canonical-baseline.json -text
-api/database/schema.sql -text
-api/database/migration_tasks_table.sql -text
-api/database/migration_transportation_system.sql -text
-api/database/migration_add_identifier_columns.sql -text
-api/database/migration_complete_all_tables.sql -text
-api/database/migration_additional_columns.sql -text
-api/database/migration_communications_system.sql -text
-api/database/migration_payroll_tables.sql -text
-api/database/migration_registration_schema.sql -text
-api/database/migrations/20261110_core.php -text
-api/database/migrations/20261110_core_integrity.php -text
-api/database/migrations/20261110_core_sessions.php -text
-api/database/migrations/20261111_modules.sql -text
-api/database/migrations/20261111_tenant_integrity.php -text
-api/database/migrations/20261112_module_identifiers.php -text
-api/database/migrations/20261112_grade_archive.php -text
-api/database/migrations/20261112_grade_identity.php -text
-
-api/database/migrations/20261112_grade_revisions.php -text
-
-api/database/migrations/20261117_upload_replays.php -text
-api/database/canonical-pre-replay-manifest.json -text
-api/database/migrations/20261122_message_template_categories.php -text
-api/database/canonical-pre-message-template-category-manifest.json -text
+# Migration receipts hash exact working-tree bytes. Pin each file's historical
+# line ending so fresh Windows and Linux checkouts reproduce the same checksum.
+api/database/canonical-baseline.json text eol=crlf
+api/database/schema.sql text eol=crlf
+api/database/migration_tasks_table.sql text eol=crlf
+api/database/migration_transportation_system.sql text eol=crlf
+api/database/migration_add_identifier_columns.sql text eol=crlf
+api/database/migration_complete_all_tables.sql text eol=crlf
+api/database/migration_additional_columns.sql text eol=crlf
+api/database/migration_communications_system.sql text eol=crlf
+api/database/migration_payroll_tables.sql text eol=crlf
+api/database/migration_registration_schema.sql text eol=crlf
+api/database/migrations/20261110_core.php text eol=lf
+api/database/migrations/20261110_core_integrity.php text eol=lf
+api/database/migrations/20261110_core_sessions.php text eol=lf
+api/database/migrations/20261111_modules.sql text eol=crlf
+api/database/migrations/20261111_tenant_integrity.php text eol=lf
+api/database/migrations/20261112_module_identifiers.php text eol=crlf
+api/database/migrations/20261112_grade_archive.php text eol=crlf
+api/database/migrations/20261112_grade_identity.php text eol=crlf
+api/database/migrations/20261112_grade_revisions.php text eol=lf
+api/database/migrations/20261114_upload_operations.php text eol=crlf
+api/database/canonical-pre-upload-manifest.json text eol=crlf
+api/database/migrations/20261117_upload_replays.php text eol=lf
+api/database/canonical-pre-replay-manifest.json text eol=crlf
+api/database/migrations/20261121_people_imports.php text eol=lf
+api/database/canonical-pre-people-import-manifest.json text eol=lf
+api/database/migrations/20261121_driver_incident_requests.php text eol=lf
+api/database/canonical-pre-driver-incidents-manifest.json text eol=lf
+api/database/migrations/20261121_driver_imports.php text eol=lf
+api/database/canonical-pre-driver-import-manifest.json text eol=lf
+api/database/migrations/20261121_school_profiles.php text eol=lf
+api/database/canonical-pre-school-profile-manifest.json text eol=lf
+api/database/migrations/20261121_platform_workflows.php text eol=lf
+api/database/canonical-pre-platform-workflows-manifest.json text eol=lf
+api/database/migrations/20261121_academic_imports.php text eol=lf
+api/database/canonical-pre-academic-import-manifest.json text eol=crlf
+api/database/migrations/20261121_contact_sync.php text eol=lf
+api/database/canonical-pre-contact-sync-manifest.json text eol=lf
+api/database/migrations/20261122_message_template_categories.php text eol=lf
+api/database/canonical-pre-message-template-category-manifest.json text eol=lf
+api/database/migrations/20261122_school_registration_identity.php text eol=lf
+api/database/canonical-pre-school-registration-identity-manifest.json text eol=lf
+api/database/migrations/20261122_workbook_imports.php text eol=lf
+api/database/canonical-pre-workbook-import-manifest.json text eol=lf
