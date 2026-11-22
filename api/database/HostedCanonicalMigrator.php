@@ -63,6 +63,23 @@ final class HostedCanonicalMigrator
             $results = [];
             foreach (CanonicalMigrator::manifest()['migrations'] as $entry) {
                 $version = $entry['version'];
+                $phpMigration = null;
+                if ($entry['kind'] === 'php') {
+                    $phpMigration = MigrationDefinition::resolve(require __DIR__ . '/' . $entry['file']);
+                    if ($phpMigration['preflight']) {
+                        try { ($phpMigration['preflight'])($db); }
+                        catch (Throwable $error) {
+                            self::writeReceipt($receiptPath, array_merge($startReceipt, [
+                                'status' => 'FAILED_PARTIAL_DDL_RETAINED',
+                                'failed_version' => $version,
+                                'failure_phase' => 'PREFLIGHT_BEFORE_VERSION_DDL',
+                                'error_class' => get_class($error),
+                                'finished_at' => gmdate('c'),
+                            ]));
+                            throw $error;
+                        }
+                    }
+                }
                 $db->prepare("INSERT INTO canonical_migration_runs(version,sha256,status) VALUES(?,?,'STARTED')")
                     ->execute([$version, $entry['sha256']]);
                 $step = 0;
@@ -81,8 +98,7 @@ final class HostedCanonicalMigrator
                             $tick();
                         }
                     } elseif ($entry['kind'] === 'php') {
-                        $migration = require $path;
-                        $migration($db);
+                        ($phpMigration['apply'])($db);
                         $tick();
                     } else {
                         foreach (CanonicalMigrator::statements((string) file_get_contents($path)) as $statement) {

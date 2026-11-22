@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__.'/MigrationDefinition.php';
 /** Versioned, fail-closed migration execution. DDL is never represented as transactional. */
 class CanonicalMigrator {
     private const META=['schema_migrations','canonical_migration_runs','checkpoint_environment'];
@@ -98,6 +99,11 @@ class CanonicalMigrator {
                     if(!isset($runs[$version]))$db->prepare("INSERT INTO canonical_migration_runs(version,sha256,status,finished_at,schema_fingerprint) VALUES(?,?,'APPLIED',NOW(),?)")->execute([$version,$entry['sha256'],self::fingerprint($db)]);
                     $result[]=['version'=>$version,'status'=>'ALREADY_APPLIED'];continue;
                 }
+                $phpMigration=null;
+                if($entry['kind']==='php'){
+                    $phpMigration=MigrationDefinition::resolve(require __DIR__.'/'.$entry['file']);
+                    if($phpMigration['preflight'])($phpMigration['preflight'])($db);
+                }
                 $db->prepare("INSERT INTO canonical_migration_runs(version,sha256,status) VALUES(?,?,'STARTED')")->execute([$version,$entry['sha256']]);
                 $step=0;
                 $tick=function()use($db,$version,&$step,$fault){$step++;$db->prepare('UPDATE canonical_migration_runs SET step_count=? WHERE version=?')->execute([$step,$version]);if($fault)$fault($version,$step,$db);};
@@ -110,7 +116,7 @@ class CanonicalMigrator {
                             foreach(self::statements(substr($sql,0,$end)) as $statement){$db->exec($statement);$tick();}
                         }
                     } elseif($entry['kind']==='php') {
-                        $migration=require $path;$migration($db);$tick();
+                        ($phpMigration['apply'])($db);$tick();
                     } else {
                         self::baseline($db);
                         foreach(self::statements(file_get_contents($path)) as $statement) {

@@ -159,6 +159,15 @@
         "canonical-pre-message-template-category-manifest.json": "77c9acd9c644d62315d34dd9aa549b7cf433f36f3ae7dfe76ebe899cacc9ba87"
       },
       "kind": "php"
+    },
+    {
+      "file": "migrations/20261122_school_registration_identity.php",
+      "version": "20261122_school_registration_identity",
+      "sha256": "7de87b3cbc9445881d3249e77c1d8c854b0955049c5cf5c29b968ee05e9a25d5",
+      "dependencies": {
+        "canonical-pre-school-registration-identity-manifest.json": "0005ecfe26794090ff037e97e4acc70aed93c1a6ad78f416c96173e91f97f22a"
+      },
+      "kind": "php"
     }
   ]
 }

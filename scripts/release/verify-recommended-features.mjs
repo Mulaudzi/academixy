@@ -24,6 +24,7 @@ const checks=[
  ['php','scripts/school-profile/auth-input-normalization.test.php'],
  ['node','scripts/school-profile/password-reset-source-contract.mjs'],
  ['php','scripts/school-profile/settings-validator.test.php'],
+ ['php','scripts/school-profile/migration-definition.test.php'],
  ['php','scripts/hosted-initialization/provider-disable-guard.test.php'],
 ];
 const startedAt=new Date();

@@ -31,6 +31,10 @@ const routes=await read('api/routes/api.php');
 const apiIndex=await read('api/index.php');
 const apiClient=await read('src/lib/api.ts');
 const logoPolicy=await read('api/services/SchoolLogoPolicy.php');
+const migrationDefinition=await read('api/database/MigrationDefinition.php');
+const canonicalMigrator=await read('api/database/CanonicalMigrator.php');
+const hostedMigrator=await read('api/database/HostedCanonicalMigrator.php');
+const registrationIdentity=manifest.migrations.find(item=>item.version==='20261122_school_registration_identity');
 const resourcePages=await Promise.all(['Students','Classes','Subjects','Teachers','Parents','Admissions','Assignments','Exams','Grades','Dashboard'].map(name=>read(`src/pages/${name}.tsx`)));
 const contactPages=await Promise.all(['src/pages/Communications/Contacts.tsx','src/pages/BulkMessaging.tsx'].map(read));
 const pricingPages=await Promise.all(['src/pages/Pricing.tsx','src/components/landing/PricingSection.tsx'].map(read));
@@ -57,6 +61,15 @@ for(const guard of ['POST:settings/school/{id}/logo','DELETE:settings/school/{id
 for(const guard of ['Use the dedicated school logo upload','SchoolLogoPolicy::inspect','imagecreatefromstring','imagepng','school_logo_uploaded',"access_level='public'",'Cache-Control: public, max-age=31536000, immutable','OUTCOME_UNKNOWN'])if(!settings.includes(guard))throw Error(`Managed school-logo storage guard is missing: ${guard}`);
 for(const guard of ['MAX_BYTES = 2097152','MAX_DIMENSION = 2048',"'image/png'","'image/jpeg'","'image/webp'",'is_uploaded_file'])if(!logoPolicy.includes(guard))throw Error(`School-logo validation guard is missing: ${guard}`);
 if(!apiIndex.includes('$schoolLogoUnknown')||!apiIndex.includes("preg_match('#^/settings/school/[0-9]+/logo$#D'"))throw Error('Unknown school-logo commit outcomes are not preserved through API redaction');
+if(!registrationIdentity)throw Error('School registration identity migration is missing');
+for(const [file,expected] of [[registrationIdentity.file,registrationIdentity.sha256],...Object.entries(registrationIdentity.dependencies)]){
+  const actual=createHash('sha256').update(await read(`api/database/${file}`)).digest('hex');if(actual!==expected)throw Error(`${file} hash mismatch`);
+}
+const registrationMigration=await read(`api/database/${registrationIdentity.file}`);
+for(const guard of ['migration_count',"COUNT(*) AS duplicate_count",'HAVING COUNT(*)>1','reviewed reconciliation','CREATE UNIQUE INDEX uq_schools_registration_number'])if(!registrationMigration.includes(guard))throw Error(`School registration identity guard is missing: ${guard}`);
+for(const source of [canonicalMigrator,hostedMigrator])for(const guard of ['MigrationDefinition::resolve',"['preflight']", "['apply']"])if(!source.includes(guard))throw Error(`Migration runner preflight support is missing: ${guard}`);
+if(!hostedMigrator.includes('PREFLIGHT_BEFORE_VERSION_DDL'))throw Error('Hosted migration preflight refusal is not preserved in its receipt');
+for(const guard of ['is_callable','Unsupported PHP migration definition field'])if(!migrationDefinition.includes(guard))throw Error(`Migration definition validation is missing: ${guard}`);
 if((dashboardLayout.match(/referrerPolicy="no-referrer"/g)||[]).length<2)throw Error('School logos expose dashboard referrers');
 for(const part of ['getSchoolSettings','useRequestLease','/dashboard/settings?tab=school','/dashboard/people-import','/communications/onboarding','This score reflects saved profile data only'])if(!profileSetup.includes(part))throw Error(`Real setup checklist is missing ${part}`);
 for(const fake of ['2024-01-','handleToggleComplete','unlock all features','access to all premium features'])if(profileSetup.includes(fake))throw Error(`Setup checklist still contains fabricated state: ${fake}`);
