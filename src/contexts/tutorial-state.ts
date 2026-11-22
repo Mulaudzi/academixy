@@ -1,7 +1,8 @@
 import {createContext,useContext} from 'react';
 import type {Tutorial} from '@/lib/tutorials';
+import type {UserRole} from '@/contexts/AuthContext';
 
-export type TutorialState={tutorialId:number;step:number}|null;
+export type TutorialState={tutorialId:number;step:number;userId:number;schoolId:number;role:UserRole}|null;
 export type TutorialContextValue={active:TutorialState;start:(tutorial:Tutorial)=>void;close:()=>void};
 export const TutorialContext=createContext<TutorialContextValue|undefined>(undefined);
 

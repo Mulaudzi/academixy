@@ -11,18 +11,18 @@ function restored():TutorialState{
  try{
   const value=JSON.parse(sessionStorage.getItem(storageKey)??'null');
   const tutorial=value&&Number.isInteger(value.tutorialId)?tutorials.find(item=>item.id===value.tutorialId):null;
-  if(tutorial&&Number.isInteger(value.step)&&value.step>=0&&value.step<tutorial.steps.length)return value;
+  if(tutorial&&Number.isInteger(value.step)&&value.step>=0&&value.step<tutorial.steps.length&&Number.isInteger(value.userId)&&Number.isInteger(value.schoolId)&&tutorial.roles.includes(value.role))return value;
  }catch{return null;}
  return null;
 }
 
 export function TutorialProvider({children}:{children:ReactNode}){
- const navigate=useNavigate();const{user,currentViewRole,isLoading}=useAuth();const[state,setState]=useState<TutorialState>(restored);
+ const navigate=useNavigate();const{user,currentViewRole,currentSchoolId,isLoading}=useAuth();const[state,setState]=useState<TutorialState>(restored);
  const tutorial=useMemo(()=>tutorials.find(item=>item.id===state?.tutorialId&&item.roles.includes(currentViewRole))??null,[currentViewRole,state?.tutorialId]);
  const step=tutorial&&state?tutorial.steps[state.step]??null:null;
- useEffect(()=>{if(state&&!isLoading&&(!user||!tutorial))setState(null);},[state,user,tutorial,isLoading]);
+ useEffect(()=>{if(state&&!isLoading&&(!user||!tutorial||state.userId!==user.id||state.schoolId!==currentSchoolId||state.role!==currentViewRole))setState(null);},[state,user,tutorial,isLoading,currentSchoolId,currentViewRole]);
  useEffect(()=>{if(state)sessionStorage.setItem(storageKey,JSON.stringify(state));else sessionStorage.removeItem(storageKey);},[state]);
- const value={active:state,start:(item:Tutorial)=>{if(user&&item.roles.includes(currentViewRole))setState({tutorialId:item.id,step:0});},close:()=>setState(null)};
+ const value={active:state,start:(item:Tutorial)=>{if(user&&item.roles.includes(currentViewRole))setState({tutorialId:item.id,step:0,userId:user.id,schoolId:currentSchoolId,role:currentViewRole});},close:()=>setState(null)};
  const move=(offset:number)=>setState(current=>current&&tutorial?{...current,step:Math.max(0,Math.min(tutorial.steps.length-1,current.step+offset))}:current);
  const act=()=>{
   if(!step||!tutorial)return;
