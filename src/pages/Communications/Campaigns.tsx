@@ -36,6 +36,7 @@ export default function CampaignBuilder() {
   const [groups, setGroups] = useState<ContactGroup[]>([]);
   const [loading, setLoading] = useState(false);
   const [deliveryEnabled,setDeliveryEnabled]=useState(false);
+  const [deliveryChannels,setDeliveryChannels]=useState({sms:false,email:false});
   const [analytics,setAnalytics]=useState<CampaignAnalytics|null>(null);
   const [showBuilder, setShowBuilder] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -79,6 +80,7 @@ export default function CampaignBuilder() {
       setCampaigns(campaignsRes.data?.campaigns || []);
       setGroups(groupsRes.data?.groups || []);
       setDeliveryEnabled(delivery.data.enabled);
+      setDeliveryChannels(delivery.data.channels);
     } catch (error) {
       console.error('Error fetching data:', error);
     } finally {
@@ -124,9 +126,10 @@ export default function CampaignBuilder() {
     }
   };
 
-  const handleSendCampaign = async (campaignId: number) => {
+  const canDeliver=(type:Campaign['campaign_type'])=>deliveryEnabled&&(type==='both'?(deliveryChannels.sms&&deliveryChannels.email):deliveryChannels[type]);
+  const handleSendCampaign = async (campaignId: number,type:Campaign['campaign_type']) => {
     if(sendingCampaignId!==null)return;
-    if(!deliveryEnabled){alert('External SMS/email delivery is not enabled. You can continue reviewing this draft.');return;}
+    if(!canDeliver(type)){alert(`The configured providers cannot deliver this ${type} campaign. You can continue reviewing the draft.`);return;}
     if (confirm('Are you sure you want to send this campaign?')) {
       setSendingCampaignId(campaignId);
       try {
@@ -315,10 +318,10 @@ export default function CampaignBuilder() {
                       <div className="flex justify-end gap-2">
                         {campaign.status === 'draft' && (
                           <button
-                            onClick={() => handleSendCampaign(campaign.id)}
-                            disabled={!deliveryEnabled||sendingCampaignId!==null||deletingCampaignId!==null}
+                            onClick={() => handleSendCampaign(campaign.id,campaign.campaign_type)}
+                            disabled={!canDeliver(campaign.campaign_type)||sendingCampaignId!==null||deletingCampaignId!==null}
                             className="p-2 hover:bg-slate-100 rounded-lg transition text-green-600 disabled:cursor-not-allowed disabled:opacity-40"
-                            title={deliveryEnabled?'Send':'Delivery is disabled'}
+                            title={canDeliver(campaign.campaign_type)?'Queue for the campaign worker':'Required delivery provider is unavailable'}
                           >
                             <Send size={16} />
                           </button>

@@ -12,6 +12,7 @@ const checks=[
  ['node','scripts/messaging/source-contract.mjs'],
  ['php','scripts/messaging/contact-field-validator.test.php'],
  ['php','scripts/messaging/template-validator.test.php'],
+ ['php','scripts/messaging/campaign-worker.test.php'],
  ['php','scripts/opportunities/date-policy.test.php'],
   ['php','scripts/experience/suggestion-policy.test.php'],
  ['node','scripts/people-import/source-contract.mjs'],

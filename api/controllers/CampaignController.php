@@ -5,6 +5,7 @@
 
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../middleware/ModuleScope.php';
+require_once __DIR__ . '/../services/ProviderDisableGuard.php';
 
 class CampaignController {
     private $db;
@@ -245,15 +246,18 @@ class CampaignController {
         try {
             $this->db->beginTransaction();
 
-            $campaign_stmt = $this->db->prepare("SELECT id, status FROM campaigns WHERE id = ? AND school_id = ? FOR UPDATE");
+            $campaign_stmt = $this->db->prepare("SELECT id, status, campaign_type FROM campaigns WHERE id = ? AND school_id = ? FOR UPDATE");
             $campaign_stmt->execute([$campaign_id, $this->schoolId()]);
             $campaign = $campaign_stmt->fetch(PDO::FETCH_ASSOC);
             if (!$campaign) return $this->apiError('Campaign not found', 404);
             if ($campaign['status'] !== 'draft') return $this->apiError('Only draft campaigns can be queued or scheduled', 409);
 
+            $requiredChannels=$campaign['campaign_type']==='both'?['sms','email']:[$campaign['campaign_type']];
+            foreach($requiredChannels as$channel)if(!ProviderDisableGuard::channelReady($channel))return $this->apiError(ucfirst($channel).' delivery provider is not configured',503);
             $pending_stmt = $this->db->prepare("SELECT COUNT(*) FROM campaign_recipients WHERE campaign_id = ? AND status = 'pending'");
             $pending_stmt->execute([$campaign_id]);
-            if ((int)$pending_stmt->fetchColumn() === 0) return $this->apiError('No pending recipients', 400);
+            $pendingCount=(int)$pending_stmt->fetchColumn();
+            if ($pendingCount === 0) return $this->apiError('No pending recipients', 400);
 
             if ($schedule_time) {
                 if (!is_numeric($schedule_time) || (int)$schedule_time <= (time() * 1000)) return $this->apiError('Schedule time must be in the future', 422);
@@ -268,20 +272,6 @@ class CampaignController {
                 $this->db->commit();
                 return $this->apiResponse(['message' => 'Campaign scheduled successfully']);
             } else {
-                // Send immediately
-                // Get recipients
-                $recipients_stmt = $this->db->prepare("
-                    SELECT * FROM campaign_recipients
-                    WHERE campaign_id = ? AND status = 'pending'
-                ");
-                $recipients_stmt->execute([$campaign_id]);
-                $recipients = $recipients_stmt->fetchAll(PDO::FETCH_ASSOC);
-
-                if (empty($recipients)) {
-                    return $this->apiError('No pending recipients', 400);
-                }
-
-                // Update campaign status
                 $status_stmt = $this->db->prepare("
                     UPDATE campaigns
                     SET status = 'sending', updated_at = NOW()
@@ -294,7 +284,7 @@ class CampaignController {
                 // Queue for background processing
                 return $this->apiResponse([
                     'message' => 'Campaign queued for sending',
-                    'recipients_count' => count($recipients),
+                    'recipients_count' => $pendingCount,
                     'campaign_id' => $campaign_id
                 ]);
             }

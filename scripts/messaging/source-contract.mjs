@@ -23,6 +23,10 @@ const manifest=JSON.parse(await readFile('api/database/canonical-manifest.json',
 const categoryHistory=JSON.parse(await readFile('api/database/canonical-pre-message-template-category-manifest.json','utf8'));
 const categoryMigration=await readFile('api/database/migrations/20261122_message_template_categories.php','utf8');
 const templateValidator=await readFile('api/services/MessageTemplateValidator.php','utf8');
+const campaignWorker=await readFile('api/services/CampaignDeliveryWorker.php','utf8');
+const communicationProvider=await readFile('api/services/CommunicationProvider.php','utf8');
+const campaignCli=await readFile('scripts/communications/run-campaign-worker.php','utf8');
+const sendCampaignSource=campaignController.slice(campaignController.indexOf('public function sendCampaign'),campaignController.indexOf('public function updateRecipientStatus'));
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const categoryEntry=manifest.migrations.find(entry=>entry.version==='20261122_message_template_categories');
 assert.equal(categoryHistory.migrations.length,19);assert.deepEqual(manifest.migrations.slice(0,19),categoryHistory.migrations);
@@ -74,7 +78,7 @@ assert.match(bulk,/deliveryChannels\[messageType\]/);assert.match(bulk,/if\(prog
 assert.match(bulk,/getTemplatePlaceholders<Placeholder\[\]>/);assert.match(bulk,/placeholders\.map\(\(\{ token \}\)/);
 for(const token of ['student_name','parent_name','name','email','phone','date','time'])assert.ok(templateValidator.includes(`'${token}'`));
 for(const token of ['{class}','{amount}','{balance}'])assert.ok(!bulk.includes(token));
-assert.match(campaigns,/disabled=\{!deliveryEnabled\|\|sendingCampaignId!==null\|\|deletingCampaignId!==null\}/);assert.match(campaigns,/Campaign drafting and recipient preparation are available/);
+assert.match(campaigns,/deliveryChannels/);assert.match(campaigns,/type==='both'\?\(deliveryChannels\.sms&&deliveryChannels\.email\):deliveryChannels\[type\]/);assert.match(campaigns,/disabled=\{!canDeliver\(campaign\.campaign_type\)\|\|sendingCampaignId!==null\|\|deletingCampaignId!==null\}/);assert.match(campaigns,/Campaign drafting and recipient preparation are available/);
 for(const handler of ['handleViewAnalytics','handleDuplicate','handleDelete'])assert.ok(campaigns.includes(handler));
 assert.match(campaigns,/api\.delete\(`\/campaigns\/\$\{campaignId\}`\)/);assert.match(campaigns,/role="dialog" aria-label="Campaign analytics"/);
 assert.match(campaigns,/showBuilder&&!isSubmitting/);assert.match(campaigns,/<fieldset disabled=\{isSubmitting\}/);
@@ -85,7 +89,11 @@ assert.match(campaignController,/private array \$actor/);assert.match(campaignCo
 assert.doesNotMatch(campaignController,/\$data\['school_id'\]/);assert.match(campaignController,/AND c\.school_id = \?/);
 assert.match(campaignController,/Only draft campaigns can be queued or scheduled/);assert.match(campaignController,/WHERE NOT EXISTS \(/);
 assert.match(campaignController,/SELECT COUNT\(\*\) FROM campaign_recipients WHERE campaign_id = \? AND status = 'pending'/);
+assert.match(sendCampaignSource,/ProviderDisableGuard::channelReady/);assert.doesNotMatch(sendCampaignSource,/fetchAll\(PDO::FETCH_ASSOC\)/);
 assert.match(campaignController,/DELETE FROM campaigns WHERE id = \? AND school_id = \? AND status = 'draft'/);
+for(const guard of ["PHP_SAPI!=='cli'",'SELECT GET_LOCK(?,0)',"status='scheduled' AND scheduled_at<=NOW()",'OUTCOME_UNKNOWN_PROVIDER_ATTEMPT',"status='pending'",'ProviderDisableGuard::channelReady','SELECT RELEASE_LOCK(?)'])assert.ok(campaignWorker.includes(guard),`Campaign worker guard is missing ${guard}`);
+for(const guard of ['CURLOPT_CONNECTTIMEOUT','CURLOPT_TIMEOUT','ProviderDisableGuard::channelReady',"'accepted'=>true",'SMTP provider did not confirm delivery'])assert.ok(communicationProvider.includes(guard),`Communication provider guard is missing ${guard}`);
+assert.match(campaignCli,/new CampaignDeliveryWorker\(getDB\(\)\)/);assert.match(campaignCli,/PHP_SAPI!=='cli'/);assert.doesNotMatch(campaignCli,/\$error->getMessage\(\).*PDOException/s);
 assert.match(contacts,/useRequestLease/);assert.match(contacts,/Promise\.all/);assert.match(contacts,/selectedGroup===null\?'\/contacts'/);assert.doesNotMatch(contacts,/group_id=\$\{selectedGroup \|\| ''\}/);assert.match(contacts,/role="alert"/);
 assert.match(contacts,/handleCreateGroup/);assert.match(contacts,/\/contact-groups`?/);assert.match(contacts,/\/contacts\/\$\{created\.data\.id\}/);assert.match(contacts,/aria-label="Add contact to group"/);
 assert.match(contactController,/ContactFieldValidator::validate/);assert.match(contactController,/\$contact = \$this->validateContact\(\$data\)/);assert.match(contactController,/CSV requires first_name and either phone or email columns/);
