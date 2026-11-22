@@ -4,6 +4,7 @@
  */
 
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
+require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 
@@ -68,30 +69,32 @@ class DashboardController {
      * GET /api/messages/unread
      */
     public function getUnreadMessages() {
-        $user = AuthMiddleware::authenticate();
+        $user = RBACMiddleware::requirePermission('chat.view');
         
         try {
-            // Get unread message count from chat_messages
             $stmt = $this->db->prepare("
                 SELECT COUNT(*) as unread_count 
                 FROM chat_messages cm
-                JOIN chat_thread_participants ctp ON cm.thread_id = ctp.thread_id
-                WHERE ctp.user_id = ? AND cm.sender_id != ? AND cm.read_at IS NULL
+                JOIN chat_threads ct ON ct.id=cm.thread_id AND ct.school_id=? AND ct.is_active=TRUE
+                JOIN chat_participants cp ON cm.thread_id=cp.thread_id AND cp.user_id=?
+                WHERE cm.sender_id<>? AND cm.is_deleted=FALSE
+                  AND cm.created_at>COALESCE(cp.last_read_at,'1970-01-01')
             ");
-            $stmt->execute([$user['id'], $user['id']]);
+            $stmt->execute([$user['school_id'],$user['user_id'],$user['user_id']]);
             $result = $stmt->fetch(PDO::FETCH_ASSOC);
 
-            // Get recent unread messages
             $stmt = $this->db->prepare("
                 SELECT cm.id, cm.message, cm.created_at, u.first_name, u.last_name
                 FROM chat_messages cm
-                JOIN chat_thread_participants ctp ON cm.thread_id = ctp.thread_id
-                JOIN users u ON cm.sender_id = u.id
-                WHERE ctp.user_id = ? AND cm.sender_id != ? AND cm.read_at IS NULL
+                JOIN chat_threads ct ON ct.id=cm.thread_id AND ct.school_id=? AND ct.is_active=TRUE
+                JOIN chat_participants cp ON cm.thread_id=cp.thread_id AND cp.user_id=?
+                JOIN users u ON cm.sender_id=u.id AND u.school_id=ct.school_id
+                WHERE cm.sender_id<>? AND cm.is_deleted=FALSE
+                  AND cm.created_at>COALESCE(cp.last_read_at,'1970-01-01')
                 ORDER BY cm.created_at DESC
                 LIMIT 5
             ");
-            $stmt->execute([$user['id'], $user['id']]);
+            $stmt->execute([$user['school_id'],$user['user_id'],$user['user_id']]);
             $messages = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
             return [
@@ -101,7 +104,8 @@ class DashboardController {
                     'recent_messages' => $messages
                 ]
             ];
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
+            error_log('Unread chat summary could not be loaded');
             return [
                 'success' => true,
                 'data' => [

@@ -2,10 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Send,
-  Smile,
-  Paperclip,
   Search,
-  MoreVertical,
   MessageSquare,
   ChevronDown,
   Check,
@@ -239,9 +236,6 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
                       <p className="text-xs text-muted-foreground">{activeThread.participants_count || 0} members</p>
                     </div>
                   </div>
-                  <Button variant="ghost" size="icon">
-                    <MoreVertical className="w-4 h-4" />
-                  </Button>
                 </div>
               )}
 
@@ -303,9 +297,6 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
               {/* Input */}
               <div className="p-3 border-t border-border">
                 <div className="flex items-center gap-2">
-                  <Button variant="ghost" size="icon" className="shrink-0">
-                    <Paperclip className="w-4 h-4" />
-                  </Button>
                   <Input
                     placeholder="Type a message..."
                     value={newMessage}
@@ -314,9 +305,6 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
                     className="flex-1"
                     disabled={isSending}
                   />
-                  <Button variant="ghost" size="icon" className="shrink-0">
-                    <Smile className="w-4 h-4" />
-                  </Button>
                   <Button size="icon" onClick={handleSend} disabled={!newMessage.trim() || isSending}>
                     {isSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                   </Button>
