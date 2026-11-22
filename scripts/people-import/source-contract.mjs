@@ -11,6 +11,8 @@ const migration=await read('api/database/'+importEntry.file),controller=await re
 const students=await read('src/pages/Students.tsx'),parents=await read('src/pages/Parents.tsx'),drivers=await read('src/pages/Drivers.tsx'),apiBoundary=await read('api/index.php');
 const fieldValidator=await read('api/services/PeopleImportFieldValidator.php');
 for(const resource of ['students','teachers','parents','staff','drivers'])assert.match(controller,new RegExp("'"+resource+"'=>\\['permission'=>'"+resource+"\\.create'"));
+for(const resource of ['student','teacher','parent','staff','driver'])assert.ok(controller.includes(`$this->personEvent($actor,$token,$item,'${resource}'`),`${resource} imports do not publish their created event`);
+assert.match(controller,/private function personEvent/);assert.match(controller,/'source'=>'people_import'/);assert.doesNotMatch(controller,/personEvent[^\n]*(password|medical_info|license_number|email|phone)/);
 assert.doesNotMatch(controller,/headers'=>\[[^\]]*'password'/);
 assert.match(controller,/beginTransaction\(\)/);assert.match(controller,/GET_LOCK/);assert.match(controller,/OUTCOME_UNKNOWN/);assert.match(migration,/ENUM\('students','teachers','parents','staff','drivers'\)/);
 assert.match(dialog,/\/imports\/\$\{resource\}\/preview/);assert.match(dialog,/\/imports\/\$\{resource\}\/commit/);assert.match(dialog,/\/imports\/\$\{resource\}\/operations\/\$\{importToken\}/);assert.match(dialog,/Retry same import token/);assert.doesNotMatch(dialog,/for\s*\(let index=0;index<rows\.length/);
