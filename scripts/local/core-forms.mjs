@@ -3,14 +3,14 @@ const root=fileURLToPath(new URL('../../',import.meta.url)),base=process.env.ACA
 const browser=await chromium.launch({channel:'msedge',headless:true});const results=[];const tag='UI'+Date.now().toString(36);
 try{const context=await browser.newContext();await context.route('**/*',r=>{const u=new URL(r.request().url());if(u.origin!==base)return r.abort();return r.continue();});const page=await context.newPage();await page.goto(base+'/login');const a=accounts.find(a=>a.role==='admin');await page.locator('input[type=email]').fill(a.email);await page.locator('input[type=password]').fill(a.password);await page.locator('button[type=submit]').click();await page.waitForURL(base+'/dashboard');
 const specs=[
- ['students',{first_name:tag+' Student',last_name:'Browser',email:tag+'student@example.test',password:'LocalBrowserOnly!42',class_id:String(fixtures.class),date_of_birth:'2012-03-04',gender:'female'},'first_name'],
- ['teachers',{first_name:tag+' Teacher',last_name:'Browser',email:tag+'teacher@example.test',password:'LocalBrowserOnly!42',hire_date:'2020-03-04'},'first_name'],
- ['parents',{first_name:tag+' Parent',last_name:'Browser',email:tag+'parent@example.test',phone:'+27820000000',password:'LocalBrowserOnly!42'},'first_name'],
- ['staff',{first_name:tag+' Staff',last_name:'Browser',email:tag+'staff@example.test',password:'LocalBrowserOnly!42',position:'Assistant'},'first_name'],
+ ['students',{first_name:'Form Student',last_name:'Browser',email:tag+'student@example.test',password:'LocalBrowserOnly!42',class_id:String(fixtures.class),date_of_birth:'2012-03-04',gender:'female'},'first_name'],
+ ['teachers',{first_name:'Form Teacher',last_name:'Browser',email:tag+'teacher@example.test',password:'LocalBrowserOnly!42',hire_date:'2020-03-04'},'first_name'],
+ ['parents',{first_name:'Form Parent',last_name:'Browser',email:tag+'parent@example.test',phone:'+27820000000',password:'LocalBrowserOnly!42'},'first_name'],
+ ['staff',{first_name:'Form Staff',last_name:'Browser',email:tag+'staff@example.test',password:'LocalBrowserOnly!42',position:'Assistant'},'first_name'],
  ['classes',{name:tag+' Class',grade:'8',capacity:'30',academic_year:'2026'},'name'],
  ['subjects',{name:tag+' Subject',code:tag},'name'],
  ['events',{title:tag+' Event',start_date:'2026-11-25',location:'Test hall'},'title'],
- ['alumni',{first_name:tag,last_name:'Graduate',graduation_year:'2025'},'first_name'],
+ ['alumni',{first_name:'Form Alumni',last_name:'Graduate',graduation_year:'2025'},'first_name'],
  ['assignments',{title:tag+' Assignment',subject_id:String(fixtures.subject),class_id:String(fixtures.class),teacher_id:String(fixtures.teacher),due_date:'2026-11-25'},'title'],
  ['health',{student_id:String(fixtures.student),record_type:'checkup',record_date:'2026-11-10',description:tag+' Checkup'},'description'],
  ['attendance',{student_id:String(fixtures.student),date:'2026-11-12',status:'present',remarks:tag},'remarks'],

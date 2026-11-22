@@ -123,7 +123,11 @@ class EventController {
             return $this->error('Event not found', 404);
         }
         if ($event['status'] === 'cancelled') return $this->error('Cancelled events cannot be edited', 409);
-        $error = $this->validate(array_merge($event, $data), false);
+        $candidate = array_merge($event, $data);
+        if (!array_key_exists('target_audience', $data)) {
+            $candidate['target_audience'] = json_decode((string)($event['target_audience'] ?? '[]'), true);
+        }
+        $error = $this->validate($candidate, false);
         if ($error) return $error;
 
         $fields = [];

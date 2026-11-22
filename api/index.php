@@ -194,7 +194,7 @@ try {
     // Catch both Exception and Error (including fatal errors)
     error_log("Fatal API Error: " . $e->getMessage() . " in " . $e->getFile() . ":" . $e->getLine());
     error_log("Stack trace: " . $e->getTraceAsString());
-    $status=$e instanceof DomainException?422:500;
+    $status=($e instanceof DomainException || $e instanceof InvalidArgumentException)?422:500;
     if ($e instanceof PrivateStorageUnavailable) $status=503;
     if($e instanceof PDOException && ($e->getCode()==='23000'||in_array((int)($e->errorInfo[1]??0),[1205,1213,1644],true)))$status=409;
     if($e instanceof PDOException && str_starts_with((string)$e->getCode(),'22'))$status=422;

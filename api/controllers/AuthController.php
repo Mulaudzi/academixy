@@ -103,8 +103,7 @@ class AuthController {
             ]
         ];
         
-        error_log("Login successful for user: " . $user['email']);
-        error_log("Response data: " . json_encode($response));
+        error_log("Login successful for user ID: " . $user['id']);
         
         return ApiResponse::wrap($response, 'Login successful');
     }

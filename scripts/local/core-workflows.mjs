@@ -13,13 +13,13 @@ function unwrap(j){let d=j;while(d && !Array.isArray(d)&&Object.hasOwn(d,'data')
 async function test(name,fn){try{await fn();results.push({name,status:'PASS'});console.log('PASS '+name);}catch(e){results.push({name,status:'FAIL',message:e.message});console.log('FAIL '+name+': '+e.message);}}
 async function create(key,path,payload){const j=unwrap(await call('POST',path,payload));assert.ok(j?.id,`No created id for ${key}`);ids[key]=Number(j.id);return j;}
 async function updateRead(key,path,fields){assert.ok(ids[key],`${key} creation required`);await call('PUT',path+'/'+ids[key],fields);const d=unwrap(await call('GET',path+'/'+ids[key]));for(const[k,v]of Object.entries(fields))assert.equal(String(d[k]),String(v),`${key}.${k} persisted`);}
-await test('Create parent',()=>create('parent','/parents',{first_name:'Parent'+run,last_name:'Test',email:run+'parent@example.test',phone:'+27820000000'}));
-await test('Create teacher',()=>create('teacher','/teachers',{first_name:'Teacher'+run,last_name:'Test',email:run+'teacher@example.test',password:'LocalTestOnly!42'}));
+await test('Create parent',()=>create('parent','/parents',{first_name:'Parent',last_name:'Test',email:run+'parent@example.test',phone:'+27820000000'}));
+await test('Create teacher',()=>create('teacher','/teachers',{first_name:'Teacher',last_name:'Test',email:run+'teacher@example.test',password:'LocalTestOnly!42'}));
 await test('Create class',()=>create('class','/classes',{name:'Class '+run,grade:'8',academic_year:2026}));
 await test('Create subject',()=>create('subject','/subjects',{name:'Subject '+run,code:run}));
-await test('Create student and parent relation',()=>create('student','/students',{first_name:'Student'+run,last_name:'Test',email:run+'student@example.test',password:'LocalTestOnly!42',class_id:ids.class,parent_id:ids.parent,grade:'8'}));
-await test('Create staff',()=>create('staff','/staff',{first_name:'Staff'+run,last_name:'Test',email:run+'staff@example.test',department:'Administration',position:'Assistant',hire_date:'2026-01-01'}));
-for(const[key,path,fields]of [['parent','/parents',{first_name:'UpdatedParent'+run}],['teacher','/teachers',{first_name:'UpdatedTeacher'+run}],['class','/classes',{name:'UpdatedClass '+run}],['subject','/subjects',{name:'UpdatedSubject '+run}],['student','/students',{first_name:'UpdatedStudent'+run}],['staff','/staff',{first_name:'UpdatedStaff'+run}]])await test('Update/readback '+key,()=>updateRead(key,path,fields));
+await test('Create student and parent relation',()=>create('student','/students',{first_name:'Student',last_name:'Test',email:run+'student@example.test',password:'LocalTestOnly!42',class_id:ids.class,parent_id:ids.parent,grade:'8'}));
+await test('Create staff',()=>create('staff','/staff',{first_name:'Staff',last_name:'Test',email:run+'staff@example.test',department:'Administration',position:'Assistant',hire_date:'2026-01-01'}));
+for(const[key,path,fields]of [['parent','/parents',{first_name:'Updated Parent'}],['teacher','/teachers',{first_name:'Updated Teacher'}],['class','/classes',{name:'UpdatedClass '+run}],['subject','/subjects',{name:'UpdatedSubject '+run}],['student','/students',{first_name:'Updated Student'}],['staff','/staff',{first_name:'Updated Staff'}]])await test('Update/readback '+key,()=>updateRead(key,path,fields));
 await test('Create exam',()=>create('exam','/exams',{name:'Exam '+run,exam_type:'class_test',subject_id:ids.subject,class_id:ids.class,date:'2026-11-11',total_marks:100,term:4,academic_year:2026}));
 await test('Exam marks persist as grades',async()=>{assert.ok(ids.exam&&ids.student);await call('POST',`/exams/${ids.exam}/marks`,{marks:[{student_id:ids.student,marks_obtained:75,expected_revision:null}]});const g=await call('GET',`/grades?student_id=${ids.student}`);assert.ok(JSON.stringify(g).includes('75'));});
 await test('Create assignment',()=>create('assignment','/assignments',{title:'Assignment '+run,subject_id:ids.subject,class_id:ids.class,teacher_id:ids.teacher,due_date:'2026-11-20',total_marks:50}));
@@ -36,8 +36,8 @@ await test('Update/readback health',()=>updateRead('health','/health-records',{n
 await test('Create discipline record',()=>create('discipline','/discipline',{student_id:ids.student,incident_type:'minor',description:'Synthetic '+run}));
 await test('Create event',()=>create('event','/events',{title:'Event '+run,start_date:'2026-11-20',event_type:'academic',location:'School hall'}));
 await test('Update/readback event',()=>updateRead('event','/events',{title:'UpdatedEvent '+run}));
-await test('Create alumni',()=>create('alumni','/alumni',{first_name:'Alumni'+run,last_name:'Test',graduation_year:2025}));
-await test('Create admission',()=>create('admission','/admissions',{first_name:'Applicant'+run,last_name:'Test',grade_applying:'8',parent_name:'Test Parent',parent_phone:'+27820000000'}));
+await test('Create alumni',()=>create('alumni','/alumni',{first_name:'Alumni',last_name:'Test',graduation_year:2025}));
+await test('Create admission',()=>create('admission','/admissions',{first_name:'Applicant',last_name:'Test',grade_applying:'8',parent_name:'Test Parent',parent_phone:'+27820000000'}));
 await test('Create transport route',()=>create('route','/transport/routes',{route_name:'Route '+run,pickup_points:['School']}));
 await test('Create transport vehicle',()=>create('vehicle','/transport/vehicles',{vehicle_number:run,vehicle_type:'bus',capacity:20,route_id:ids.route}));
 await test('Invalid foreign school refused',async()=>{const r=await fetch(base+'/students',{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({first_name:'Denied',last_name:'Test',school_id:99999})});assert.equal(r.status,403);});
