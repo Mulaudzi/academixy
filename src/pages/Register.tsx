@@ -607,7 +607,9 @@ const Register = () => {
                     value={formData.schoolRegistration}
                     onChange={(e) => handleInputChange("schoolRegistration", e.target.value)}
                     placeholder="e.g., 930017962"
+                    className={errors.schoolRegistration ? "border-destructive" : ""}
                   />
+                  {errors.schoolRegistration && <p className="text-xs text-destructive mt-1">{errors.schoolRegistration}</p>}
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
@@ -722,7 +724,7 @@ const Register = () => {
                       value={formData.yearFounded}
                       onChange={(e) => handleInputChange("yearFounded", e.target.value)}
                       placeholder="1995"
-                      min="1900"
+                      min="1600"
                       max={new Date().getFullYear()}
                       className={errors.yearFounded ? "border-destructive" : ""}
                     />

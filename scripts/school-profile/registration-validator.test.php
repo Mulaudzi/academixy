@@ -40,8 +40,12 @@ $invalid['phone']='abc';
 $invalid['website']='javascript:alert(1)';
 $invalid['year_founded']=1599;
 $invalid['student_count']='a lot';
+$invalid['province']='Imaginary Province';
 $errors=RegistrationValidator::validate($invalid);
-foreach(['school_type','email','phone','website','year_founded','student_count'] as $field) expect(isset($errors[$field]),"Missing validation error for $field");
+foreach(['school_type','email','phone','website','year_founded','student_count','province'] as $field) expect(isset($errors[$field]),"Missing validation error for $field");
+
+$legacyProvince=$valid;$legacyProvince['subscription_tier']='legacy';$legacyProvince['organization_name']='Example Group';$legacyProvince['number_of_schools']=2;$legacyProvince['group_email']='group@example.edu';$legacyProvince['group_phone']='+27 11 555 0102';$legacyProvince['group_address']='2 Example Road';$legacyProvince['group_city']='Johannesburg';$legacyProvince['group_province']='Imaginary Province';
+expect(isset(RegistrationValidator::validate($legacyProvince)['group_province']),'Invented group province was accepted');
 
 $missing=$valid;
 foreach(['city','address','school_phone'] as $field) unset($missing[$field]);

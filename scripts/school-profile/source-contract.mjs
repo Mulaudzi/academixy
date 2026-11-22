@@ -30,11 +30,12 @@ const resourcePages=await Promise.all(['Students','Classes','Subjects','Teachers
 const contactPages=await Promise.all(['src/pages/Communications/Contacts.tsx','src/pages/BulkMessaging.tsx'].map(read));
 const pricingPages=await Promise.all(['src/pages/Pricing.tsx','src/components/landing/PricingSection.tsx'].map(read));
 for(const [name,source,parts] of [
-  ['registration',registration,['RegistrationValidator::normalize','RegistrationValidator::validate','school_type',"$registrationNumber = trim",'$stmt->execute([$registrationNumber])',"$registrationNumber !== '' ? $registrationNumber : null"]],
+  ['registration',registration,['RegistrationValidator::normalize','RegistrationValidator::validate','school_type',"$registrationNumber = trim",'$stmt->execute([$registrationNumber])',"$registrationNumber !== '' ? $registrationNumber : null","!empty($data['school_email']) ? $data['school_email'] : $data['email']"]],
   ['auth',auth,['s.school_type',"SELECT s.id,s.name,s.school_type",'private function normalizeEmail',"$email = $this->normalizeEmail($data['email'] ?? '')", "$data['email'] = $this->normalizeEmail($data['email'] ?? '')"]],
   ['settings',settings,['RegistrationValidator::SCHOOL_TYPES',"'school_type'",'registration_number=? AND id<>?','School registration number is already registered']],
   ['ui',ui,['schoolTypeLabels','school_type: formData.schoolType','school_registration: registrationType === "individual" ? formData.schoolRegistration.trim() || undefined : undefined','Delivery providers and optional modules still depend on school configuration.','Sign in with the administrator account you created']],
 ]) for(const part of parts) if(!source.includes(part)) throw Error(`${name} is missing ${part}`);
+if(!ui.includes('errors.schoolRegistration')||!ui.includes('min="1600"'))throw Error('Registration-number errors or founding-year bounds are not presented consistently');
 for(const field of ['registration_number','principal_name','student_count','year_founded','website']) {
   if(!settings.includes(`'${field}'`)||!settingsUi.includes(field)||!pdfProposals.includes(`'${field}'`)) throw Error(`Reviewed PDF school profile is missing ${field}`);
 }

@@ -97,7 +97,7 @@ class RegistrationController {
                 $data['city'] ?? '',
                 $data['address'] ?? '',
                 $data['school_phone'] ?? $data['phone'],
-                $data['school_email'] ?? $data['email'],
+                !empty($data['school_email']) ? $data['school_email'] : $data['email'],
                 $data['principal_name'],
                 $data['student_count'],
                 !empty($data['year_founded']) ? (int)$data['year_founded'] : (int)date('Y'),

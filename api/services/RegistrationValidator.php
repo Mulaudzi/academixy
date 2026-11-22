@@ -2,6 +2,7 @@
 
 final class RegistrationValidator {
     public const SCHOOL_TYPES = ['primary', 'high_school', 'combined', 'college', 'university'];
+    public const PROVINCES = ['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','Northern Cape','North West','Western Cape'];
     private const STUDENT_COUNTS = ['1-100', '101-300', '301-500', '501-1000', '1000+'];
 
     public static function normalize(array $data): array {
@@ -40,6 +41,9 @@ final class RegistrationValidator {
             if ($year === false || $year < 1600 || $year > (int)date('Y')) $errors['year_founded'] = 'Enter a valid founding year';
         }
         if (!empty($data['school_type']) && !in_array($data['school_type'], self::SCHOOL_TYPES, true)) $errors['school_type'] = 'Select a valid school type';
+        foreach (['province','group_province'] as $field) {
+            if (!empty($data[$field]) && !in_array($data[$field], self::PROVINCES, true)) $errors[$field] = 'Select a valid South African province';
+        }
         $schoolRegistration = trim((string)($data['school_registration'] ?? '')," \t\n\r");
         if ($schoolRegistration !== '' && (mb_strlen($schoolRegistration) < 2 || preg_match('/[\p{Cc}\p{Cf}]/u', $schoolRegistration))) {
             $errors['school_registration'] = 'Enter a valid school registration number';
