@@ -95,6 +95,9 @@ services:
 networks:
   isolated:
     internal: true
+    ipam:
+      config:
+        - subnet: ${CHECKPOINT_SUBNET:?run preparation required}
 volumes:
   checkpoint_database:
 secrets:

@@ -1,5 +1,6 @@
 """Prepare only synthetic secrets and an isolated Compose project, never host .env files."""
 from pathlib import Path
+import hashlib
 import re
 import secrets
 import sys
@@ -16,5 +17,13 @@ for name in ['root-db-password', 'runtime-db-password', 'migration-db-password',
         path.write_text(secrets.token_hex(32), encoding='utf-8')
         path.chmod(0o600)
 project = 'academixy-checkpoint-' + run.name.lower()
-(run / 'compose.env').write_text('CHECKPOINT_RUN=' + run.name + '\nARTIFACTS_DIR=' + run.as_posix() + '\nCOMPOSE_PROJECT_NAME=' + project + '\n', encoding='utf-8')
+subnet_octet = int.from_bytes(hashlib.sha256(run.name.encode('ascii')).digest()[:2], 'big') % 254 + 1
+subnet = f'10.253.{subnet_octet}.0/24'
+(run / 'compose.env').write_text(
+    'CHECKPOINT_RUN=' + run.name + '\n'
+    + 'ARTIFACTS_DIR=' + run.as_posix() + '\n'
+    + 'COMPOSE_PROJECT_NAME=' + project + '\n'
+    + 'CHECKPOINT_SUBNET=' + subnet + '\n',
+    encoding='utf-8',
+)
 print('Prepared isolated project ' + project + '; generated secrets were not printed.')
