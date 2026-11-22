@@ -22,6 +22,7 @@ Use the existing `*_code` columns when the target record already exists. A row c
 - Password columns are rejected.
 - Identical preview requests recover the existing receipt.
 - Commit is guarded by the workbook token, a database advisory lock, a row lock, and a terminal immutable response.
+- Newly created family relationships publish a non-sensitive `student.parent_linked` domain event in the same transaction for downstream workflow automation.
 - An unknown commit outcome must be reconciled through `GET /imports/workbook/operations/{token}` using the same token. Do not create a replacement preview.
 
 The migration and controller have source/static coverage only in this checkpoint. MariaDB transaction, API, and rendered browser acceptance remain separate release gates.
