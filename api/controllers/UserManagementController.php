@@ -476,15 +476,16 @@ class UserManagementController {
         if(array_key_exists('phone',$data)&&$data['phone']!==null&&$data['phone']!==''&&(!is_string($data['phone'])||!preg_match('/^\+?[0-9][0-9\s().-]{6,24}$/',$data['phone'])||mb_strlen($data['phone'])>50))$fields['phone']='Enter a valid phone number';
         foreach(['bio'=>5000,'title'=>150]as$key=>$limit)if(array_key_exists($key,$data)&&$data[$key]!==null&&(!is_string($data[$key])||mb_strlen($data[$key])>$limit))$fields[$key]='Value is too long';
         if($fields)return ApiResponse::error('Correct the highlighted fields',422,['fields'=>$fields]);
-        $this->db->beginTransaction();
+        $ownsTransaction=!$this->db->inTransaction();
         try {
+            if($ownsTransaction)$this->db->beginTransaction();
             // Validate user exists
             $stmt = $this->db->prepare("SELECT id,avatar,updated_at,created_at FROM users WHERE id = ? AND school_id=? AND status <> 'inactive' FOR UPDATE");
             $stmt->execute([$userId,$actor['school_id']]);
             $user = $stmt->fetch(PDO::FETCH_ASSOC);
             
             if (!$user) {
-                $this->db->rollBack();
+                if($ownsTransaction)$this->db->rollBack();
                 return $this->apiResponse->error('User not found', 404);
             }
 
@@ -493,7 +494,7 @@ class UserManagementController {
                 $stored=(string)($user['avatar']??'');
                 $accepted=[$stored];
                 if (str_starts_with($stored,'/api/')) $accepted[]=rtrim(APP_URL,'/').$stored;
-                if (!is_string($data['avatar']) || !in_array($data['avatar'],$accepted,true)) {$this->db->rollBack();return $this->apiResponse->error('Profile photo changed; reload or use photo upload',409);}
+                if (!is_string($data['avatar']) || !in_array($data['avatar'],$accepted,true)) {if($ownsTransaction)$this->db->rollBack();return $this->apiResponse->error('Profile photo changed; reload or use photo upload',409);}
             }
             
             // Build update fields from provided data
@@ -514,7 +515,7 @@ class UserManagementController {
                         );
                         $checkStmt->execute([$value,$userId]);
                         if ($checkStmt->fetch(PDO::FETCH_ASSOC)) {
-                            $this->db->rollBack();
+                            if($ownsTransaction)$this->db->rollBack();
                             return $this->apiResponse->error('Email already in use by another user', 400);
                         }
                     }
@@ -525,7 +526,7 @@ class UserManagementController {
             }
             
             if (empty($updateFields)) {
-                $this->db->rollBack();
+                if($ownsTransaction)$this->db->rollBack();
                 return $this->apiResponse->error('No valid fields to update', 400);
             }
             
@@ -563,10 +564,10 @@ class UserManagementController {
             }
             
             $changed=array_values(array_intersect($allowedFields,array_keys($data)));(new DomainEventService($this->db))->append((int)$actor['school_id'],(int)$actor['user_id'],'user',(string)$userId,'user.profile_updated',['user_id'=>(string)$userId,'changed_fields'=>$changed],"user:{$userId}:profile-updated:".hash('sha256',json_encode([$changed,array_intersect_key($data,array_flip($changed)),$user['updated_at']??$user['created_at']],JSON_THROW_ON_ERROR)));
-            $this->db->commit();return $this->apiResponse->success($updatedUser, 'Profile updated successfully');
+            if($ownsTransaction)$this->db->commit();return $this->apiResponse->success($updatedUser, 'Profile updated successfully');
             
         } catch (Throwable $e) {
-            if($this->db->inTransaction())$this->db->rollBack();error_log('Profile update failed ['.get_class($e).']');return $this->apiResponse->error('Unable to update profile',500);
+            if($ownsTransaction&&$this->db->inTransaction())$this->db->rollBack();error_log('Profile update failed ['.get_class($e).']');return $this->apiResponse->error('Unable to update profile',500);
         }
     }
     
