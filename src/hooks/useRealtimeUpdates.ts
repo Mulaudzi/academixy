@@ -1,6 +1,7 @@
 interface ActivityRow { id: number; action?: string; message?: string; first_name?: string; last_name?: string; created_at: string }
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '@/lib/api';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface UnreadMessages {
   unread_count: number;
@@ -22,6 +23,8 @@ interface RealtimeData {
 }
 
 export function useRealtimeUpdates(intervalMs: number = 10000) {
+  const { user, currentSchoolId, currentViewRole } = useAuth();
+  const scope = `${user?.id ?? 'none'}:${currentSchoolId ?? 'none'}:${currentViewRole ?? 'none'}`;
   const [data, setData] = useState<RealtimeData>({
     unreadMessages: null,
     recentActivity: [],
@@ -31,14 +34,20 @@ export function useRealtimeUpdates(intervalMs: number = 10000) {
   });
 
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
+  const requestRef = useRef<AbortController | null>(null);
 
   const fetchUpdates = useCallback(async () => {
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const token = api.getToken();
+
     try {
       const [messagesRes, activityRes] = await Promise.allSettled([
-        api.getUnreadMessages(),
-        api.getRecentActivity(5),
+        api.getUnreadMessages(controller.signal),
+        api.getRecentActivity(5, controller.signal),
       ]);
-
+      if (controller.signal.aborted || requestRef.current !== controller || api.getToken() !== token) return;
       setData(prev => {
         const messagesData = messagesRes.status === 'fulfilled' && messagesRes.value.success 
           ? messagesRes.value.data as UnreadMessages
@@ -56,13 +65,16 @@ export function useRealtimeUpdates(intervalMs: number = 10000) {
         };
       });
     } catch (err) {
+      if (controller.signal.aborted || requestRef.current !== controller || api.getToken() !== token) return;
       console.error('Realtime update error:', err);
       setData(prev => ({
         ...prev,
         error: err instanceof Error ? err.message : 'Update failed',
       }));
+    } finally {
+      if (requestRef.current === controller) requestRef.current = null;
     }
-  }, []);
+  }, [scope]);
 
   const startPolling = useCallback(() => {
     if (intervalRef.current) return;
@@ -82,8 +94,18 @@ export function useRealtimeUpdates(intervalMs: number = 10000) {
   }, []);
 
   useEffect(() => {
+    setData({
+      unreadMessages: null,
+      recentActivity: [],
+      lastUpdated: null,
+      isPolling: false,
+      error: null,
+    });
     startPolling();
-    return () => stopPolling();
+    return () => {
+      requestRef.current?.abort();
+      stopPolling();
+    };
   }, [startPolling, stopPolling]);
 
   return {
@@ -96,29 +118,54 @@ export function useRealtimeUpdates(intervalMs: number = 10000) {
 
 // Hook for message-specific polling
 export function useUnreadMessages(intervalMs: number = 10000) {
+  const { user, currentSchoolId, currentViewRole } = useAuth();
+  const scope = `${user?.id ?? 'none'}:${currentSchoolId ?? 'none'}:${currentViewRole ?? 'none'}`;
   const [unreadCount, setUnreadCount] = useState(0);
   const [recentMessages, setRecentMessages] = useState<UnreadMessages['recent_messages']>([]);
   const [loading, setLoading] = useState(true);
+  const requestRef = useRef<AbortController | null>(null);
 
   const fetchMessages = useCallback(async () => {
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const token = api.getToken();
+
     try {
-      const response = await api.getUnreadMessages();
-      if (response.success && response.data) {
+      const response = await api.getUnreadMessages(controller.signal);
+      if (
+        !controller.signal.aborted &&
+        requestRef.current === controller &&
+        api.getToken() === token &&
+        response.success &&
+        response.data
+      ) {
         const data = response.data as UnreadMessages;
         setUnreadCount(data.unread_count || 0);
         setRecentMessages(data.recent_messages || []);
       }
     } catch (err) {
-      console.error('Failed to fetch unread messages:', err);
+      if (!controller.signal.aborted && requestRef.current === controller && api.getToken() === token) {
+        console.error('Failed to fetch unread messages:', err);
+      }
     } finally {
-      setLoading(false);
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+        setLoading(false);
+      }
     }
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
+    setUnreadCount(0);
+    setRecentMessages([]);
+    setLoading(true);
     fetchMessages();
     const interval = setInterval(fetchMessages, intervalMs);
-    return () => clearInterval(interval);
+    return () => {
+      requestRef.current?.abort();
+      clearInterval(interval);
+    };
   }, [fetchMessages, intervalMs]);
 
   return { unreadCount, recentMessages, loading, refetch: fetchMessages };
@@ -126,26 +173,50 @@ export function useUnreadMessages(intervalMs: number = 10000) {
 
 // Hook for activity feed polling
 export function useActivityFeed(limit: number = 10, intervalMs: number = 15000) {
+  const { user, currentSchoolId, currentViewRole } = useAuth();
+  const scope = `${user?.id ?? 'none'}:${currentSchoolId ?? 'none'}:${currentViewRole ?? 'none'}`;
   const [activities, setActivities] = useState<ActivityRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const requestRef = useRef<AbortController | null>(null);
 
   const fetchActivities = useCallback(async () => {
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const token = api.getToken();
+
     try {
-      const response = await api.getRecentActivity(limit);
-      if (response.success && response.data) {
+      const response = await api.getRecentActivity(limit, controller.signal);
+      if (
+        !controller.signal.aborted &&
+        requestRef.current === controller &&
+        api.getToken() === token &&
+        response.success &&
+        response.data
+      ) {
         setActivities(Array.isArray(response.data) ? response.data : []);
       }
     } catch (err) {
-      console.error('Failed to fetch activities:', err);
+      if (!controller.signal.aborted && requestRef.current === controller && api.getToken() === token) {
+        console.error('Failed to fetch activities:', err);
+      }
     } finally {
-      setLoading(false);
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+        setLoading(false);
+      }
     }
-  }, [limit]);
+  }, [limit, scope]);
 
   useEffect(() => {
+    setActivities([]);
+    setLoading(true);
     fetchActivities();
     const interval = setInterval(fetchActivities, intervalMs);
-    return () => clearInterval(interval);
+    return () => {
+      requestRef.current?.abort();
+      clearInterval(interval);
+    };
   }, [fetchActivities, intervalMs]);
 
   return { activities, loading, refetch: fetchActivities };

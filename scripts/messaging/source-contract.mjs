@@ -20,6 +20,7 @@ const chatPanel=await readFile('src/components/chat/ChatPanelWithPolling.tsx','u
 const dashboard=await readFile('api/controllers/DashboardController.php','utf8');
 const dashboardLayout=await readFile('src/components/dashboard/DashboardLayout.tsx','utf8');
 const messagesWidget=await readFile('src/components/dashboard/widgets/MessagesWidget.tsx','utf8');
+const realtime=await readFile('src/hooks/useRealtimeUpdates.ts','utf8');
 const apiHooks=await readFile('src/hooks/useApi.ts','utf8');
 const menu=await readFile('src/config/roleMenuConfig.ts','utf8');
 const manifest=JSON.parse(await readFile('api/database/canonical-manifest.json','utf8'));
@@ -66,6 +67,8 @@ for(const guard of ["requirePermission('chat.view')",'JOIN chat_participants cp'
 for(const falseControl of ['Paperclip','Smile','MoreVertical'])assert.ok(!chatPanel.includes(falseControl),`Chat still presents an unimplemented ${falseControl} control`);
 assert.ok(messagesWidget.includes("new Event('academixy:open-chat')")&&dashboardLayout.includes("addEventListener('academixy:open-chat'"),'Dashboard messages do not open the live chat panel');
 assert.ok(!messagesWidget.includes('/dashboard/notifications'),'Dashboard messages still route to notification records');
+for(const guard of ['useAuth()','AbortController','requestRef.current?.abort()','controller.signal'])assert.ok(realtime.includes(guard),`Realtime communication scope guard is missing: ${guard}`);
+assert.match(realtime,/api\.getToken\(\)\s*!==\s*token/,'Realtime communication requests do not reject an obsolete auth token');
 assert.match(menu,/label: "Communication",\s*roles: \["developer", "owner", "master", "admin"\]/);assert.match(menu,/label: "Communications Hub",\s*roles: \["developer", "owner", "master", "admin"\]/);
 for(const event of ['chat.thread_created','chat.message_sent','chat.message_deleted'])assert.ok(chat.includes(`'${event}'`));
 assert.match(chat,/ORDER BY id FOR UPDATE/);assert.match(chat,/Conversation already available/);assert.match(chat,/COUNT\(\*\) FROM chat_participants participants/);

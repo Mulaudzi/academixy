@@ -873,12 +873,12 @@ class ApiService {
     return this.request(`/dashboard/${role}/metrics`, { params: { school_id: schoolId } });
   }
 
-  async getUnreadMessages() {
-    return this.request('/messages/unread');
+  async getUnreadMessages(signal?: AbortSignal) {
+    return this.request('/messages/unread', { signal });
   }
 
-  async getRecentActivity(limit?: number) {
-    return this.request('/dashboard/activity', { params: { limit } });
+  async getRecentActivity(limit?: number, signal?: AbortSignal) {
+    return this.request('/dashboard/activity', { params: { limit }, signal });
   }
 
   // Check associations before deletion
