@@ -66,7 +66,7 @@ const faqs: FAQ[] = [
   },
   {
     question: "How do I reset my password?",
-    answer: "Click 'Forgot Password' on the login page. Enter your registered email address, and you'll receive a password reset link. The link expires after 24 hours for security.",
+    answer: "Click 'Forgot Password' on the login page and enter your email address. If an active account exists, you'll receive a password reset link. The link expires after one hour for security.",
     category: "Account"
   },
   {

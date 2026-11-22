@@ -3,6 +3,8 @@ import {readFile} from 'node:fs/promises';
 const read=path=>readFile(path,'utf8');
 const auth=await read('api/controllers/AuthController.php');
 const email=await read('api/config/email.php');
+const forgotPassword=await read('src/pages/ForgotPassword.tsx');
+const helpCenter=await read('src/pages/HelpCenter.tsx');
 
 for(const guard of [
   'if (!EmailService::isConfigured())',
@@ -16,5 +18,7 @@ for(const guard of [
 
 if(auth.includes("error_log('Password reset delivery was unavailable: ' . $error->getMessage())"))throw Error('Password-reset provider details are exposed to logs');
 for(const guard of ['rawurlencode($resetToken)','$safeUserName = htmlspecialchars','$safeResetUrl = htmlspecialchars'])if(!email.includes(guard))throw Error(`Password-reset email output guard is missing: ${guard}`);
+if(!forgotPassword.includes('If an active account exists for')||forgotPassword.includes("We've sent a password reset link"))throw Error('Forgot-password UI reveals or overstates the delivery result');
+if(!helpCenter.includes('expires after one hour')||helpCenter.includes('expires after 24 hours'))throw Error('Help Center password-reset expiry does not match the server');
 
 console.log('password reset source contract: PASS');

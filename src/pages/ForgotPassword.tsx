@@ -5,7 +5,6 @@ import { GraduationCap, Mail, ArrowLeft, CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import api from "@/lib/api";
 import { API_BASE_URL } from '@/config/constants';
 
 const ForgotPassword = () => {
@@ -28,8 +27,8 @@ const ForgotPassword = () => {
       
       setIsSubmitted(true);
       toast({
-        title: "Reset Link Sent",
-        description: "Check your email for password reset instructions.",
+        title: "Request Received",
+        description: "If an active account exists for that email, reset instructions will arrive shortly.",
       });
     } catch (error) {
       toast({
@@ -57,8 +56,8 @@ const ForgotPassword = () => {
             Check Your Email
           </h1>
           <p className="text-muted-foreground font-body mb-8">
-            We've sent a password reset link to <strong>{email}</strong>. 
-            Please check your inbox and follow the instructions.
+            If an active account exists for <strong>{email}</strong>, reset instructions will arrive shortly.
+            Please check your inbox and follow the link within one hour.
           </p>
           <Link to="/login">
             <Button variant="outline" className="w-full">
