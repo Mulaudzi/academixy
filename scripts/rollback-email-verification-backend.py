@@ -1,6 +1,7 @@
 """Restore every backend file touched by the halted 20261123T134531Z release."""
 import hashlib
 import json
+import argparse
 from pathlib import Path
 import sys
 import urllib.request
@@ -8,16 +9,28 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cpanel_deployment import CPanel, ROOT
 
-evidence = ROOT / "storage/deployments/20261123T134531Z-email-verification"
+parser = argparse.ArgumentParser()
+parser.add_argument("evidence_name", nargs="?", default="20261123T134531Z-email-verification")
+args = parser.parse_args()
+if "/" in args.evidence_name or "\\" in args.evidence_name or ".." in args.evidence_name:
+    raise RuntimeError("Evidence directory name required")
+evidence = ROOT / "storage/deployments" / args.evidence_name
 deployment = json.loads((evidence / "deployment-state.json").read_text(encoding="utf-8"))
+manifest = json.loads((evidence / "manifest.json").read_text(encoding="utf-8"))
 targets = [item for item in deployment.get("uploaded", []) if item.startswith("api/")]
 panel = CPanel()
 state = {"status": "STARTED", "restored": [], "health": None}
 try:
     for relative in reversed(targets):
+        remote_dir, filename = ("/home/sxndfomx/public_html/" + relative).rsplit("/", 1)
+        if manifest.get(relative, {}).get("preexisting") is False:
+            panel.call("Fileman", "delete_file", {"path": remote_dir + "/" + filename})
+            if filename in {item.get("file") for item in panel.listing(remote_dir)}:
+                raise RuntimeError(f"New dependency rollback deletion failed: {relative}")
+            state["restored"].append(relative + " (removed new file)")
+            continue
         rollback = evidence / ("rollback-" + relative.replace("/", "__"))
         content = rollback.read_bytes()
-        remote_dir, filename = ("/home/sxndfomx/public_html/" + relative).rsplit("/", 1)
         panel.upload_new(remote_dir, filename, content, overwrite=True)
         remote = panel.call("Fileman", "get_file_content", {"dir": remote_dir, "file": filename})["content"].encode()
         if hashlib.sha256(remote).digest() != hashlib.sha256(content).digest():
