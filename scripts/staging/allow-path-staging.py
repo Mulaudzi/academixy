@@ -31,10 +31,21 @@ INITIAL_BLOCK = """# Academixy staging path passthrough
 </IfModule>
 
 """
+PREVIOUS_BLOCK = """# Academixy staging path passthrough
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^staging/api/index\\.php$ - [L]
+    RewriteRule ^staging/api(?:/.*)?$ staging/api/index.php [QSA,L]
+    RewriteRule ^staging(?:/|$) - [L]
+</IfModule>
+
+"""
 BLOCK = """# Academixy staging path passthrough
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteRule ^staging/api/index\\.php$ - [L]
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
     RewriteRule ^staging/api(?:/.*)?$ staging/api/index.php [QSA,L]
     RewriteRule ^staging(?:/|$) - [L]
 </IfModule>
@@ -58,11 +69,11 @@ evidence.mkdir(parents=True, exist_ok=False)
 if BLOCK.encode() in content:
     updated = content
     backup_name = None
-elif OLD_BLOCK.encode() in content or INITIAL_BLOCK.encode() in content:
+elif PREVIOUS_BLOCK.encode() in content or OLD_BLOCK.encode() in content or INITIAL_BLOCK.encode() in content:
     backup_name = f"production-root.htaccess.pre-staging-api-{stamp}.bak"
     panel.upload_new(PRIVATE_ROOT, backup_name, content, overwrite=False)
     panel.chmod(f"academixy-staging-private/{backup_name}", "0600")
-    prior = OLD_BLOCK.encode() if OLD_BLOCK.encode() in content else INITIAL_BLOCK.encode()
+    prior = next(candidate.encode() for candidate in (PREVIOUS_BLOCK, OLD_BLOCK, INITIAL_BLOCK) if candidate.encode() in content)
     updated = content.replace(prior, BLOCK.encode(), 1)
     panel.upload_new(REMOTE_ROOT, ".htaccess", updated, overwrite=True)
 elif MARKER.encode() in content:
