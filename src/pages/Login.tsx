@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { GraduationCap, Mail, Lock, Eye, EyeOff, ArrowRight } from "lucide-react";
+import { Mail, Lock, Eye, EyeOff, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
+import { AcademixyIcon, AcademixyLogo } from "@/components/brand/AcademixyBrand";
 
 const Login = () => {
   const [email, setEmail] = useState("");
@@ -56,8 +57,8 @@ const Login = () => {
         >
           {/* Logo */}
           <Link to="/" className="flex items-center gap-3 mb-8">
-            <div className="w-12 h-12 rounded-xl bg-gradient-hero flex items-center justify-center shadow-lg">
-              <GraduationCap className="w-7 h-7 text-primary-foreground" />
+            <div className="w-12 h-12 rounded-xl bg-secondary flex items-center justify-center p-1.5 shadow-lg">
+              <AcademixyIcon className="w-full h-full" decorative />
             </div>
             <div>
               <span className="font-display text-2xl font-bold text-foreground">Academixy</span>
@@ -160,9 +161,7 @@ const Login = () => {
         />
 
         <div className="relative z-10 text-center max-w-lg">
-          <div className="w-24 h-24 rounded-2xl bg-gradient-hero mx-auto flex items-center justify-center shadow-glow mb-8">
-            <GraduationCap className="w-14 h-14 text-primary-foreground" />
-          </div>
+          <AcademixyLogo className="h-36 w-auto mx-auto rounded-2xl shadow-glow mb-8" />
           <h2 className="font-display text-4xl font-bold text-secondary-foreground mb-4">
             Excellence in <span className="text-gradient-gold">Education</span>
           </h2>

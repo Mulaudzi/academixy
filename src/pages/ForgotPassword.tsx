@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
-import { GraduationCap, Mail, ArrowLeft, CheckCircle } from "lucide-react";
+import { Mail, ArrowLeft, CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { API_BASE_URL } from '@/config/constants';
+import { AcademixyIcon } from "@/components/brand/AcademixyBrand";
 
 const ForgotPassword = () => {
   const [email, setEmail] = useState("");
@@ -82,8 +83,8 @@ const ForgotPassword = () => {
         >
           {/* Logo */}
           <Link to="/" className="flex items-center gap-3 mb-8">
-            <div className="w-12 h-12 rounded-xl bg-gradient-hero flex items-center justify-center shadow-lg">
-              <GraduationCap className="w-7 h-7 text-primary-foreground" />
+            <div className="w-12 h-12 rounded-xl bg-secondary flex items-center justify-center p-1.5 shadow-lg">
+              <AcademixyIcon className="w-full h-full" decorative />
             </div>
             <span className="font-display text-2xl font-bold text-foreground">Academixy</span>
           </Link>
@@ -140,8 +141,8 @@ const ForgotPassword = () => {
         />
         
         <div className="relative z-10 text-center max-w-lg">
-          <div className="w-24 h-24 rounded-2xl bg-gradient-hero mx-auto flex items-center justify-center shadow-glow mb-8">
-            <GraduationCap className="w-14 h-14 text-primary-foreground" />
+          <div className="w-24 h-24 rounded-2xl bg-secondary mx-auto flex items-center justify-center p-2 shadow-glow mb-8">
+            <AcademixyIcon className="w-full h-full" decorative />
           </div>
           <h2 className="font-display text-4xl font-bold text-secondary-foreground mb-4">
             Password Recovery

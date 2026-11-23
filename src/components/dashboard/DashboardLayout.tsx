@@ -2,7 +2,6 @@ import { ReactNode, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  GraduationCap,
   ChevronDown,
   Menu,
   X,
@@ -22,6 +21,7 @@ import { NotificationDropdown } from "./NotificationDropdown";
 import { useAuth } from "@/contexts/AuthContext";
 import { getMenuItemsForRole } from "@/config/roleMenuConfig";
 import ChatPanelWithPolling from "@/components/chat/ChatPanelWithPolling";
+import { AcademixyIcon } from "@/components/brand/AcademixyBrand";
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -97,8 +97,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           {/* Logo */}
           <div className="h-16 flex items-center justify-between px-4 border-b border-sidebar-border">
             <Link to="/dashboard" className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-sidebar-primary flex items-center justify-center flex-shrink-0">
-                <GraduationCap className="w-6 h-6 text-sidebar-primary-foreground" />
+              <div className="w-10 h-10 rounded-lg bg-secondary flex items-center justify-center p-1 flex-shrink-0">
+                <AcademixyIcon className="w-full h-full" decorative />
               </div>
               {user?.branding?.logo&&<img src={user.branding.logo} alt="School logo" referrerPolicy="no-referrer" className="h-9 w-9 rounded object-contain bg-white" onError={event=>{event.currentTarget.hidden=true;}}/>}
               {sidebarOpen && (
@@ -238,8 +238,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
             <div className="h-full flex flex-col border-r border-sidebar-border">
               <div className="h-16 flex items-center justify-between px-4 border-b border-sidebar-border">
                 <Link to="/dashboard" className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-sidebar-primary flex items-center justify-center">
-                    <GraduationCap className="w-6 h-6 text-sidebar-primary-foreground" />
+                  <div className="w-10 h-10 rounded-lg bg-secondary flex items-center justify-center p-1">
+                    <AcademixyIcon className="w-full h-full" decorative />
                   </div>
                   {user?.branding?.logo&&<img src={user.branding.logo} alt="School logo" referrerPolicy="no-referrer" className="h-9 w-9 rounded object-contain bg-white" onError={event=>{event.currentTarget.hidden=true;}}/>}
                   <span className="text-lg font-medium text-sidebar-foreground">

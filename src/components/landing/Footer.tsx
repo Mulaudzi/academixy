@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
-import { GraduationCap, Facebook, Twitter, Linkedin, Instagram, Youtube } from "lucide-react";
+import { Facebook, Twitter, Linkedin, Instagram, Youtube } from "lucide-react";
+import { AcademixyLogo } from "@/components/brand/AcademixyBrand";
 
 const footerLinks = {
   product: [
@@ -41,15 +42,8 @@ export function Footer() {
         <div className="grid grid-cols-2 md:grid-cols-6 gap-8 mb-16">
           {/* Logo & Description */}
           <div className="col-span-2">
-            <Link to="/" className="flex items-center gap-3 mb-4">
-              <div className="w-12 h-12 rounded-xl bg-gradient-hero flex items-center justify-center">
-                <GraduationCap className="w-7 h-7 text-primary-foreground" />
-              </div>
-              <div>
-                <span className="font-display text-2xl font-bold text-secondary-foreground">
-                  Academixy
-                </span>
-              </div>
+            <Link to="/" className="inline-flex mb-4" aria-label="Academixy home">
+              <AcademixyLogo className="h-20 w-auto rounded-lg" />
             </Link>
             <p className="text-sm text-secondary-foreground/70 font-body leading-relaxed mb-6 max-w-xs">
               South Africa's premier school management system. Empowering educators, 

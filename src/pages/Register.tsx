@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { 
-  GraduationCap, Mail, Lock, Eye, EyeOff, ArrowRight, ArrowLeft,
+  Mail, Lock, Eye, EyeOff, ArrowRight, ArrowLeft,
   Building2, Phone, MapPin, Users, Globe, BookOpen, CheckCircle2,
   AlertCircle
 } from "lucide-react";
@@ -14,6 +14,7 @@ import { useToast } from "@/hooks/use-toast";
 import { api, ApiError } from "@/lib/api";
 import { schoolTypeLabels, schoolTypes, type SchoolType } from "@/lib/schoolProfile";
 import { validateRegistrationField, validateRegistrationPassword } from "@/lib/registrationValidation";
+import { AcademixyIcon } from "@/components/brand/AcademixyBrand";
 
 type RegistrationType = "individual" | "group" | null;
 type Step = "type-select" | "account" | "school" | "group-schools" | "review" | "success";
@@ -293,8 +294,8 @@ const Register = () => {
 
         <div className="relative z-10 text-center max-w-md">
           <Link to="/" className="flex items-center gap-3 mb-12 justify-center">
-            <div className="w-16 h-16 rounded-xl bg-gradient-hero flex items-center justify-center shadow-lg">
-              <GraduationCap className="w-8 h-8 text-primary-foreground" />
+            <div className="w-16 h-16 rounded-xl bg-secondary flex items-center justify-center p-2 shadow-lg">
+              <AcademixyIcon className="w-full h-full" decorative />
             </div>
             <span className="font-display text-3xl font-bold text-primary-foreground">Academixy</span>
           </Link>
@@ -352,8 +353,8 @@ const Register = () => {
         >
           {/* Mobile Logo */}
           <Link to="/" className="flex lg:hidden items-center gap-2 mb-6">
-            <div className="w-10 h-10 rounded-lg bg-gradient-hero flex items-center justify-center">
-              <GraduationCap className="w-6 h-6 text-primary-foreground" />
+            <div className="w-10 h-10 rounded-lg bg-secondary flex items-center justify-center p-1">
+              <AcademixyIcon className="w-full h-full" decorative />
             </div>
             <span className="font-display text-xl font-bold text-foreground">Academixy</span>
           </Link>

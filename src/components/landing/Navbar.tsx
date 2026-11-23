@@ -1,9 +1,10 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { Menu, X, GraduationCap } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { AcademixyIcon } from "@/components/brand/AcademixyBrand";
 
 const navLinks = [
   { name: "Features", href: "#features" },
@@ -41,8 +42,8 @@ export function Navbar() {
           {/* Logo */}
           <Link to="/" className="flex items-center gap-3 group">
             <div className="relative">
-              <div className="w-12 h-12 rounded-xl bg-gradient-hero flex items-center justify-center shadow-lg group-hover:shadow-glow transition-shadow duration-300">
-                <GraduationCap className="w-7 h-7 text-primary-foreground" />
+              <div className="w-12 h-12 rounded-xl bg-secondary flex items-center justify-center p-1.5 shadow-lg group-hover:shadow-glow transition-shadow duration-300">
+                <AcademixyIcon className="w-full h-full" decorative />
               </div>
             </div>
             <div className="flex flex-col">

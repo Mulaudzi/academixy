@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
-import { GraduationCap, User, Mail, Building2, Phone, Users, Send, CheckCircle2 } from "lucide-react";
+import { User, Mail, Building2, Phone, Users, Send, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { AcademixyIcon } from "@/components/brand/AcademixyBrand";
 
 const Demo = () => {
   const [formData, setFormData] = useState({
@@ -82,8 +83,8 @@ const Demo = () => {
 
         <div className="relative z-10 max-w-lg">
           <Link to="/" className="flex items-center gap-3 mb-12">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-r from-primary to-primary-light flex items-center justify-center">
-              <GraduationCap className="w-7 h-7 text-primary-foreground" />
+            <div className="w-12 h-12 rounded-xl bg-secondary flex items-center justify-center p-1.5">
+              <AcademixyIcon className="w-full h-full" decorative />
             </div>
             <span className="font-display text-2xl font-bold text-secondary-foreground">Academixy</span>
           </Link>
@@ -132,8 +133,8 @@ const Demo = () => {
         >
           <div className="lg:hidden mb-8">
             <Link to="/" className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-hero flex items-center justify-center">
-                <GraduationCap className="w-6 h-6 text-primary-foreground" />
+              <div className="w-10 h-10 rounded-xl bg-secondary flex items-center justify-center p-1">
+                <AcademixyIcon className="w-full h-full" decorative />
               </div>
               <span className="font-display text-xl font-bold text-foreground">Academixy</span>
             </Link>
