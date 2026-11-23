@@ -107,7 +107,7 @@ try {
     // Isolated loopback tests cover many synthetic accounts from one address.
     // Keep the same per-account limit locally without sharing production buckets.
     if(getenv('APP_ENV')==='local'&&!empty($input['email']))$clientIp.=':'.hash('sha256',strtolower($input['email']));
-    $sensitiveEndpoints = ['auth/login', 'auth/register', 'auth/forgot-password'];
+    $sensitiveEndpoints = ['auth/login', 'auth/register', 'auth/forgot-password', 'auth/resend-verification'];
     $endpoint = ltrim($uri, '/');
     
     foreach ($sensitiveEndpoints as $sensitive) {

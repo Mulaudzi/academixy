@@ -39,7 +39,7 @@ class AuthController {
                 LEFT JOIN user_roles ur ON u.id = ur.user_id
                 LEFT JOIN roles r ON ur.role_id = r.id
                 LEFT JOIN schools s ON u.school_id = s.id
-                WHERE u.email = ? AND u.status = 'active'
+                WHERE u.email = ?
                 LIMIT 1
             ");
             $stmt->execute([$email]);
@@ -65,6 +65,14 @@ class AuthController {
             // Log failed attempt
             $this->logAudit($user['id'], 'login_failed', 'Invalid password');
             error_log("Login failed: Invalid password for user: " . $email);
+            return $this->error('Invalid credentials', 401);
+        }
+
+        if ($user['status'] === 'pending') {
+            $this->logAudit($user['id'], 'login_blocked', 'Email verification required');
+            return $this->error('Verify your email address before signing in', 403);
+        }
+        if ($user['status'] !== 'active') {
             return $this->error('Invalid credentials', 401);
         }
 
@@ -153,6 +161,67 @@ class AuthController {
         $this->assignRole($userId, $defaultRole);
 
         return ApiResponse::wrap(['user_id' => $userId], 'Registration successful. Awaiting approval.', 201);
+    }
+
+    public function verifyEmail($data) {
+        $payload = AuthMiddleware::verifyEmailVerificationToken($data['token'] ?? '');
+        if (!$payload) return $this->error('Verification link is invalid or has expired', 400);
+
+        $this->db->beginTransaction();
+        try {
+            $stmt = $this->db->prepare('SELECT id,email,status,email_verified_at FROM users WHERE id=? FOR UPDATE');
+            $stmt->execute([(int)$payload['user_id']]);
+            $user = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$user || !hash_equals(strtolower((string)$user['email']), strtolower((string)$payload['email']))) {
+                $this->db->rollBack();
+                return $this->error('Verification link is invalid or has expired', 400);
+            }
+            if ($user['status'] === 'inactive') {
+                $this->db->rollBack();
+                return $this->error('This account is inactive', 403);
+            }
+            if ($user['status'] === 'active' && $user['email_verified_at']) {
+                $this->db->commit();
+                return ApiResponse::success(null, 'Email address is already verified');
+            }
+            $stmt = $this->db->prepare("UPDATE users SET status='active',email_verified_at=NOW(),session_version=session_version+1 WHERE id=?");
+            $stmt->execute([$user['id']]);
+            $this->db->commit();
+            $this->logAudit($user['id'], 'email_verified', 'Email address verified');
+            return ApiResponse::success(null, 'Email verified. You can now sign in.');
+        } catch (Throwable $error) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            error_log('Email verification failed: ' . $error->getMessage());
+            return $this->error('Email verification could not be completed', 500);
+        }
+    }
+
+    public function resendEmailVerification($data) {
+        $email = $this->normalizeEmail($data['email'] ?? '');
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) return $this->error('Valid email is required', 422);
+        $stmt = $this->db->prepare("SELECT u.id,u.email,u.first_name,s.name AS school_name
+            FROM users u
+            JOIN user_roles ur ON ur.user_id=u.id
+            JOIN roles r ON r.id=ur.role_id AND r.role_name='admin'
+            JOIN registration_metadata rm ON rm.school_id=u.school_id AND rm.registration_source='web_registration'
+            LEFT JOIN schools s ON s.id=u.school_id
+            WHERE u.email=? AND u.status='pending' AND u.email_verified_at IS NULL
+              AND u.registration_completed_at IS NOT NULL
+            LIMIT 1");
+        $stmt->execute([$email]);
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($user) {
+            try {
+                require_once __DIR__ . '/../config/email.php';
+                if (EmailService::isConfigured()) {
+                    $token = AuthMiddleware::generateEmailVerificationToken($user['id'], $user['email']);
+                    EmailService::getInstance()->sendEmailVerification($user['email'], $token, $user['first_name'] ?: 'there', $user['school_name'] ?: 'your school');
+                }
+            } catch (Throwable $error) {
+                error_log('Verification email resend failed: ' . $error->getMessage());
+            }
+        }
+        return ApiResponse::success(null, 'If the account is awaiting verification, a new email has been sent.');
     }
 
     public function refreshToken($data) {

@@ -7,12 +7,14 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { AcademixyIcon, AcademixyLogo } from "@/components/brand/AcademixyBrand";
+import api from "@/lib/api";
 
 const Login = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isResending, setIsResending] = useState(false);
   const navigate = useNavigate();
   const { toast } = useToast();
   const { login } = useAuth();
@@ -37,11 +39,27 @@ const Login = () => {
     } catch (error) {
       toast({
         title: "Login failed",
-        description: "An error occurred. Please try again.",
+        description: error instanceof Error ? error.message : "An error occurred. Please try again.",
         variant: "destructive",
       });
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const resendVerification = async () => {
+    if (!email || !email.includes("@")) {
+      toast({ title: "Enter your email address first", variant: "destructive" });
+      return;
+    }
+    setIsResending(true);
+    try {
+      const response = await api.post('/auth/resend-verification', { email });
+      toast({ title: "Verification email requested", description: response.message });
+    } catch (error) {
+      toast({ title: "Could not resend email", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally {
+      setIsResending(false);
     }
   };
 
@@ -130,6 +148,9 @@ const Login = () => {
                 </>
               )}
             </Button>
+            <button type="button" onClick={() => void resendVerification()} disabled={isResending} className="w-full text-sm text-primary hover:underline disabled:opacity-50">
+              {isResending ? "Sending verification email…" : "Resend verification email"}
+            </button>
           </form>
 
           <div className="mt-8 pt-8 border-t border-border space-y-4">

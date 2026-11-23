@@ -195,6 +195,27 @@ class EmailService {
     }
 
     /**
+     * Send the account activation link for a self-service school signup.
+     */
+    public function sendEmailVerification(string $to, string $verificationToken, string $userName, string $schoolName): array {
+        $verificationUrl = rtrim((string)(getenv('APP_URL') ?: 'https://academixy.com'), '/')
+            . '/verify-email?token=' . rawurlencode($verificationToken);
+        $safeName = htmlspecialchars($userName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $safeSchool = htmlspecialchars($schoolName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $safeUrl = htmlspecialchars($verificationUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $subject = 'Verify your Academixy email address';
+        $body = "
+            <h2>Verify your email address</h2>
+            <p>Hello {$safeName},</p>
+            <p>Please verify your email address to activate the administrator account for <strong>{$safeSchool}</strong>.</p>
+            <p><a href=\"{$safeUrl}\" style=\"display:inline-block;padding:12px 20px;background:#163047;color:#fff;text-decoration:none;border-radius:6px\">Verify email address</a></p>
+            <p>This link expires in 24 hours. Until verification is complete, the account cannot sign in.</p>
+            <p>If you did not create this account, you can ignore this message.</p>
+        ";
+        return $this->send($to, $subject, $body);
+    }
+
+    /**
      * Send welcome email for new users
      */
     public function sendWelcome(string $to, array $userData): array {

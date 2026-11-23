@@ -11,6 +11,7 @@ class RateLimitMiddleware {
         'auth/login' => ['limit' => 15, 'window' => 300],       // 15 attempts per 5 minutes
         'auth/register' => ['limit' => 10, 'window' => 3600],   // 10 attempts per hour
         'auth/forgot-password' => ['limit' => 10, 'window' => 3600], // 10 per hour
+        'auth/resend-verification' => ['limit' => 5, 'window' => 3600], // 5 per hour
     ];
     
     private $storeDir;

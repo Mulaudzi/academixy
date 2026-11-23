@@ -115,6 +115,31 @@ class AuthMiddleware {
         getDB()->prepare('INSERT INTO refresh_tokens(user_id,token,expires_at) VALUES(?,?,FROM_UNIXTIME(?))')->execute([$userId,hash('sha256',$token),time()+JWT_REFRESH_EXPIRY]);
         return $token;
     }
+
+    public static function generateEmailVerificationToken($userId, $email): string {
+        $header = self::base64UrlEncode(json_encode([
+            'alg' => 'HS256',
+            'typ' => 'JWT'
+        ]));
+        $payload = self::base64UrlEncode(json_encode([
+            'user_id' => (int)$userId,
+            'email' => strtolower(trim((string)$email)),
+            'type' => 'email_verification',
+            'iat' => time(),
+            'exp' => time() + 86400
+        ]));
+        $signature = self::base64UrlEncode(
+            hash_hmac('sha256', "$header.$payload", JWT_SECRET, true)
+        );
+        return "$header.$payload.$signature";
+    }
+
+    public static function verifyEmailVerificationToken($token) {
+        $payload = self::verifyToken((string)$token);
+        if (!$payload || ($payload['type'] ?? '') !== 'email_verification'
+            || empty($payload['user_id']) || empty($payload['email'])) return false;
+        return $payload;
+    }
     private static function sessionVersion($userId): int {require_once __DIR__.'/../config/db.php';$q=getDB()->prepare('SELECT session_version FROM users WHERE id=?');$q->execute([$userId]);return(int)$q->fetchColumn();}
     
     private static function base64UrlEncode($data) {

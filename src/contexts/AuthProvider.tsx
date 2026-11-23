@@ -195,6 +195,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return false;
     } catch (error) {
       if (!controller.signal.aborted) console.error("Login failed:", error);
+      if (!controller.signal.aborted) throw error;
       return false;
     } finally {
       if (!controller.signal.aborted && sessionRequest.current === controller) setIsLoading(false);

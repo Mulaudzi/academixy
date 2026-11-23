@@ -83,6 +83,8 @@ function handleRoute($method, $uri, $params) {
         // ==================== AUTH ====================
         'POST:auth/login' => fn($p) => (new AuthController())->login($p),
         'POST:auth/register' => fn($p) => (new RegistrationController())->register($p),
+        'POST:auth/verify-email' => fn($p) => (new AuthController())->verifyEmail($p),
+        'POST:auth/resend-verification' => fn($p) => (new AuthController())->resendEmailVerification($p),
         'POST:auth/refresh' => fn($p) => (new AuthController())->refreshToken($p),
         'POST:auth/change-password' => fn($p) => (new AuthController())->changePassword($p),
         'POST:auth/logout' => fn($p) => (new AuthController())->logout($p),

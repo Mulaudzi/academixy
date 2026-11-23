@@ -42,7 +42,7 @@ for(const [name,source,parts] of [
   ['registration',registration,['RegistrationValidator::normalize','RegistrationValidator::validate','school_type',"$registrationNumber = trim",'$stmt->execute([$registrationNumber])',"$registrationNumber !== '' ? $registrationNumber : null","!empty($data['school_email']) ? $data['school_email'] : $data['email']"]],
   ['auth',auth,['s.school_type',"SELECT s.id,s.name,s.school_type",'private function normalizeEmail',"$email = $this->normalizeEmail($data['email'] ?? '')", "$data['email'] = $this->normalizeEmail($data['email'] ?? '')"]],
   ['settings',settings,['RegistrationValidator::SCHOOL_TYPES',"'school_type'",'registration_number=? AND id<>?','School registration number is already registered']],
-  ['ui',ui,['schoolTypeLabels','school_type: formData.schoolType','school_registration: registrationType === "individual" ? formData.schoolRegistration.trim() || undefined : undefined','Delivery providers and optional modules still depend on school configuration.','Sign in with the administrator account you created']],
+  ['ui',ui,['schoolTypeLabels','school_type: formData.schoolType','school_registration: registrationType === "individual" ? formData.schoolRegistration.trim() || undefined : undefined','Delivery providers and optional modules still depend on school configuration.','You must verify the address before you can sign in.']],
 ]) for(const part of parts) if(!source.includes(part)) throw Error(`${name} is missing ${part}`);
 if(!ui.includes('errors.schoolRegistration')||!ui.includes('min="1600"'))throw Error('Registration-number errors or founding-year bounds are not presented consistently');
 for(const field of ['registration_number','principal_name','student_count','year_founded','website']) {
@@ -83,6 +83,6 @@ if(!resourcePages.every(source=>source.includes('schoolTerminology')))throw Erro
 if(!menu.includes('terms.assessmentPlural')||!menu.includes('terms.gradePlural'))throw Error('Academic navigation does not apply assessment and result terminology');
 if(!/label: "Settings",\s*href: "\/dashboard\/settings",\s*roles: \["developer", "owner", "master", "admin"\]/.test(menu))throw Error('Authorized owners cannot navigate to school branding and type settings');
 if(!contactPages.every(source=>source.includes('schoolTerminology')))throw Error('Communication recipient pages do not apply school-type terminology');
-for(const guard of ["$welcomeEmail = $this->sendWelcomeEmail", "'welcome_email' => $welcomeEmail['status']", "'captured'", "catch (Throwable $error)"])if(!registration.includes(guard))throw Error(`Post-commit welcome-email guard is missing: ${guard}`);
+for(const guard of ["'pending', NOW(), NOW()", "$verificationEmail = $this->sendVerificationEmail", "'verification_email' => $verificationEmail['status']", "generateEmailVerificationToken", "'captured'", "catch (Throwable $error)"])if(!registration.includes(guard))throw Error(`Post-commit verification-email guard is missing: ${guard}`);
 if(!emailConfig.includes('public static function isConfigured()')||!emailConfig.includes('$smtpConfigured')||!emailConfig.includes('if (!$localCapture && $smtpConfigured)'))throw Error('Email dependencies are loaded without an explicit provider configuration guard');
 console.log('school profile source contract: PASS');

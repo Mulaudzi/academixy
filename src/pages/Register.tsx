@@ -262,9 +262,6 @@ const Register = () => {
 
       if (response.success) {
         setStep("success");
-        setTimeout(() => {
-          navigate("/login");
-        }, 3000);
       }
     } catch (error) {
       if(error instanceof ApiError&&error.data&&typeof error.data==='object'&&'fields'in error.data){
@@ -1033,18 +1030,18 @@ const Register = () => {
               </motion.div>
 
               <h1 className="font-display text-3xl font-bold text-foreground mb-4">
-                Welcome to Academixy!
+                Check your email
               </h1>
               <p className="text-muted-foreground font-body mb-8">
-                Your account has been created successfully. Your 30-day free trial is now active.
+                We sent a verification link to <strong>{formData.email}</strong>. You must verify the address before you can sign in.
               </p>
 
               <div className="p-4 rounded-lg bg-muted/50 border border-border mb-8">
                 <p className="text-sm font-medium text-foreground mb-2">Next Steps:</p>
                 <ul className="text-sm text-muted-foreground space-y-1 text-left">
-                  <li>✓ Sign in with the administrator account you created</li>
-                  <li>✓ Redirecting to login in 3 seconds...</li>
-                  <li>✓ Use guided setup to add classes and people</li>
+                  <li>1. Open the verification email from Academixy</li>
+                  <li>2. Click “Verify email address”</li>
+                  <li>3. Return here and sign in as the school administrator</li>
                 </ul>
               </div>
 

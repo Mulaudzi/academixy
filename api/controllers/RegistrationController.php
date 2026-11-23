@@ -171,7 +171,7 @@ class RegistrationController {
                 INSERT INTO users (
                     email, password, first_name, last_name, 
                     phone, school_id, status, registration_completed_at, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 'active', NOW(), NOW())
+                ) VALUES (?, ?, ?, ?, ?, ?, 'pending', NOW(), NOW())
             ");
             $stmt->execute([
                 $data['email'],
@@ -243,12 +243,20 @@ class RegistrationController {
 
             $this->db->prepare('UPDATE schools SET school_code=? WHERE id=?')->execute([substr(bin2hex(random_bytes(7)),0,13),$schoolId]);
             $this->db->prepare('UPDATE users SET user_code=? WHERE id=?')->execute([substr(bin2hex(random_bytes(7)),0,13),$userId]);
+            // Generate the signed link before committing so an unexpected token
+            // generation failure cannot leave a persisted but unacknowledged signup.
+            $verificationToken = AuthMiddleware::generateEmailVerificationToken($userId, $data['email']);
             // Commit transaction
             $this->db->commit();
 
             // Email is deliberately after commit: provider availability must not
             // decide whether a valid registration transaction is persisted.
-            $welcomeEmail = $this->sendWelcomeEmail($data['email'], $data['first_name'], $data['school_name'], $tier, $trialEndsAt);
+            $verificationEmail = $this->sendVerificationEmail(
+                $data['email'],
+                $verificationToken,
+                $data['first_name'],
+                $data['school_name']
+            );
 
             // ========================================
             // 13. RETURN SUCCESS RESPONSE
@@ -260,10 +268,10 @@ class RegistrationController {
                 'subscription_tier' => $tier,
                 'school_type' => $data['school_type'],
                 'trial_ends_at' => $trialEndsAt,
-                'welcome_email' => $welcomeEmail['status'],
+                'verification_email' => $verificationEmail['status'],
                 'login_url' => rtrim(APP_URL, '/') . '/login',
-                'message' => "Welcome to Academixy! Your $tier plan is now active with a 30-day free trial."
-            ], 'Registration successful. Trial period started.', 201);
+                'message' => 'Check your inbox and verify your email address before signing in.'
+            ], 'Registration successful. Email verification is required.', 201);
 
         } catch (Throwable $e) {
             if ($this->db->inTransaction()) {
@@ -286,39 +294,19 @@ class RegistrationController {
         return $code;
     }
 
-    /**
-     * Send welcome email to new registrant
-     */
-    private function sendWelcomeEmail($email, $name, $schoolName, $tier, $trialEndsAt): array {
-        $safeName=htmlspecialchars((string)$name,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
-        $safeSchool=htmlspecialchars((string)$schoolName,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
-        $safeTier=htmlspecialchars((string)$tier,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
-        $subject = "Welcome to Academixy - Your Trial Has Started!";
-        $message = "
-            <h2>Welcome to Academixy, $safeName!</h2>
-            <p>Your $safeTier plan is now active for <strong>$safeSchool</strong>.</p>
-            <p><strong>Trial Period:</strong> 30 days (ends " . date('F j, Y', strtotime($trialEndsAt)) . ")</p>
-            <p><strong>Getting Started:</strong></p>
-            <ul>
-                <li>Log in at: " . htmlspecialchars(rtrim(APP_URL, '/'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "/login</li>
-                <li>Set up your school classes and users</li>
-                <li>Explore all features included in your plan</li>
-                <li>No credit card required during trial</li>
-            </ul>
-            <p>If you need help, contact us at support@academixy.com</p>
-        ";
-
+    /** Send the activation email after the registration transaction commits. */
+    private function sendVerificationEmail($email, $token, $name, $schoolName): array {
         try {
             require_once __DIR__ . '/../config/email.php';
             if (!EmailService::isConfigured()) {
                 return ['success' => false, 'status' => 'not_sent', 'reason' => 'provider_not_configured'];
             }
-            $result = EmailService::getInstance()->send($email, $subject, $message);
+            $result = EmailService::getInstance()->sendEmailVerification($email, $token, $name, $schoolName);
             $success = (bool)($result['success'] ?? false);
             $status = $success && !($result['delivered'] ?? true) ? 'captured' : ($success ? 'sent' : 'not_sent');
             return ['success' => $success, 'status' => $status, 'reason' => $success ? null : 'delivery_failed'];
         } catch (Throwable $error) {
-            error_log('Welcome email was not sent after registration commit: '.$error->getMessage());
+            error_log('Verification email was not sent after registration commit: '.$error->getMessage());
             return ['success' => false, 'status' => 'not_sent', 'reason' => 'delivery_unavailable'];
         }
     }
