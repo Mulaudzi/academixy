@@ -98,7 +98,7 @@ try:
     for path in frontend_files:
         relative = path.relative_to(dist).as_posix()
         posix = PurePosixPath(relative)
-        if posix.is_absolute() or ".." in posix.parts or len(posix.parts) > 2 or (len(posix.parts) == 2 and posix.parts[0] != "assets"):
+        if posix.is_absolute() or ".." in posix.parts or len(posix.parts) > 2 or (len(posix.parts) == 2 and posix.parts[0] not in {"assets", "branding"}):
             raise RuntimeError(f"Frontend file outside allowlist: {relative}")
         content = merged_htaccess if relative == ".htaccess" else path.read_bytes()
         manifest[relative] = {"bytes": len(content), "sha256": digest(content)}
