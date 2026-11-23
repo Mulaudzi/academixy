@@ -2,6 +2,7 @@
 /** Load private server configuration. Local runs never load the production .env. */
 function loadAcademixyEnvironment(): void {
     $local = getenv('APP_ENV') === 'local';
+    $authoritativeFile = false;
     if ($local) {
         $path = dirname(__DIR__) . '/.env.local';
     } else {
@@ -9,6 +10,7 @@ function loadAcademixyEnvironment(): void {
         $pointer = __DIR__ . '/environment.path';
         if ($path === '' && is_file($pointer)) {
             $path = trim((string) file_get_contents($pointer));
+            $authoritativeFile = true;
             if (!str_starts_with($path, '/') || str_contains($path, "\0") || preg_match('/[\r\n]/', $path)) {
                 throw new RuntimeException('Invalid private environment path pointer.');
             }
@@ -40,7 +42,7 @@ function loadAcademixyEnvironment(): void {
         if (strlen($value) >= 2 && (($value[0] === '"' && substr($value, -1) === '"') || ($value[0] === "'" && substr($value, -1) === "'"))) {
             $value = substr($value, 1, -1);
         }
-        if ($local || getenv($parts[1]) === false) {
+        if ($local || $authoritativeFile || getenv($parts[1]) === false) {
             putenv($parts[1] . '=' . $value);
         }
     }
