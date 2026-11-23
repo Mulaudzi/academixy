@@ -970,6 +970,14 @@ class ApiService {
     return this.request<{id:number;url:string;size:number;width:number;height:number}>(`/users/${userId}/avatar`,{method:'POST',body:photo,signal});
   }
 
+  async getTutorialProgress(signal?: AbortSignal) {
+    return this.request<{tutorials:Record<string,{step:number;status:'active'|'completed'|'skipped';updated_at?:string}>}>('/tutorials/progress',{signal});
+  }
+
+  async saveTutorialProgress(data:{tutorial_key:string;step:number;status:'active'|'completed'|'skipped'}) {
+    return this.request('/tutorials/progress',{method:'PUT',body:data});
+  }
+
   async uploadProfileImage(userId: number, file: File) {
     const formData = new FormData();
     formData.append('file', file);

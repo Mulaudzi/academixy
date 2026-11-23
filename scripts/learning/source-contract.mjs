@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const read=path=>fs.readFileSync(new URL(`../../${path}`,import.meta.url),'utf8');
+const tutorials=read('src/lib/tutorials.ts'),provider=read('src/contexts/TutorialContext.tsx'),pageHelp=read('src/lib/pageHelp.ts'),button=read('src/components/help/PageHelpButton.tsx'),video=read('src/components/help/TutorialVideoPlayer.tsx'),help=read('src/pages/HelpCenter.tsx'),controller=read('api/controllers/TutorialController.php'),routes=read('api/routes/api.php'),layout=read('src/components/dashboard/DashboardLayout.tsx'),labels=read('src/components/ui/label.tsx');
+for(const key of ['admissions','attendance','grades','people-import','school-branding','user-management','student-quick-start'])assert.ok(tutorials.includes(`key:'${key}'`),`missing tutorial ${key}`);
+for(const type of ['primary','high_school','combined','college','university'])assert.ok(tutorials.includes(`${type}:`),`missing school type ${type}`);
+assert.ok(tutorials.includes('schoolTerminology')&&tutorials.includes('adaptCopy(item.description'));
+assert.ok(provider.includes('getTutorialProgress')&&provider.includes('saveTutorialProgress')&&provider.includes('Welcome—would you like a quick tour?'));
+assert.ok(controller.includes('FOR UPDATE')&&controller.includes('user_tutorial_progress')&&controller.includes("status==='active'"));
+assert.ok(routes.includes('GET:tutorials/progress')&&routes.includes('PUT:tutorials/progress'));
+assert.ok(layout.includes('<PageHelpButton />')&&button.includes('Help for this page')&&button.includes('Start related tutorial'));
+for(const path of ['admissions','attendance','grades','people-import','settings'])assert.ok(pageHelp.includes(path));
+assert.ok(labels.includes('labelHint')&&labels.includes('CircleHelp'));
+assert.ok(video.includes('Play')&&video.includes('Pause')&&video.includes('Restart')&&video.includes('setInterval'));
+assert.ok(help.includes("setActiveTab('guides')")&&help.includes("setActiveTab('faqs')")&&help.includes("navigate('/communications/onboarding')"));
+console.log('learning system source contract: PASS');

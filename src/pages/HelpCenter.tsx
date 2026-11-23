@@ -31,6 +31,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {useNavigate} from 'react-router-dom';
 
 interface FAQ {
   question: string;
@@ -200,9 +201,11 @@ const guides: Guide[] = [
 const categories = ["All", "Students", "Finance", "Academics", "Attendance", "Communication", "Campus", "Account", "Staff"];
 
 const HelpCenter = () => {
+  const navigate=useNavigate();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [expandedGuide, setExpandedGuide] = useState<string | null>(null);
+  const [activeTab,setActiveTab]=useState('faqs');
 
   const filteredFaqs = faqs.filter((faq) => {
     const matchesSearch =
@@ -259,7 +262,7 @@ const HelpCenter = () => {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.1 }}
           >
-            <Card className="border-border hover:border-primary/50 transition-colors cursor-pointer group h-full">
+            <Card role="button" tabIndex={0} onClick={()=>setActiveTab('guides')} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();setActiveTab('guides');}}} className="border-border hover:border-primary/50 transition-colors cursor-pointer group h-full">
               <CardContent className="p-6 flex flex-col items-center text-center">
                 <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mb-3 group-hover:bg-primary/20 transition-colors">
                   <BookOpen className="w-6 h-6 text-primary" />
@@ -274,7 +277,7 @@ const HelpCenter = () => {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2 }}
           >
-            <Card className="border-border hover:border-primary/50 transition-colors cursor-pointer group h-full">
+            <Card role="button" tabIndex={0} onClick={()=>setActiveTab('faqs')} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();setActiveTab('faqs');}}} className="border-border hover:border-primary/50 transition-colors cursor-pointer group h-full">
               <CardContent className="p-6 flex flex-col items-center text-center">
                 <div className="w-12 h-12 rounded-full bg-success/10 flex items-center justify-center mb-3 group-hover:bg-success/20 transition-colors">
                   <MessageCircle className="w-6 h-6 text-success" />
@@ -289,7 +292,7 @@ const HelpCenter = () => {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.3 }}
           >
-            <Card className="border-border hover:border-primary/50 transition-colors cursor-pointer group h-full">
+            <Card role="button" tabIndex={0} onClick={()=>navigate('/communications/onboarding')} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();navigate('/communications/onboarding');}}} className="border-border hover:border-primary/50 transition-colors cursor-pointer group h-full">
               <CardContent className="p-6 flex flex-col items-center text-center">
                 <div className="w-12 h-12 rounded-full bg-accent/10 flex items-center justify-center mb-3 group-hover:bg-accent/20 transition-colors">
                   <Video className="w-6 h-6 text-accent" />
@@ -302,7 +305,7 @@ const HelpCenter = () => {
         </div>
 
         {/* Main Content */}
-        <Tabs defaultValue="faqs" className="max-w-5xl mx-auto">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="max-w-5xl mx-auto">
           <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="faqs">FAQs</TabsTrigger>
             <TabsTrigger value="guides">User Guides</TabsTrigger>

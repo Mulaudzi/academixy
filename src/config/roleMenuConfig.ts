@@ -283,7 +283,6 @@ export const menuItems: MenuItem[] = [
       { label: "Credits & Wallet", href: "/communications/credits" },
       { label: "Library", href: "/communications/library" },
       { label: "Profile Setup", href: "/communications/profile-setup" },
-      { label: "Tutorials", href: "/communications/onboarding" },
     ],
   },
   {
@@ -435,7 +434,13 @@ export const menuItems: MenuItem[] = [
     icon: HelpCircle,
     label: "Help Center",
     href: "/help-center",
-    roles: ["student"],
+    roles: ["developer", "owner", "master", "admin", "teacher", "student", "parent", "staff", "driver"],
+  },
+  {
+    icon: BookOpen,
+    label: "Learning Center",
+    href: "/communications/onboarding",
+    roles: ["developer", "owner", "master", "admin", "teacher", "student", "parent", "staff", "driver"],
   },
   // Settings - role specific
   { 

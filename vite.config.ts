@@ -35,7 +35,7 @@ export default defineConfig(({ mode }) => ({
     },
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8081',
+        target: process.env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:8081',
         changeOrigin: true,
       },
     },
@@ -46,7 +46,7 @@ export default defineConfig(({ mode }) => ({
     strictPort: true,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8081',
+        target: process.env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:8081',
         changeOrigin: true,
       },
     },

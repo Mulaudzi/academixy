@@ -52,6 +52,7 @@ require_once __DIR__ . '/../middleware/CoreScope.php';
 require_once __DIR__ . '/../middleware/ModuleScope.php';
 require_once __DIR__ . '/../controllers/CoreSettingsController.php';
 require_once __DIR__.'/../controllers/CoreReportsController.php';
+require_once __DIR__.'/../controllers/TutorialController.php';
 require_once __DIR__.'/../middleware/ApplicationContractScope.php';
 require_once __DIR__.'/../services/ProviderDisableGuard.php';
 
@@ -420,6 +421,8 @@ function handleRoute($method, $uri, $params) {
         'GET:messages/unread' => fn($p) => (new DashboardController())->getUnreadMessages(),
         'GET:dashboard/activity' => fn($p) => (new CoreReportsController())->activity($p),
         'GET:dashboard' => fn($p) => (new CoreReportsController())->summary(),
+        'GET:tutorials/progress' => fn($p) => (new TutorialController())->progress(),
+        'PUT:tutorials/progress' => fn($p) => (new TutorialController())->save($p),
         
         // ==================== SETTINGS ====================
         'GET:settings' => fn($p) => (new NotificationController())->getSettings($p),

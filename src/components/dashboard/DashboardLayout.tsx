@@ -22,6 +22,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { getMenuItemsForRole } from "@/config/roleMenuConfig";
 import ChatPanelWithPolling from "@/components/chat/ChatPanelWithPolling";
 import { AcademixyIcon } from "@/components/brand/AcademixyBrand";
+import {PageHelpButton} from '@/components/help/PageHelpButton';
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -375,6 +376,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
             {/* Right Actions */}
             <div className="flex items-center gap-2">
+              <PageHelpButton />
               {/* Developer Role Switcher */}
               <RoleSwitcher
                 currentRole={currentViewRole}
