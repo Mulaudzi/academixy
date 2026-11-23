@@ -12,13 +12,14 @@ const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
 await context.addInitScript(value => localStorage.setItem('auth_token', value), token);
 const page = await context.newPage();
+const imageFixture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 page.on('console', message => { if (message.type() === 'error') report.consoleErrors.push({ url: page.url(), message: message.text() }); });
 page.on('requestfailed', request => report.failedRequests.push({ url: request.url(), error: request.failure()?.errorText }));
 page.on('response', async response => {
   const url = new URL(response.url());
   if (url.origin !== 'https://academixy.com' || !url.pathname.startsWith('/api/')) return;
   const contentType = response.headers()['content-type'] || '';
-  report.apiResponses.push({ path: url.pathname, status: response.status(), json: contentType.includes('application/json') });
+  report.apiResponses.push({ path: url.pathname, status: response.status(), json: contentType.includes('application/json'), image: contentType.startsWith('image/') });
 });
 
 try {
@@ -31,11 +32,22 @@ try {
   report.pages.push({ page: 'role-aware-dashboard', state: 'PASS', realFigures: true });
   await page.screenshot({ path: path.join(evidenceDir, 'dashboard.png'), fullPage: true });
 
+  await page.goto('https://academixy.com/dashboard/settings', { waitUntil: 'networkidle', timeout: 45000 });
+  await page.getByRole('heading', { name: 'Profile Picture', exact: true }).waitFor({ timeout: 20000 });
+  await page.getByLabel('Choose profile photo').setInputFiles({ name: 'synthetic-profile.png', mimeType: 'image/png', buffer: imageFixture });
+  await page.getByRole('button', { name: 'Upload Image', exact: true }).click();
+  await page.getByText('Profile photo saved', { exact: true }).waitFor({ timeout: 20000 });
+  report.pages.push({ page: 'profile-photo-upload', state: 'PASS', privateUpload: true });
+
   await page.goto('https://academixy.com/dashboard/settings?tab=school', { waitUntil: 'networkidle', timeout: 45000 });
   await page.getByRole('heading', { name: 'School branding', exact: true }).waitFor({ timeout: 20000 });
   const logoInput = page.locator('#setting-school-logo');
   if (await logoInput.getAttribute('accept') !== 'image/png,image/jpeg,image/webp') throw new Error('School logo input has an unsafe file accept contract');
-  report.pages.push({ page: 'school-branding', state: 'PASS', uploadInput: true });
+  await logoInput.setInputFiles({ name: 'synthetic-school-logo.png', mimeType: 'image/png', buffer: imageFixture });
+  await page.getByText('School logo uploaded.', { exact: true }).waitFor({ timeout: 20000 });
+  await page.getByRole('button', { name: 'Remove school logo', exact: true }).click();
+  await page.getByText('School logo removed.', { exact: true }).waitFor({ timeout: 20000 });
+  report.pages.push({ page: 'school-branding', state: 'PASS', uploadAndRemove: true });
   await page.screenshot({ path: path.join(evidenceDir, 'school-branding.png'), fullPage: true });
 
   await page.goto('https://academixy.com/dashboard/classes', { waitUntil: 'networkidle', timeout: 45000 });
@@ -57,7 +69,7 @@ try {
   report.pages.push({ page: 'classes-inline-add', state: 'PASS', draftPreserved: true });
   await page.screenshot({ path: path.join(evidenceDir, 'classes-inline-add.png'), fullPage: true });
 
-  const badResponses = report.apiResponses.filter(item => item.status >= 500 || !item.json);
+  const badResponses = report.apiResponses.filter(item => item.status >= 500 || (!item.json && !item.image));
   if (badResponses.length) throw new Error(`Browser observed ${badResponses.length} invalid API response(s)`);
   if (report.consoleErrors.length) throw new Error(`Browser recorded ${report.consoleErrors.length} console error(s)`);
   if (report.failedRequests.length) throw new Error(`Browser recorded ${report.failedRequests.length} failed request(s)`);
