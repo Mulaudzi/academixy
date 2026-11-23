@@ -23,11 +23,20 @@ page.on('response', async response => {
 
 try {
   await page.goto('https://academixy.com/dashboard', { waitUntil: 'networkidle', timeout: 45000 });
-  await page.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor({ timeout: 20000 });
-  await page.getByText('Loading school data…').waitFor({ state: 'hidden', timeout: 20000 }).catch(() => undefined);
+  await page.getByRole('heading', { name: /^Welcome back,/ }).waitFor({ timeout: 20000 });
+  await page.getByRole('heading', { name: 'Your overview', exact: true }).waitFor({ timeout: 20000 });
+  await page.getByRole('heading', { name: 'Quick actions', exact: true }).waitFor({ timeout: 20000 });
+  await page.getByText('Figures are drawn from records your account is allowed to see.').waitFor({ timeout: 20000 });
   if (page.url().includes('/login')) throw new Error('Dashboard redirected to login');
-  report.pages.push({ page: 'dashboard', state: 'PASS' });
+  report.pages.push({ page: 'role-aware-dashboard', state: 'PASS', realFigures: true });
   await page.screenshot({ path: path.join(evidenceDir, 'dashboard.png'), fullPage: true });
+
+  await page.goto('https://academixy.com/dashboard/settings?tab=school', { waitUntil: 'networkidle', timeout: 45000 });
+  await page.getByRole('heading', { name: 'School branding', exact: true }).waitFor({ timeout: 20000 });
+  const logoInput = page.locator('#setting-school-logo');
+  if (await logoInput.getAttribute('accept') !== 'image/png,image/jpeg,image/webp') throw new Error('School logo input has an unsafe file accept contract');
+  report.pages.push({ page: 'school-branding', state: 'PASS', uploadInput: true });
+  await page.screenshot({ path: path.join(evidenceDir, 'school-branding.png'), fullPage: true });
 
   await page.goto('https://academixy.com/dashboard/classes', { waitUntil: 'networkidle', timeout: 45000 });
   await page.getByRole('heading', { name: /Classes|Groups|Courses/ }).waitFor({ timeout: 20000 });

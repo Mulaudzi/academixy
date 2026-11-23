@@ -20,7 +20,7 @@ import {
   Check,
   AlertCircle,
 } from "lucide-react";
-import api from "@/lib/api";
+import api, {ApiError} from "@/lib/api";
 
 interface UserProfile {
   id?: number;
@@ -167,7 +167,12 @@ export const UserAccountSettings = () => {
         setPhotoUncertain(true);
       }
     } catch (error) {
-      if (lease.current()) setPhotoUncertain(true);
+      if (lease.current()) {
+        const unknownOutcome = !(error instanceof ApiError) || error.status >= 500 ||
+          (typeof error.data === 'object' && error.data !== null && 'outcome' in error.data && error.data.outcome === 'OUTCOME_UNKNOWN');
+        setPhotoUncertain(unknownOutcome);
+        if (!unknownOutcome) toast.error(error instanceof Error ? error.message : 'Profile photo was not accepted');
+      }
     } finally {
       if (lease.current()) setUploading(false);
       lease.finish();

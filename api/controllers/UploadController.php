@@ -54,10 +54,12 @@ class UploadController {
         if (in_array($file['error'],[UPLOAD_ERR_INI_SIZE,UPLOAD_ERR_FORM_SIZE],true) || ($file['size']??0)>5242880) return ApiResponse::error('Photo exceeds 5 MB',413);
         if ($file['error']!==UPLOAD_ERR_OK || !is_string($file['tmp_name']??null) || !is_uploaded_file($file['tmp_name']) || ($file['size']??0)<1) return ApiResponse::error('Invalid photo upload',400);
         $types=['image/png'=>['png'],'image/jpeg'=>['jpg','jpeg'],'image/gif'=>['gif'],'image/webp'=>['webp']];
-        $mime=(new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
+        // getimagesize validates the actual decoded image and does not require the
+        // optional fileinfo extension used by generic document uploads.
+        $dimensions=@getimagesize($file['tmp_name']);
+        $mime=is_array($dimensions)&&is_string($dimensions['mime']??null)?$dimensions['mime']:null;
         $extension=strtolower(pathinfo((string)$file['name'],PATHINFO_EXTENSION));
         if (!isset($types[$mime]) || !in_array($extension,$types[$mime],true)) return ApiResponse::error('Upload a PNG, JPEG, GIF or WebP photo',422);
-        $dimensions=@getimagesize($file['tmp_name']);
         if (!$dimensions || $dimensions[0]<1 || $dimensions[1]<1 || $dimensions[0]>4096 || $dimensions[1]>4096) return ApiResponse::error('Photo dimensions must be between 1 and 4096 pixels',422);
         $source=@imagecreatefromstring(file_get_contents($file['tmp_name']));
         if (!$source) return ApiResponse::error('Photo cannot be decoded',422);
