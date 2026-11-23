@@ -7,10 +7,16 @@ foreach (['FINANCE_MODULE_ENABLED', 'PAYROLL_MODULE_ENABLED', 'MESSAGING_MODULE_
 }
 
 $port = (int) (getenv('ACADEMIXY_HOSTED_TEST_DB_PORT') ?: 33089);
+$database = (string) (getenv('ACADEMIXY_HOSTED_TEST_DB_NAME') ?: '');
+$username = (string) (getenv('ACADEMIXY_HOSTED_TEST_DB_USER') ?: 'root');
+$password = (string) (getenv('ACADEMIXY_HOSTED_TEST_DB_PASSWORD') ?: '');
+if (!preg_match('/^academixy_hosted_executor_test_[a-z0-9]{8,32}$/D', $database)) {
+    throw new RuntimeException('A fresh allowlisted hosted-executor test database is required');
+}
 $db = new PDO(
-    "mysql:host=127.0.0.1;port={$port};dbname=academixy_hosted_executor_test;charset=utf8mb4",
-    'root',
-    '',
+    "mysql:host=127.0.0.1;port={$port};dbname={$database};charset=utf8mb4",
+    $username,
+    $password,
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES => false]
 );
 $private = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'academixy-hosted-executor-' . bin2hex(random_bytes(8));
@@ -81,7 +87,8 @@ $result = HostedCanonicalMigrator::execute(
     $documentRoot,
     $publicMediaRoot
 );
-if ($result['status'] !== 'APPLIED' || count($result['migrations']) !== 12) {
+$expectedMigrations = count(CanonicalMigrator::manifest()['migrations']);
+if ($result['status'] !== 'APPLIED' || count($result['migrations']) !== $expectedMigrations) {
     throw new RuntimeException('Hosted executor did not apply the complete canonical manifest');
 }
 if (array_filter($result['providers'])) throw new RuntimeException('Excluded modules were activated');

@@ -1,6 +1,6 @@
-# Hosted initialization candidate - source only
+# Hosted initialization contract
 
-This checkpoint adds a **non-mutating preflight candidate**, not a hosted initializer. It does not connect by itself, load hosted credentials, create or alter tables, create storage, activate the API, send email/SMS, deploy files or relax the local-only guards in `CanonicalMigrator.php`.
+This checkpoint contains a non-mutating signed-admission preflight and a separate one-shot empty-target executor. Neither component connects by itself, loads hosted credentials, activates the API, sends email/SMS, deploys files or relaxes the local-only guards in `CanonicalMigrator.php`.
 
 `api/database/HostedInitializationPreflightCandidate.php` requires a short-lived Ed25519-signed admission that pins:
 
@@ -11,12 +11,12 @@ This checkpoint adds a **non-mutating preflight candidate**, not a hosted initia
 - disabled providers, nontransactional DDL, advisory-lock-and-recheck concurrency and no automatic retry/rollback;
 - retained ledger plus restore-to-a-new-empty-target recovery evidence after partial DDL.
 
-The preflight reads current schema identity, grants and storage facts and refuses drift. It returns `execution_authorized=false` and contains no migration executor. `scripts/hosted-initialization/preflight-candidate.test.php` is meaningful but currently unexecuted test source for signature tampering, admission expiry, operator role, provider mode, excluded-module policy, automatic retry and privilege-policy refusals.
+The preflight reads current schema identity, grants and storage facts and refuses drift. It returns `execution_authorized=false`; execution is available only through `HostedCanonicalMigrator`, which rechecks the signed admission and empty schema under an advisory lock, writes a private STARTED receipt, records each migration step and refuses replay. The source policy tests and executor rehearsal use only generated signing keys and a fresh allowlisted synthetic database.
 
 ## Unresolved owner decisions
 
-1. The current canonical manifest creates tables for finance, payroll and messaging even though those business/provider modules remain excluded. The candidate currently requires an explicit `schema-presence-only-no-activation` decision; it must not infer that decision.
-2. No reviewed hosted `ProviderDisableGuard.php` exists. The preflight reports a null guard hash and therefore cannot pass an admission until a real fail-closed provider adapter is separately designed and reviewed.
-3. The trusted operator-signing key, authentication receipt issuer, exact hosted privilege grant and private storage path have not been approved.
-4. No hosted migration executor exists. Any executor must acquire the advisory lock, recheck the signed admission and empty schema under the lock, retain step-ledger evidence, refuse automatic retry after STARTED/FAILED, and use a verified restore into a new empty target after partial DDL.
-5. No hosted API/database initialization, upload, activation or deployment is authorized by this source checkpoint.
+1. The current canonical manifest creates tables for finance, payroll and messaging even though those business/provider modules remain excluded. Every admission must explicitly pin `schema-presence-only-no-activation`; schema presence never enables those modules.
+2. `ProviderDisableGuard.php` is hash-pinned by the admission and rechecked before and after execution. Finance, payroll and messaging must remain disabled for this release scope.
+3. A real staging run still requires an approved short-lived operator signing key, authentication receipt, exact staging database privilege grant and reviewed private/public storage paths.
+4. Partial DDL is never retried or automatically rolled back. Preserve the ledger and receipts, then recover into a new empty target from separately verified evidence.
+5. Local rehearsal does not authorize hosted upload, staging activation or production deployment. Those are separate release decisions with their own rollback and post-activation evidence.
