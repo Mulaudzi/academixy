@@ -6,6 +6,8 @@ import hashlib
 import json
 import secrets
 import string
+import os
+import subprocess
 import urllib.error
 import urllib.request
 import uuid
@@ -106,6 +108,26 @@ echo json_encode(['success'=>true,'token'=>AuthMiddleware::generateEmailVerifica
         if status != 200 or not isinstance(body, dict) or body.get("success") is not True:
             raise RuntimeError(f"Authenticated dashboard contract failed: {path} ({status})")
         result["checks"].append({"check": path, "status": status, "json": True})
+    browser_environment = os.environ.copy()
+    browser_environment["ACADEMIXY_TEST_ACCESS_TOKEN"] = access_token
+    browser = subprocess.run(
+        ["node", "scripts/verify-live-dashboard-browser.mjs", str(evidence)],
+        cwd=ROOT,
+        env=browser_environment,
+        capture_output=True,
+        text=True,
+    )
+    browser_environment.pop("ACADEMIXY_TEST_ACCESS_TOKEN", None)
+    if browser.returncode != 0:
+        raise RuntimeError("Live dashboard browser verification failed")
+    browser_result = json.loads((evidence / "browser-result.json").read_text(encoding="utf-8"))
+    result["browser"] = {
+        "status": browser_result.get("status"),
+        "pages": browser_result.get("pages", []),
+        "api_response_count": len(browser_result.get("apiResponses", [])),
+        "console_error_count": len(browser_result.get("consoleErrors", [])),
+        "failed_request_count": len(browser_result.get("failedRequests", [])),
+    }
     access_token = None
     result["status"] = "PASS"
 finally:
