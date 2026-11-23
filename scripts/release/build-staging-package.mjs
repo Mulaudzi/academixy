@@ -66,7 +66,7 @@ const configuration = {
   scope: "Staging values must be supplied outside the document root; no values are included.",
   required: [
     "APP_ENV", "APP_URL", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USERNAME", "DB_PASSWORD",
-    "JWT_SECRET", "PRIVATE_UPLOAD_ROOT", "PUBLIC_MEDIA_ROOT",
+    "JWT_SECRET", "PRIVATE_UPLOAD_PATH", "PUBLIC_MEDIA_ROOT",
     "FINANCE_MODULE_ENABLED", "PAYROLL_MODULE_ENABLED", "MESSAGING_MODULE_ENABLED",
   ],
   requiredValues: {

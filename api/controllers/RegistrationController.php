@@ -261,7 +261,7 @@ class RegistrationController {
                 'school_type' => $data['school_type'],
                 'trial_ends_at' => $trialEndsAt,
                 'welcome_email' => $welcomeEmail['status'],
-                'login_url' => 'https://academixy.com/login',
+                'login_url' => rtrim(APP_URL, '/') . '/login',
                 'message' => "Welcome to Academixy! Your $tier plan is now active with a 30-day free trial."
             ], 'Registration successful. Trial period started.', 201);
 
@@ -300,7 +300,7 @@ class RegistrationController {
             <p><strong>Trial Period:</strong> 30 days (ends " . date('F j, Y', strtotime($trialEndsAt)) . ")</p>
             <p><strong>Getting Started:</strong></p>
             <ul>
-                <li>Log in at: https://academixy.com/login</li>
+                <li>Log in at: " . htmlspecialchars(rtrim(APP_URL, '/'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "/login</li>
                 <li>Set up your school classes and users</li>
                 <li>Explore all features included in your plan</li>
                 <li>No credit card required during trial</li>

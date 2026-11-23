@@ -1,6 +1,7 @@
 """Verified HTTPS cPanel operations, without printing private credentials."""
 import base64
 import json
+import os
 from pathlib import Path
 import urllib.parse
 import urllib.request
@@ -13,8 +14,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 class CPanel:
-    def __init__(self):
-        self.config = json.loads((ROOT / 'config/cpanel.local.json').read_text(encoding='utf-8-sig'))
+    def __init__(self, config_path=None):
+        selected = Path(config_path or os.environ.get('ACADEMIXY_CPANEL_CONFIG') or ROOT / 'config/cpanel.local.json')
+        self.config = json.loads(selected.read_text(encoding='utf-8-sig'))
         self.base = self.config['base_url'].rstrip('/')
         parsed = urllib.parse.urlsplit(self.base)
         if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path:
