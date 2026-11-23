@@ -7,6 +7,7 @@ import json
 from pathlib import Path, PurePosixPath
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
 
 from cpanel_deployment import CPanel, ROOT
@@ -98,7 +99,7 @@ try:
     brand_names = {item.get("file") for item in brand_listing}
     for name in sorted(path.name for path in (dist / "branding").iterdir() if path.is_file()):
         if name in brand_names:
-            content = panel.call("Fileman", "get_file_content", {"dir": target + "/branding", "file": name})["content"].encode()
+            content = public_bytes("https://academixy.com/branding/" + urllib.parse.quote(name) + "?rollback=1")
             backup = evidence / f"rollback-branding-{name}"
             backup.write_bytes(content)
             state["rollback"].append(backup.name)
