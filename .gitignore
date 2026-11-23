@@ -39,3 +39,4 @@ config/ftp.local.json
 
 # Private HTTPS deployment access
 /config/cpanel.local.json
+/config/staging.local.json
