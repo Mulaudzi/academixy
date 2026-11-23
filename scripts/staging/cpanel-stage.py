@@ -205,6 +205,7 @@ def deploy(panel: CPanel, state: dict, archive: Path, evidence: Path) -> None:
     root_htaccess = file_content(panel, state["document_root"], ".htaccess").decode()
     root_htaccess = root_htaccess.replace("RewriteBase /", "RewriteBase /staging/")
     root_htaccess = root_htaccess.replace("^/assets/", "^/staging/assets/")
+    root_htaccess = root_htaccess.replace("!^/api [NC]", "!^/staging/api [NC]")
     panel.upload_new(state["document_root"], ".htaccess", root_htaccess.encode(), overwrite=True)
 
     api_dir = state["document_root"] + "/api"
@@ -229,13 +230,14 @@ def deploy(panel: CPanel, state: dict, archive: Path, evidence: Path) -> None:
             "root_htaccess_sha256": sha256(remote_root),
             "api_htaccess_sha256": sha256(remote_api),
             "staging_rewrite_base_present": b"RewriteBase /staging/" in remote_root,
+            "staging_api_exclusion_present": b"!^/staging/api [NC]" in remote_root,
             "staging_api_rewrite_base_present": b"RewriteBase /staging/api/" in remote_api,
             "private_env_directive_present": state["private_root"].encode() in remote_api,
         },
         "production_application_changed": False,
         "hosting_files_added": True,
     }
-    if not all((receipt["readback"]["staging_rewrite_base_present"], receipt["readback"]["staging_api_rewrite_base_present"], receipt["readback"]["private_env_directive_present"], receipt["readback"]["index_bytes"] > 0)):
+    if not all((receipt["readback"]["staging_rewrite_base_present"], receipt["readback"]["staging_api_exclusion_present"], receipt["readback"]["staging_api_rewrite_base_present"], receipt["readback"]["private_env_directive_present"], receipt["readback"]["index_bytes"] > 0)):
         raise RuntimeError("Staging deployment readback failed")
     write_json(evidence / "deployment.json", receipt)
 
