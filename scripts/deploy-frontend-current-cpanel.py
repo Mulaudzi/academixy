@@ -7,6 +7,8 @@ import json
 from pathlib import Path, PurePosixPath
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -18,16 +20,34 @@ def digest(data: bytes) -> str:
 
 
 def public_bytes(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={
-        "Cache-Control": "no-cache",
-        "Pragma": "no-cache",
-        "Accept-Encoding": "identity",
-        "User-Agent": "Academixy-frontend-release-verifier/1",
-    })
-    with urllib.request.urlopen(request, timeout=30) as response:
-        if response.status != 200:
-            raise RuntimeError(f"Unexpected public response for {url}: {response.status}")
-        return response.read(8 * 1024 * 1024)
+    for attempt in range(3):
+        request = urllib.request.Request(url, headers={
+            "Cache-Control": "no-cache",
+            "Pragma": "no-cache",
+            "Accept-Encoding": "identity",
+            "User-Agent": "Academixy-frontend-release-verifier/1",
+        })
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                if response.status != 200:
+                    raise RuntimeError(f"Unexpected public response for {url}: {response.status}")
+                return response.read(8 * 1024 * 1024)
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
+    raise RuntimeError("Unreachable public read retry state")
+
+
+def upload_with_retry(panel: CPanel, directory: str, filename: str, content: bytes) -> None:
+    for attempt in range(3):
+        try:
+            panel.upload_new(directory, filename, content, overwrite=True)
+            return
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
 
 
 if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip():
@@ -110,7 +130,7 @@ try:
         posix = PurePosixPath(relative)
         directory = target if str(posix.parent) == "." else target + "/" + str(posix.parent)
         content = merged_htaccess if relative == ".htaccess" else path.read_bytes()
-        panel.upload_new(directory, posix.name, content, overwrite=True)
+        upload_with_retry(panel, directory, posix.name, content)
         state["uploaded"].append(relative)
         save()
 
