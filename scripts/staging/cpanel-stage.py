@@ -14,8 +14,6 @@ import os
 from pathlib import Path
 import secrets
 import sys
-import urllib.parse
-import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -41,26 +39,6 @@ def sha256(value: bytes) -> str:
 def write_json(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
-
-
-def api2(panel: CPanel, module: str, function: str, params: dict[str, object]) -> list[dict]:
-    query = {
-        "cpanel_jsonapi_user": panel.config["username"],
-        "cpanel_jsonapi_apiversion": 2,
-        "cpanel_jsonapi_module": module,
-        "cpanel_jsonapi_func": function,
-        **params,
-    }
-    request = urllib.request.Request(
-        panel.base + "/json-api/cpanel?" + urllib.parse.urlencode(query),
-        headers={"Authorization": panel.auth},
-    )
-    with panel.opener.open(request, timeout=45) as response:
-        result = json.loads(response.read(2 * 1024 * 1024))["cpanelresult"]
-    data = result.get("data") or []
-    if result.get("event", {}).get("result") != 1 or result.get("error") or any(item.get("result") == 0 for item in data):
-        raise RuntimeError(f"{module}/{function} API refused request")
-    return data
 
 
 def inventory(panel: CPanel) -> dict:
@@ -136,7 +114,7 @@ def provision(panel: CPanel, evidence: Path) -> dict:
     validate_state(panel, state)
     before = inventory(panel)
     if DOMAIN not in domain_names(before):
-        api2(panel, "SubDomain", "addsubdomain", {
+        panel.call("SubDomain", "addsubdomain", {
             "domain": "staging",
             "rootdomain": PRODUCTION_DOMAIN,
             "dir": "/" + STAGING_DOCROOT_RELATIVE,
