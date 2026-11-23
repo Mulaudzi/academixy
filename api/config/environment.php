@@ -5,7 +5,15 @@ function loadAcademixyEnvironment(): void {
     if ($local) {
         $path = dirname(__DIR__) . '/.env.local';
     } else {
-        $path = getenv('ACADEMIXY_ENV_FILE') ?: dirname(__DIR__, 3) . '/academixy-private-config/api.env';
+        $path = getenv('ACADEMIXY_ENV_FILE') ?: '';
+        $pointer = __DIR__ . '/environment.path';
+        if ($path === '' && is_file($pointer)) {
+            $path = trim((string) file_get_contents($pointer));
+            if (!str_starts_with($path, '/') || str_contains($path, "\0") || preg_match('/[\r\n]/', $path)) {
+                throw new RuntimeException('Invalid private environment path pointer.');
+            }
+        }
+        if ($path === '') $path = dirname(__DIR__, 3) . '/academixy-private-config/api.env';
         $publicRoot = realpath(dirname(__DIR__, 2));
         $resolved = realpath($path);
         if ($resolved !== false && $publicRoot !== false) {

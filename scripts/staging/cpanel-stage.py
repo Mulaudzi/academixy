@@ -212,14 +212,16 @@ def deploy(panel: CPanel, state: dict, archive: Path, evidence: Path) -> None:
     api_dir = state["document_root"] + "/api"
     api_htaccess = file_content(panel, api_dir, ".htaccess").decode()
     api_htaccess = api_htaccess.replace("RewriteBase /api/", "RewriteBase /staging/api/")
-    env_directive = f"SetEnv ACADEMIXY_ENV_FILE {state['private_root']}/api.env"
-    if env_directive not in api_htaccess:
-        api_htaccess = env_directive + "\n" + api_htaccess
+    api_htaccess = "\n".join(line for line in api_htaccess.splitlines() if not line.startswith("SetEnv ACADEMIXY_ENV_FILE ")) + "\n"
     panel.upload_new(api_dir, ".htaccess", api_htaccess.encode(), overwrite=True)
+    pointer = (state["private_root"] + "/api.env\n").encode()
+    panel.upload_new(api_dir + "/config", "environment.path", pointer, overwrite=True)
+    panel.chmod(f"{STAGING_DOCROOT_RELATIVE}/api/config/environment.path", "0640")
 
     index = file_content(panel, state["document_root"], "index.html")
     remote_root = file_content(panel, state["document_root"], ".htaccess")
     remote_api = file_content(panel, api_dir, ".htaccess")
+    remote_pointer = file_content(panel, api_dir + "/config", "environment.path")
     receipt = {
         "status": "DEPLOYED_TO_ISOLATED_PATH_STAGING",
         "at": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -233,12 +235,13 @@ def deploy(panel: CPanel, state: dict, archive: Path, evidence: Path) -> None:
             "staging_rewrite_base_present": b"RewriteBase /staging/" in remote_root,
             "staging_api_exclusion_present": b"!^/staging/api [NC]" in remote_root,
             "staging_api_rewrite_base_present": b"RewriteBase /staging/api/" in remote_api,
-            "private_env_directive_present": state["private_root"].encode() in remote_api,
+            "private_env_pointer_present": remote_pointer == pointer,
+            "unsupported_setenv_absent": b"SetEnv ACADEMIXY_ENV_FILE" not in remote_api,
         },
         "production_application_changed": False,
         "hosting_files_added": True,
     }
-    if not all((receipt["readback"]["staging_rewrite_base_present"], receipt["readback"]["staging_api_exclusion_present"], receipt["readback"]["staging_api_rewrite_base_present"], receipt["readback"]["private_env_directive_present"], receipt["readback"]["index_bytes"] > 0)):
+    if not all((receipt["readback"]["staging_rewrite_base_present"], receipt["readback"]["staging_api_exclusion_present"], receipt["readback"]["staging_api_rewrite_base_present"], receipt["readback"]["private_env_pointer_present"], receipt["readback"]["unsupported_setenv_absent"], receipt["readback"]["index_bytes"] > 0)):
         raise RuntimeError("Staging deployment readback failed")
     write_json(evidence / "deployment.json", receipt)
 
