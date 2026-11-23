@@ -52,7 +52,6 @@ if panel.config["backend_remote_directory"].rstrip("/") != backend_root:
 
 backend_files = [
     "api/middleware/AuthMiddleware.php",
-    "api/config/email.php",
     "api/controllers/AuthController.php",
     "api/middleware/RateLimitMiddleware.php",
     "api/routes/api.php",

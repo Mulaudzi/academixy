@@ -301,7 +301,7 @@ class RegistrationController {
             if (!EmailService::isConfigured()) {
                 return ['success' => false, 'status' => 'not_sent', 'reason' => 'provider_not_configured'];
             }
-            $result = EmailService::getInstance()->sendEmailVerification($email, $token, $name, $schoolName);
+            $result = self::deliverVerificationEmail($email, $token, $name, $schoolName);
             $success = (bool)($result['success'] ?? false);
             $status = $success && !($result['delivered'] ?? true) ? 'captured' : ($success ? 'sent' : 'not_sent');
             return ['success' => $success, 'status' => $status, 'reason' => $success ? null : 'delivery_failed'];
@@ -309,6 +309,23 @@ class RegistrationController {
             error_log('Verification email was not sent after registration commit: '.$error->getMessage());
             return ['success' => false, 'status' => 'not_sent', 'reason' => 'delivery_unavailable'];
         }
+    }
+
+    public static function deliverVerificationEmail($email, $token, $name, $schoolName): array {
+        require_once __DIR__ . '/../config/email.php';
+        $url = rtrim(APP_URL, '/') . '/verify-email?token=' . rawurlencode((string)$token);
+        $safeName = htmlspecialchars((string)$name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $safeSchool = htmlspecialchars((string)$schoolName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $safeUrl = htmlspecialchars($url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $message = "
+            <h2>Verify your email address</h2>
+            <p>Hello {$safeName},</p>
+            <p>Please verify your email address to activate the administrator account for <strong>{$safeSchool}</strong>.</p>
+            <p><a href=\"{$safeUrl}\" style=\"display:inline-block;padding:12px 20px;background:#163047;color:#fff;text-decoration:none;border-radius:6px\">Verify email address</a></p>
+            <p>This link expires in 24 hours. Until verification is complete, the account cannot sign in.</p>
+            <p>If you did not create this account, you can ignore this message.</p>
+        ";
+        return EmailService::getInstance()->send($email, 'Verify your Academixy email address', $message);
     }
 
     /**

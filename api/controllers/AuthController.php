@@ -9,6 +9,7 @@ require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 
 require_once __DIR__.'/../services/PasswordPolicy.php';
+require_once __DIR__ . '/RegistrationController.php';
 class AuthController {
     private $db;
 
@@ -215,7 +216,7 @@ class AuthController {
                 require_once __DIR__ . '/../config/email.php';
                 if (EmailService::isConfigured()) {
                     $token = AuthMiddleware::generateEmailVerificationToken($user['id'], $user['email']);
-                    EmailService::getInstance()->sendEmailVerification($user['email'], $token, $user['first_name'] ?: 'there', $user['school_name'] ?: 'your school');
+                    RegistrationController::deliverVerificationEmail($user['email'], $token, $user['first_name'] ?: 'there', $user['school_name'] ?: 'your school');
                 }
             } catch (Throwable $error) {
                 error_log('Verification email resend failed: ' . $error->getMessage());
