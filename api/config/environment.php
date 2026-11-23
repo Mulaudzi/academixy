@@ -6,14 +6,15 @@ function loadAcademixyEnvironment(): void {
     if ($local) {
         $path = dirname(__DIR__) . '/.env.local';
     } else {
-        $path = getenv('ACADEMIXY_ENV_FILE') ?: '';
         $pointer = __DIR__ . '/environment.path';
-        if ($path === '' && is_file($pointer)) {
+        if (is_file($pointer)) {
             $path = trim((string) file_get_contents($pointer));
             $authoritativeFile = true;
             if (!str_starts_with($path, '/') || str_contains($path, "\0") || preg_match('/[\r\n]/', $path)) {
                 throw new RuntimeException('Invalid private environment path pointer.');
             }
+        } else {
+            $path = getenv('ACADEMIXY_ENV_FILE') ?: '';
         }
         if ($path === '') $path = dirname(__DIR__, 3) . '/academixy-private-config/api.env';
         $publicRoot = realpath(dirname(__DIR__, 2));
@@ -27,8 +28,10 @@ function loadAcademixyEnvironment(): void {
         }
     }
     if (!is_file($path)) {
-        if ($local) {
-            throw new RuntimeException('Missing api/.env.local. Run scripts/local/start.ps1 first.');
+        if ($local || $authoritativeFile) {
+            throw new RuntimeException($local
+                ? 'Missing api/.env.local. Run scripts/local/start.ps1 first.'
+                : 'Missing private environment file selected by pointer.');
         }
         return; // Hosting may supply environment variables directly.
     }
