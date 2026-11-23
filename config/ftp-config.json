@@ -1,22 +1,18 @@
 {
+  "deprecated": true,
+  "message": "Use the ignored config/ftp.local.json file for private deployment credentials.",
   "ftp": {
-    "host": "ftp.academixy.com",
-    "user": "sxndfomx",
-    "password": "5v8ahKxr7YD7au8eX8",
+    "host": "",
+    "user": "",
+    "password": "",
     "port": 21,
     "timeout": 30,
     "passive_mode": true
   },
   "deployment": {
-    "frontend_dest": "/public_html/",
-    "api_dest": "/public_html/api/",
+    "frontend_dest": "",
+    "api_dest": "",
     "dist_folder": "dist",
     "api_folder": "api"
-  },
-  "last_deployment": {
-    "date": "2026-01-21T01:13:46.775138",
-    "status": "success",
-    "files_count": 326,
-    "failed_count": 0
   }
 }

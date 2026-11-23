@@ -71,7 +71,7 @@ You'll see a menu with 3 buttons. Click them in order:
 
 1. Connect to: `ftp.academixy.com`
 2. Username: `sxndfomx`
-3. Password: `5v8ahKxr7YD7au8eX8`
+3. Password: `REDACTED_ROTATE_REQUIRED`
 4. Navigate to: `/www/academixy/api/`
 5. Drag & drop the 4 files
 6. Done!

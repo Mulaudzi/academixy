@@ -13,7 +13,7 @@ Now stored in `config/ftp.config.ts` for global access:
 Host: ftp.academixy.com
 Port: 21
 Username: sxndfomx
-Password: 5v8ahKxr7YD7au8eX8
+Password: REDACTED_ROTATE_REQUIRED
 ```
 
 Access via:
@@ -190,7 +190,7 @@ export const FTP_CONFIG = {
   host: 'ftp.academixy.com',
   port: 21,
   username: 'sxndfomx',
-  password: '5v8ahKxr7YD7au8eX8',
+  password: 'REDACTED_ROTATE_REQUIRED',
   remoteDir: '/public_html',
 };
 ```

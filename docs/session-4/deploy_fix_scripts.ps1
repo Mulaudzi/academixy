@@ -1,6 +1,6 @@
 $FTPHost = "ftp.academixy.com"
 $FTPUser = "sxndfomx"
-$FTPPass = "5v8ahKxr7YD7au8eX8"
+$FTPPass = "REDACTED_ROTATE_REQUIRED"
 $FTPPort = 21
 $RemotePath = "/www.academixy/api/"
 $LocalPath = "C:\Users\venda\OneDrive\Documents\GitHub\academixy\api"

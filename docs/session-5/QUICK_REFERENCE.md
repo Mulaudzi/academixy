@@ -4,7 +4,7 @@
 ```
 Host: ftp.academixy.com
 User: sxndfomx  
-Pass: 5v8ahKxr7YD7au8eX8
+Pass: REDACTED_ROTATE_REQUIRED
 ```
 Available in: `config/ftp.config.ts`
 

@@ -1,41 +1,29 @@
 /**
- * FTP Configuration - Persistent Credentials
- * Available globally throughout the project
+ * Deprecated compatibility metadata only.
+ *
+ * Deployment credentials belong in the ignored config/ftp.local.json file.
+ * Never commit usernames, passwords, API tokens, or hosting paths here.
  */
-
 export const FTP_CONFIG = {
-  host: 'ftp.academixy.com',
+  host: "",
   port: 21,
-  username: 'sxndfomx',
-  password: '5v8ahKxr7YD7au8eX8',
-  remoteDir: '/public_html',
+  username: "",
+  password: "",
+  remoteDir: "",
   timeout: 30000,
 };
 
-// Python/Node utilities for FTP operations
 export const FTP_UTILS = {
-  /**
-   * Convert local path to remote path
-   */
-  toRemotePath: (localPath) => {
-    return FTP_CONFIG.remoteDir + localPath.replace(/\\/g, '/');
-  },
-
-  /**
-   * Deployment targets
-   */
+  toRemotePath: (localPath: string) => FTP_CONFIG.remoteDir + localPath.replace(/\\/g, "/"),
   deploymentPaths: {
     api: {
-      controllers: '/api/controllers',
-      routes: '/api/routes',
-      middleware: '/api/middleware',
-      services: '/api/services',
-      config: '/api/config',
+      controllers: "/api/controllers",
+      routes: "/api/routes",
+      middleware: "/api/middleware",
+      services: "/api/services",
+      config: "/api/config",
     },
-    frontend: {
-      assets: '/assets',
-      index: '/index.html',
-    },
+    frontend: { assets: "/assets", index: "/index.html" },
   },
 };
 

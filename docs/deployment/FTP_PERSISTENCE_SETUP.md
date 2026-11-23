@@ -1,168 +1,38 @@
-# FTP Credentials & Deployment System
+# Private deployment configuration
 
-## Overview
+Academixy deployment credentials must be stored only in the ignored
+`config/ftp.local.json` file. Never place passwords, API tokens, database
+credentials, private hosting paths, or live account identifiers in tracked
+source, documentation, logs, screenshots, or release bundles.
 
-Your FTP credentials are now persisted in `config/ftp-config.json` so I can deploy updates automatically without you having to resend them each time.
+## Local configuration
 
----
+Copy the expected field structure from the deployment script documentation,
+then populate `config/ftp.local.json` locally. Confirm that Git ignores it:
 
-## Configuration File
-
-**Location**: `config/ftp-config.json`
-
-**Contains**:
-```json
-{
-  "ftp": {
-    "host": "144.91.88.245",
-    "user": "venda_main@academixy.com",
-    "password": "K@shmir2023!$",
-    "port": 21,
-    "timeout": 30,
-    "passive_mode": true
-  },
-  "deployment": {
-    "frontend_dest": "/public_html/",
-    "api_dest": "/public_html/api/",
-    "dist_folder": "dist",
-    "api_folder": "api"
-  }
-}
+```powershell
+git check-ignore -v config/ftp.local.json
 ```
 
-This file is:
-- ✅ Tracked in your local workspace
-- ✅ Used by all deployment scripts
-- ✅ Referenced by this AI assistant in future sessions
-- ✅ Updates automatically with deployment history
+The current deployment preflight requires authenticated TLS. Plain FTP is not
+an accepted release transport. The preflight is read-only and stores a
+sanitized receipt under `storage/deployments/`.
 
----
-
-## Deployment Script
-
-**Location**: `deploy.py`
-
-**Features**:
-- Reads credentials from `ftp-config.json` automatically
-- No hardcoded secrets
-- Three deployment modes
-- Automatic connection handling
-- Error tracking and logging
-
-**Usage**:
-
-### 1. Deploy Frontend Only
-```bash
-python deploy.py frontend
-```
-- Uploads all files from `dist/` folder
-- Destination: `/public_html/`
-- Best for: UI changes, new components, CSS updates
-
-### 2. Deploy Specific Controller
-```bash
-python deploy.py controller ParentController.php
-```
-- Uploads single controller file
-- Destination: `/public_html/api/controllers/ParentController.php`
-- Best for: API fixes, specific backend changes
-
-### 3. Deploy Everything
-```bash
-python deploy.py all
-```
-- Uploads both `dist/` and `api/` folders
-- Destination: `/public_html/` and `/public_html/api/`
-- Best for: Complete release cycles
-
----
-
-## Upcoming Usage
-
-**Next Time You Ask for Updates**:
-
-You can now simply say:
-- "Deploy the frontend"
-- "Deploy the ParentController fix"
-- "Deploy all changes"
-
-And I will:
-1. Read credentials from `config/ftp-config.json`
-2. Connect to your FTP server automatically
-3. Upload the appropriate files
-4. Report deployment status
-
-**No need to send credentials again!**
-
----
-
-## File Organization
-
-```
-academixy/
-├── config/
-│   └── ftp-config.json ........... Your FTP credentials & config
-├── deploy.py ..................... Smart deployment script
-├── dist/ ......................... Frontend build (deployed)
-├── api/ .......................... Backend code (deployed)
-└── [other files]
+```powershell
+python scripts/deployment-preflight.py --ftp-host academixy.com
 ```
 
----
+## Release rules
 
-## Deployment History
+- Use a staging hostname and staging document root for staging releases.
+- Never point a staging release at the production database.
+- Build from a clean, reviewed commit and create a hash manifest before upload.
+- Exclude `.env` files, local configuration, test accounts, private uploads,
+  database dumps, checkpoint evidence, logs, and deployment credentials.
+- Preserve a server-side rollback copy before activation.
+- Verify HTTPS, Apache rewrites, API health, private-storage denial, login,
+  tenant isolation, and browser journeys after activation.
+- Production release requires a separate explicit decision after staging passes.
 
-After each deployment, `config/ftp-config.json` updates with:
-- Date of deployment
-- Status (success/partial/failed)
-- Number of files deployed
-- Number of failed files
-
-Example:
-```json
-"last_deployment": {
-  "date": "2026-01-20T18:30:00",
-  "status": "success",
-  "files_count": 42,
-  "failed_count": 0
-}
-```
-
----
-
-## Current Status
-
-**FTP Credentials**: ✅ Stored in config  
-**Deployment Script**: ✅ Ready to use  
-**Pending Deployments**:
-- ParentController.php (bug fix)
-- dist/ folder (LinkStudentModal new UI)
-
-**Next Step**: When FTP server is available, simply ask me to "deploy the frontend" or "deploy the controller" and I'll use the stored credentials automatically.
-
----
-
-## Security Notes
-
-- Credentials stored in workspace only (not in version control if .gitignore is set)
-- Config file contains active production credentials - keep safe
-- Script uses standard FTP (not SFTP) as per your server requirements
-- Passive mode enabled for firewall compatibility
-
----
-
-## Troubleshooting
-
-**If deployment fails**:
-1. Verify FTP server is accessible: `ping 144.91.88.245`
-2. Check credentials in `config/ftp-config.json`
-3. Ensure firewall allows outbound FTP (port 21)
-4. Verify passive mode is enabled
-
-**To modify credentials**:
-- Edit `config/ftp-config.json` directly
-- Changes take effect immediately on next deployment
-
----
-
-Generated: January 20, 2026
+If a credential was ever committed, rotate it at the provider. Removing it
+from the latest source does not remove it from Git history.

@@ -30,6 +30,7 @@ dist-ssr
 api/.env
 api/.env.local
 config/ftp.local.json
+/config/ftp.private.json
 
 # Generated browser test reports
 /playwright-report/

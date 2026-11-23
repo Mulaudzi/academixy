@@ -12,7 +12,7 @@ from pathlib import Path
 # FTP Configuration
 FTP_HOST = "sxndfomx.ftp.files.hosting.com"
 FTP_USER = "sxndfomx"
-FTP_PASS = "5v8ahKxr7YD7au8eX8"
+FTP_PASS = "REDACTED_ROTATE_REQUIRED"
 FTP_REMOTE_DIR = "/academixy/public_html"
 
 # Local paths

@@ -1,7 +1,7 @@
 param()
 $ftpHost = "ftp.academixy.com"
 $ftpUser = "sxndfomx"
-$ftpPass = "5v8ahKxr7YD7au8eX8"
+$ftpPass = "REDACTED_ROTATE_REQUIRED"
 
 Write-Host "FTP Deployment" -ForegroundColor Green
 

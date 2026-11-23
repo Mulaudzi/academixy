@@ -166,7 +166,7 @@ export const FTP_CONFIG = {
   host: 'ftp.academixy.com',
   port: 21,
   username: 'sxndfomx',
-  password: '5v8ahKxr7YD7au8eX8',
+  password: 'REDACTED_ROTATE_REQUIRED',
   remoteDir: '/public_html',
 };
 ```

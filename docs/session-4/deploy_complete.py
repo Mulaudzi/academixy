@@ -2,7 +2,7 @@ from ftplib import FTP
 import os
 
 ftp = FTP('ftp.academixy.com')
-ftp.login('sxndfomx', '5v8ahKxr7YD7au8eX8')
+ftp.login('sxndfomx', 'REDACTED_ROTATE_REQUIRED')
 
 # Upload API fix to api/routes
 print("Uploading API fix (api/routes/api.php)...")
