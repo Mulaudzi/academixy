@@ -1,5 +1,19 @@
 <?php
 ob_start();
+// Dependency/startup fatals occur before the normal route-level Throwable catch.
+// Always turn that failure class into a safe JSON response for the browser.
+register_shutdown_function(static function (): void {
+    $error = error_get_last();
+    if (!$error || !in_array($error['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) return;
+    while (ob_get_level() > 0) ob_end_clean();
+    if (!headers_sent()) header('Content-Type: application/json; charset=UTF-8');
+    http_response_code(500);
+    echo json_encode([
+        'success' => false,
+        'message' => 'The service could not complete this request. Please try again.',
+        'data' => null,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+});
 /**
  * Academixy API Entry Point
  * All API requests are routed through this file

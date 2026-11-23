@@ -157,7 +157,24 @@ class ApiService {
         body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
       });
 
-      const data = await response.json();
+      const responseText = await response.text();
+      let data: ApiResponse<T>;
+      if (!responseText.trim()) {
+        throw new ApiError(
+          response.ok ? 'The server returned an empty response.' : 'The server could not complete this request. Please try again.',
+          response.status,
+          null,
+        );
+      }
+      try {
+        data = JSON.parse(responseText) as ApiResponse<T>;
+      } catch {
+        throw new ApiError(
+          'The server returned an invalid response. Please refresh and try again.',
+          response.status,
+          null,
+        );
+      }
 
       if (!response.ok || data.success === false) {
         throw new ApiError(data.message || 'Request failed',response.status,data.data);
