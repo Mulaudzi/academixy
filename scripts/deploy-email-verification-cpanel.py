@@ -51,6 +51,7 @@ if panel.config["backend_remote_directory"].rstrip("/") != backend_root:
     raise RuntimeError("Unexpected backend target")
 
 backend_files = [
+    "api/services/RegistrationValidator.php",
     "api/middleware/AuthMiddleware.php",
     "api/controllers/AuthController.php",
     "api/middleware/RateLimitMiddleware.php",
@@ -74,9 +75,12 @@ try:
         manifest[relative] = {"bytes": len(content), "sha256": digest(content)}
         posix = PurePosixPath(relative)
         remote_dir = frontend_root + "/" + str(posix.parent)
-        before = panel.call("Fileman", "get_file_content", {"dir": remote_dir, "file": posix.name})["content"].encode()
-        rollback = evidence / ("rollback-" + relative.replace("/", "__"))
-        rollback.write_bytes(before)
+        existing = {item.get("file") for item in panel.listing(remote_dir)}
+        manifest[relative]["preexisting"] = posix.name in existing
+        if manifest[relative]["preexisting"]:
+            before = panel.call("Fileman", "get_file_content", {"dir": remote_dir, "file": posix.name})["content"].encode()
+            rollback = evidence / ("rollback-" + relative.replace("/", "__"))
+            rollback.write_bytes(before)
 
     dist = ROOT / "dist"
     frontend_files = sorted(
@@ -160,7 +164,7 @@ try:
         "status": "EMAIL_VERIFICATION_RELEASE_DEPLOYED_AND_BYTE_VERIFIED",
         "frontend_files": len(frontend_files),
         "backend_files": len(backend_files),
-        "rollback_files": len(backend_files) + 2,
+        "rollback_files": len(list(evidence.glob("rollback-*"))),
         "manifest_sha256": digest((evidence / "manifest.json").read_bytes()),
     })
 except BaseException as error:
