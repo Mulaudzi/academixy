@@ -69,18 +69,47 @@ try:
     state["public_checks"].append({"check": "pre_api_health", "status": status})
 
     manifest = {}
+    release_contents = {}
     for relative in backend_files:
         path = ROOT / relative
-        content = path.read_bytes()
-        manifest[relative] = {"bytes": len(content), "sha256": digest(content)}
         posix = PurePosixPath(relative)
         remote_dir = frontend_root + "/" + str(posix.parent)
         existing = {item.get("file") for item in panel.listing(remote_dir)}
-        manifest[relative]["preexisting"] = posix.name in existing
-        if manifest[relative]["preexisting"]:
+        preexisting = posix.name in existing
+        before = None
+        if preexisting:
             before = panel.call("Fileman", "get_file_content", {"dir": remote_dir, "file": posix.name})["content"].encode()
             rollback = evidence / ("rollback-" + relative.replace("/", "__"))
             rollback.write_bytes(before)
+        content = path.read_bytes()
+        # The hosted route/index/rate-limit files intentionally trail the full
+        # local graph. Merge only this feature's lines into their current bytes
+        # so unrelated unavailable controllers are never activated.
+        if relative == "api/routes/api.php":
+            text = before.decode("utf-8")
+            newline = "\r\n" if "\r\n" in text else "\n"
+            anchor = "        'POST:auth/register' => fn($p) => (new RegistrationController())->register($p),"
+            addition = anchor + newline + "        'POST:auth/verify-email' => fn($p) => (new AuthController())->verifyEmail($p)," + newline + "        'POST:auth/resend-verification' => fn($p) => (new AuthController())->resendEmailVerification($p),"
+            if text.count(anchor) != 1 or "POST:auth/verify-email" in text:
+                raise RuntimeError("Hosted auth route merge anchor changed")
+            content = text.replace(anchor, addition).encode()
+        elif relative == "api/index.php":
+            text = before.decode("utf-8")
+            anchor = "$sensitiveEndpoints = ['auth/login', 'auth/register', 'auth/forgot-password'];"
+            replacement = "$sensitiveEndpoints = ['auth/login', 'auth/register', 'auth/forgot-password', 'auth/resend-verification'];"
+            if text.count(anchor) != 1:
+                raise RuntimeError("Hosted sensitive-endpoint merge anchor changed")
+            content = text.replace(anchor, replacement).encode()
+        elif relative == "api/middleware/RateLimitMiddleware.php":
+            text = before.decode("utf-8")
+            newline = "\r\n" if "\r\n" in text else "\n"
+            anchor = "        'auth/forgot-password' => ['limit' => 10, 'window' => 3600], // 10 per hour"
+            addition = anchor + newline + "        'auth/resend-verification' => ['limit' => 5, 'window' => 3600], // 5 per hour"
+            if text.count(anchor) != 1 or "auth/resend-verification" in text:
+                raise RuntimeError("Hosted rate-limit merge anchor changed")
+            content = text.replace(anchor, addition).encode()
+        release_contents[relative] = content
+        manifest[relative] = {"bytes": len(content), "sha256": digest(content), "preexisting": preexisting}
 
     dist = ROOT / "dist"
     frontend_files = sorted(
@@ -108,10 +137,9 @@ try:
     (evidence / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
     for relative in backend_files:
-        path = ROOT / relative
         posix = PurePosixPath(relative)
         remote_dir = frontend_root + "/" + str(posix.parent)
-        panel.upload_new(remote_dir, posix.name, path.read_bytes(), overwrite=True)
+        panel.upload_new(remote_dir, posix.name, release_contents[relative], overwrite=True)
         state["uploaded"].append(relative)
         save()
         after = panel.call("Fileman", "get_file_content", {"dir": remote_dir, "file": posix.name})["content"].encode()
