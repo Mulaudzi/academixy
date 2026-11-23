@@ -19,6 +19,14 @@ INSERT_BEFORE = "# Academixy frontend release routing"
 OLD_BLOCK = """# Academixy staging path passthrough
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    RewriteRule ^staging/api(?:/.*)?$ staging/api/index.php [QSA,L]
+    RewriteRule ^staging(?:/|$) - [L]
+</IfModule>
+
+"""
+INITIAL_BLOCK = """# Academixy staging path passthrough
+<IfModule mod_rewrite.c>
+    RewriteEngine On
     RewriteRule ^staging(?:/|$) - [L]
 </IfModule>
 
@@ -26,6 +34,7 @@ OLD_BLOCK = """# Academixy staging path passthrough
 BLOCK = """# Academixy staging path passthrough
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    RewriteRule ^staging/api/index\\.php$ - [L]
     RewriteRule ^staging/api(?:/.*)?$ staging/api/index.php [QSA,L]
     RewriteRule ^staging(?:/|$) - [L]
 </IfModule>
@@ -49,11 +58,12 @@ evidence.mkdir(parents=True, exist_ok=False)
 if BLOCK.encode() in content:
     updated = content
     backup_name = None
-elif OLD_BLOCK.encode() in content:
+elif OLD_BLOCK.encode() in content or INITIAL_BLOCK.encode() in content:
     backup_name = f"production-root.htaccess.pre-staging-api-{stamp}.bak"
     panel.upload_new(PRIVATE_ROOT, backup_name, content, overwrite=False)
     panel.chmod(f"academixy-staging-private/{backup_name}", "0600")
-    updated = content.replace(OLD_BLOCK.encode(), BLOCK.encode(), 1)
+    prior = OLD_BLOCK.encode() if OLD_BLOCK.encode() in content else INITIAL_BLOCK.encode()
+    updated = content.replace(prior, BLOCK.encode(), 1)
     panel.upload_new(REMOTE_ROOT, ".htaccess", updated, overwrite=True)
 elif MARKER.encode() in content:
     raise RuntimeError("Existing staging marker does not match a reviewed rule")
