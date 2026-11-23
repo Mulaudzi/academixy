@@ -65,7 +65,15 @@ require_once __DIR__ . '/routes/api.php';
 
 // === PARSE REQUEST ===
 $uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
-$uri = str_replace('/api', '', $uri);
+$apiMount = rtrim((string)(getenv('API_MOUNT_PATH') ?: '/api'), '/');
+if (!str_starts_with($apiMount, '/') || str_contains($apiMount, '..')) {
+    throw new RuntimeException('Invalid API_MOUNT_PATH configuration.');
+}
+if ($uri === $apiMount) {
+    $uri = '/';
+} elseif (str_starts_with($uri, $apiMount . '/')) {
+    $uri = substr($uri, strlen($apiMount));
+}
 $method = $_SERVER['REQUEST_METHOD'];
 
 // Parse request body - buffer it to prevent "stream already read" errors
@@ -100,7 +108,7 @@ try {
     // Keep the same per-account limit locally without sharing production buckets.
     if(getenv('APP_ENV')==='local'&&!empty($input['email']))$clientIp.=':'.hash('sha256',strtolower($input['email']));
     $sensitiveEndpoints = ['auth/login', 'auth/register', 'auth/forgot-password'];
-    $endpoint = str_replace('/api/', '', parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH));
+    $endpoint = ltrim($uri, '/');
     
     foreach ($sensitiveEndpoints as $sensitive) {
         if (strpos($endpoint, $sensitive) !== false) {

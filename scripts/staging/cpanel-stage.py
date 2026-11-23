@@ -140,6 +140,7 @@ def provision(panel: CPanel, evidence: Path) -> dict:
     env = "\n".join([
         "APP_ENV=staging",
         f"APP_URL={STAGING_URL}",
+        "API_MOUNT_PATH=/staging/api",
         "DB_HOST=localhost",
         "DB_PORT=3306",
         f"DB_NAME={state['database']}",

@@ -65,12 +65,13 @@ for (const path of files.sort()) {
 const configuration = {
   scope: "Staging values must be supplied outside the document root; no values are included.",
   required: [
-    "APP_ENV", "APP_URL", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USERNAME", "DB_PASSWORD",
+    "APP_ENV", "APP_URL", "API_MOUNT_PATH", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USERNAME", "DB_PASSWORD",
     "JWT_SECRET", "PRIVATE_UPLOAD_PATH", "PUBLIC_MEDIA_ROOT",
     "FINANCE_MODULE_ENABLED", "PAYROLL_MODULE_ENABLED", "MESSAGING_MODULE_ENABLED",
   ],
   requiredValues: {
     APP_ENV: "staging",
+    API_MOUNT_PATH: "/staging/api",
     FINANCE_MODULE_ENABLED: "false",
     PAYROLL_MODULE_ENABLED: "false",
     MESSAGING_MODULE_ENABLED: "false",

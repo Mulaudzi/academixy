@@ -16,9 +16,17 @@ PRIVATE_ROOT = "/home/sxndfomx/academixy-staging-private"
 EXPECTED_SHA256 = "0b75ae4bbb49cdb71fa888c44f6560942a4028e00b17b5b6762f28d68329915a"
 MARKER = "# Academixy staging path passthrough"
 INSERT_BEFORE = "# Academixy frontend release routing"
+OLD_BLOCK = """# Academixy staging path passthrough
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^staging(?:/|$) - [L]
+</IfModule>
+
+"""
 BLOCK = """# Academixy staging path passthrough
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    RewriteRule ^staging/api(?:/.*)?$ staging/api/index.php [QSA,L]
     RewriteRule ^staging(?:/|$) - [L]
 </IfModule>
 
@@ -38,11 +46,17 @@ evidence = ROOT / "storage" / "deployments" / f"{stamp}-path-staging-root-routin
 evidence.mkdir(parents=True, exist_ok=False)
 (evidence / "production-root.htaccess.before").write_bytes(content)
 
-if MARKER.encode() in content:
-    if BLOCK.encode() not in content:
-        raise RuntimeError("Existing staging marker does not match the reviewed rule")
+if BLOCK.encode() in content:
     updated = content
     backup_name = None
+elif OLD_BLOCK.encode() in content:
+    backup_name = f"production-root.htaccess.pre-staging-api-{stamp}.bak"
+    panel.upload_new(PRIVATE_ROOT, backup_name, content, overwrite=False)
+    panel.chmod(f"academixy-staging-private/{backup_name}", "0600")
+    updated = content.replace(OLD_BLOCK.encode(), BLOCK.encode(), 1)
+    panel.upload_new(REMOTE_ROOT, ".htaccess", updated, overwrite=True)
+elif MARKER.encode() in content:
+    raise RuntimeError("Existing staging marker does not match a reviewed rule")
 else:
     if before_sha != EXPECTED_SHA256:
         raise RuntimeError("Production root .htaccess changed; refusing unreviewed overwrite")
@@ -58,8 +72,8 @@ readback = panel.call("Fileman", "get_file_content", {"dir": REMOTE_ROOT, "file"
 (evidence / "production-root.htaccess.after").write_bytes(readback)
 if BLOCK.encode() not in readback:
     raise RuntimeError("Staging passthrough readback failed")
-if readback.replace(BLOCK.encode(), b"", 1) != content.replace(BLOCK.encode(), b"", 1):
-    raise RuntimeError("Unexpected production root .htaccess drift")
+if readback != updated:
+    raise RuntimeError("Unexpected production root .htaccess readback drift")
 
 receipt = {
     "status": "STAGING_PATH_PASSTHROUGH_APPLIED",
