@@ -9,8 +9,11 @@ use PHPMailer\PHPMailer\SMTP;
 use PHPMailer\PHPMailer\Exception;
 
 require_once __DIR__ . '/environment.php';
-// Local capture does not need SMTP dependencies or contact a provider.
-$localCapture = getenv('APP_ENV') === 'local' && getenv('MAIL_TRANSPORT') === 'log';
+// Synthetic capture does not need SMTP dependencies or contact a provider.
+function academixyCapturesMail(): bool {
+    return in_array(getenv('APP_ENV'), ['local', 'staging'], true) && getenv('MAIL_TRANSPORT') === 'log';
+}
+$localCapture = academixyCapturesMail();
 $smtpConfigured = true;
 foreach (['SMTP_HOST','SMTP_USERNAME','SMTP_PASSWORD','SMTP_FROM_EMAIL'] as $requiredMailSetting) {
     if (trim((string)(getenv($requiredMailSetting) ?: '')) === '') $smtpConfigured = false;
@@ -25,7 +28,7 @@ class EmailService {
     private $config;
 
     private function __construct() {
-        if (getenv('APP_ENV') === 'local' && getenv('MAIL_TRANSPORT') === 'log') {
+        if (academixyCapturesMail()) {
             return;
         }
         if (!self::isConfigured()) throw new \RuntimeException('Email provider is not configured');
@@ -50,7 +53,7 @@ class EmailService {
     }
 
     public static function isConfigured(): bool {
-        if (getenv('APP_ENV') === 'local' && getenv('MAIL_TRANSPORT') === 'log') return true;
+        if (academixyCapturesMail()) return true;
         foreach (['SMTP_HOST','SMTP_USERNAME','SMTP_PASSWORD','SMTP_FROM_EMAIL'] as $name) {
             if (trim((string)(getenv($name) ?: '')) === '') return false;
         }
@@ -79,13 +82,15 @@ class EmailService {
      * Send a simple email
      */
     public function send(string $to, string $subject, string $body, array $options = []): array {
-        if (getenv('APP_ENV') === 'local' && getenv('MAIL_TRANSPORT') === 'log') {
-            $directory = dirname(__DIR__, 2) . '/storage/local/mail';
+        if (academixyCapturesMail()) {
+            $directory = getenv('APP_ENV') === 'staging'
+                ? (string) getenv('MAIL_CAPTURE_PATH')
+                : dirname(__DIR__, 2) . '/storage/local/mail';
             if (!is_dir($directory)) mkdir($directory, 0700, true);
             $path = $directory . '/' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(6)) . '.json';
-            $saved = file_put_contents($path, json_encode(['captured_at' => gmdate('c'), 'transport' => 'local-log', 'to' => $to, 'from' => getenv('SMTP_FROM_EMAIL'), 'subject' => $subject, 'body' => $body], JSON_PRETTY_PRINT), LOCK_EX);
-            if ($saved === false) throw new \RuntimeException('Unable to capture local email.');
-            return ['success' => true, 'transport' => 'local-log', 'delivered' => false, 'message' => 'Email captured locally; no external delivery.'];
+            $saved = file_put_contents($path, json_encode(['captured_at' => gmdate('c'), 'transport' => 'synthetic-log', 'to' => $to, 'from' => getenv('SMTP_FROM_EMAIL'), 'subject' => $subject, 'body' => $body], JSON_PRETTY_PRINT), LOCK_EX);
+            if ($saved === false) throw new \RuntimeException('Unable to capture synthetic email.');
+            return ['success' => true, 'transport' => 'synthetic-log', 'delivered' => false, 'message' => 'Email captured locally in the synthetic environment; no external delivery.'];
         }
         try {
             $this->mailer->clearAddresses();

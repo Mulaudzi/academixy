@@ -34,10 +34,10 @@ if (php_sapi_name() !== 'cli') {
 }
 
 // === CORS FIX: Allow both academixy.com and www.academixy.com ===
-$allowedOrigins = [
-    'https://academixy.com',
-    'https://www.academixy.com'
-];
+$applicationEnvironment = (string) (getenv('APP_ENV') ?: 'production');
+$allowedOrigins = $applicationEnvironment === 'staging'
+    ? ['https://staging.academixy.com']
+    : ['https://academixy.com', 'https://www.academixy.com'];
 
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 
@@ -45,13 +45,13 @@ $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 if (in_array($origin, $allowedOrigins)) {
     header("Access-Control-Allow-Origin: $origin");
     header("Vary: Origin");
-} elseif (getenv('APP_ENV') !== 'production' && (preg_match('/^https:\/\/.*\.lovable\.app$/', $origin) ||
+} elseif ($applicationEnvironment === 'local' && (preg_match('/^https:\/\/.*\.lovable\.app$/', $origin) ||
           preg_match('/^https:\/\/.*\.lovableproject\.com$/', $origin) ||
           preg_match('/^https:\/\/.*lovable\.dev$/', $origin))) {
     // Allow Lovable preview domains
     header("Access-Control-Allow-Origin: $origin");
     header("Vary: Origin");
-} elseif (getenv('APP_ENV') !== 'production' && (strpos($origin, 'localhost') !== false || strpos($origin, '127.0.0.1') !== false)) {
+} elseif ($applicationEnvironment === 'local' && (strpos($origin, 'localhost') !== false || strpos($origin, '127.0.0.1') !== false)) {
     // Allow localhost for development
     header("Access-Control-Allow-Origin: $origin");
     header("Vary: Origin");
