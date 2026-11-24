@@ -236,6 +236,25 @@ class ProcessLock:
             self.path.unlink(missing_ok=True)
 
 
+class Api2Refusal(RuntimeError):
+    def __init__(self, module: str, function: str, result: dict[str, Any]):
+        safe_values: list[str] = []
+        for value in [*(result.get("errors") or []), *(result.get("messages") or [])]:
+            if isinstance(value, str):
+                safe_values.append(value[:500])
+        for row in result.get("data") or []:
+            if isinstance(row, dict) and isinstance(row.get("reason"), str):
+                safe_values.append(row["reason"][:500])
+        self.safe_receipt = {
+            "api": "cpanel-api2",
+            "module": module,
+            "function": function,
+            "event_result": str(result.get("event", {}).get("result", ""))[:20],
+            "sanitized_messages": safe_values[:5],
+        }
+        super().__init__(f"{module}/{function} API 2 refused request")
+
+
 def post_call(panel: CPanel, module: str, function: str, params: dict[str, Any]) -> Any:
     """Mutation transport: secrets are form-encoded in the POST body, never the URL."""
     url = f"{panel.base}/execute/{module}/{function}"
@@ -269,7 +288,7 @@ def api2_post(panel: CPanel, module: str, function: str, params: dict[str, Any])
         result = json.loads(response.read(8 * 1024 * 1024)).get("cpanelresult", {})
     rows = result.get("data") or []
     if str(result.get("event", {}).get("result")) != "1" or result.get("error") or any(str(row.get("result")) == "0" for row in rows if isinstance(row, dict)):
-        raise RuntimeError(f"{module}/{function} API 2 refused request")
+        raise Api2Refusal(module, function, result)
     return rows
 
 

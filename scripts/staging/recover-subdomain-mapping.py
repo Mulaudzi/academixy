@@ -62,7 +62,11 @@ def operation(log: Path, name: str, action):
     try:
         result = action()
     except Exception as error:
-        record(log, {"operation_id": operation_id, "operation": name, "phase": "RECOVERY_OUTCOME_UNKNOWN_STOP", "error_type": type(error).__name__})
+        failure = {"operation_id": operation_id, "operation": name, "phase": "RECOVERY_OUTCOME_UNKNOWN_STOP", "error_type": type(error).__name__}
+        safe_receipt = getattr(error, "safe_receipt", None)
+        if isinstance(safe_receipt, dict):
+            failure["sanitized_refusal"] = safe_receipt
+        record(log, failure)
         raise
     record(log, {"operation_id": operation_id, "operation": name, "phase": "RECOVERY_CONFIRMED"})
     return result

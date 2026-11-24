@@ -74,6 +74,14 @@ operator.api2_post(api2_panel, "SubDomain", "addsubdomain", {
 api2_request = api2_panel.opener.requests[0][0]
 check(api2_request.method == "POST" and api2_request.full_url.endswith("/json-api/cpanel"), "API 2 mutation uses POST without query parameters")
 check(b"cpanel_jsonapi_func=addsubdomain" in api2_request.data and b"dir=%2Fpublic_html%2F_academixy_stage_v1" in api2_request.data, "API 2 subdomain body is exact and home-relative")
+api2_refused = Panel({"cpanelresult": {"event": {"result": 0}, "data": [{"result": 0, "reason": "synthetic safe refusal"}], "errors": ["synthetic error"]}})
+api2_refused.config = {"username": "sxndfomx"}
+try:
+    operator.api2_post(api2_refused, "SubDomain", "addsubdomain", {"domain": "staging", "dir": "/public_html/_academixy_stage_v1"})
+    check(False, "API 2 refusal must raise")
+except operator.Api2Refusal as error:
+    serialized = json.dumps(error.safe_receipt)
+    check("synthetic safe refusal" in serialized and "Authorization" not in serialized and "public_html" not in serialized, "API 2 refusal receipt is bounded and excludes request data")
 
 refused = Panel({"status": 0, "errors": ["synthetic refusal"], "data": None})
 try:
