@@ -63,6 +63,24 @@ Before any hosted mutation, the hosting operator must approve and provide all of
 
 No existing Academixy hosted staging origin or private staging database has yet been verified. Therefore the present package is **not ready for hosted activation**.
 
+## Verified hosting ownership and exact resource candidate
+
+A read-only cPanel API inventory on 24 November 2026 confirmed that account `sxndfomx` owns the main domain `academixy.com`. The account exposes the subdomain, AutoSSL, MySQL and API-token features. Its only current subdomain is `media.academixy.com`; `staging.academixy.com` does not exist. MySQL prefixing is `sxndfomx_`, with a 64-character database-name limit and 47-character username limit. The domain uses the hosting cluster nameservers; manual simple-zone editing is disabled, so subdomain creation must create and then read back the hosting-managed DNS record.
+
+The proposed isolated allocation is:
+
+- host: `staging.academixy.com`;
+- document root: `/home/sxndfomx/staging.academixy.com` (outside `/home/sxndfomx/public_html`);
+- private root: `/home/sxndfomx/academixy-staging-private-v1`;
+- private children: `uploads`, `mail-capture`, `logs`, and `rollback`, all mode `0700`;
+- environment and sentinel: private files mode `0600`;
+- database pattern: `sxndfomx_academixy_stage_<8 random lowercase alphanumeric characters>`;
+- database user pattern: `sxndfomx_academixy_stage_<4-8 random lowercase alphanumeric characters>`.
+
+Resource provisioning must remain closed to traffic: capture the domain/database/user/SSL inventory; create the document root and install a deny-all rule before mapping the subdomain; create the private directories; create the dedicated database/user and grant that user only that database; then add the subdomain and request AutoSSL. Read back the exact document root, DNS result, certificate state and database grants while ingress remains denied. A timeout produces an unknown outcome and requires exact re-inventory—never a blind retry.
+
+Before application upload, rollback may delete only those exact newly named resources after confirming they remain unused and empty. It must not touch `public_html`, the production database/user, `media.academixy.com`, or any existing certificate. Application upload, schema migration, synthetic fixture creation, client registration, secret installation and opening ingress are later independent gates.
+
 ## Activation sequence
 
 1. Provision the isolated host resources above with all feature flags off.
