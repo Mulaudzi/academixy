@@ -11,6 +11,7 @@ import Index from "./pages/Index";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import VerifyEmail from "./pages/VerifyEmail";
+import CentralAuthCallback from "./pages/CentralAuthCallback";
 import { TutorialProvider } from '@/contexts/TutorialContext';
 
 const Demo = lazy(() => import("./pages/Demo"));
@@ -99,6 +100,7 @@ const App = () => (
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/verify-email" element={<VerifyEmail />} />
+            <Route path="/auth/callback" element={<CentralAuthCallback />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/demo" element={<Demo />} />

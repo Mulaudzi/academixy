@@ -177,6 +177,18 @@
         "canonical-pre-workbook-import-manifest.json": "341b4e6d59f73439e2e78e88dabaf21b57d9a2a6b8c3c952137d807404cb3a35"
       },
       "kind": "php"
+    },
+    {
+      "file": "migrations/20261124_central_identity.php",
+      "version": "20261124_central_identity",
+      "sha256": "b62c52549456abe9e932a9908f8719fa68341ae329e6d10f3e60a1efb47b80f4",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261124_school_roles.php",
+      "version": "20261124_school_roles",
+      "sha256": "15cf796a85f9afd34fdbcbc18f2255883787cf83c946ef82a3396a86bcf15e9d",
+      "kind": "php"
     }
   ]
 }

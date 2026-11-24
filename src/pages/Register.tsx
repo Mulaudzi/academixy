@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { 
   Mail, Lock, Eye, EyeOff, ArrowRight, ArrowLeft,
@@ -62,6 +62,10 @@ const provinces = [
 ];
 
 const Register = () => {
+  const [searchParams] = useSearchParams();
+  const centralMode = searchParams.get("central") === "1";
+  const navigate = useNavigate();
+  const { toast } = useToast();
   const [step, setStep] = useState<Step>("type-select");
   const [registrationType, setRegistrationType] = useState<RegistrationType>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -99,8 +103,14 @@ const Register = () => {
     billingEmail: "",
   });
 
-  const navigate = useNavigate();
-  const { toast } = useToast();
+  useEffect(() => {
+    if (!centralMode) return;
+    const controller = new AbortController();
+    api.get<{email:string;first_name:string;last_name:string}>("/auth/ieosuia/signup-profile", {signal: controller.signal})
+      .then(response => setFormData(current => ({...current,email:response.data.email,firstName:response.data.first_name,lastName:response.data.last_name})))
+      .catch(error => { if (!controller.signal.aborted) toast({title:"Central signup expired",description:error instanceof Error?error.message:"Start signup again.",variant:"destructive"}); });
+    return () => controller.abort();
+  }, [centralMode, toast]);
 
   const handleInputChange = (field: keyof FormData, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -120,9 +130,11 @@ const Register = () => {
       else if (validateRegistrationField("lastName", formData.lastName)) newErrors.lastName = validateRegistrationField("lastName", formData.lastName)!;
       if (!formData.email.trim()) newErrors.email = "Email is required";
       else if (validateRegistrationField("email", formData.email)) newErrors.email = validateRegistrationField("email", formData.email)!;
-      const passwordError = validateRegistrationPassword(formData.password);
-      if (passwordError) newErrors.password = passwordError;
-      if (formData.password !== formData.confirmPassword) newErrors.confirmPassword = "Passwords do not match";
+      if(!centralMode){
+        const passwordError = validateRegistrationPassword(formData.password);
+        if (passwordError) newErrors.password = passwordError;
+        if (formData.password !== formData.confirmPassword) newErrors.confirmPassword = "Passwords do not match";
+      }
       if (!formData.phone.trim()) newErrors.phone = "Phone number is required";
       else if (validateRegistrationField("phone", formData.phone)) newErrors.phone = validateRegistrationField("phone", formData.phone)!;
     }
@@ -231,7 +243,7 @@ const Register = () => {
       const payload = {
         subscription_tier: formData.subscriptionTier,
         email: formData.email,
-        password: formData.password,
+        ...(!centralMode ? {password: formData.password} : {}),
         first_name: formData.firstName,
         last_name: formData.lastName,
         phone: formData.phone,
@@ -356,6 +368,12 @@ const Register = () => {
             <span className="font-display text-xl font-bold text-foreground">Academixy</span>
           </Link>
 
+          {!centralMode && <div className="mb-6 rounded-xl border border-primary/20 bg-primary/5 p-4">
+            <p className="mb-3 text-sm text-muted-foreground">Use one verified identity across Academixy, IEOSUIA Invoices, SMS and QR.</p>
+            <Button asChild className="w-full"><a href="/api/auth/ieosuia/start?screen_hint=signup">Create account with IEOSUIA Auth <ArrowRight className="ml-2 h-4 w-4" /></a></Button>
+          </div>}
+          {centralMode && <div className="mb-6 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900">Your verified IEOSUIA identity is connected. Complete only the school details below; Academixy will not ask for another password.</div>}
+
           {/* Type Selection */}
           {step === "type-select" && (
             <>
@@ -467,7 +485,7 @@ const Register = () => {
                   </div>
                 </div>
 
-                <div>
+                {!centralMode && <div>
                   <label className="block text-sm font-medium text-foreground font-body mb-2">
                     Email Address *
                   </label>
@@ -482,9 +500,9 @@ const Register = () => {
                     />
                   </div>
                   {errors.email && <p className="text-xs text-destructive mt-1">{errors.email}</p>}
-                </div>
+                </div>}
 
-                <div>
+                {!centralMode && <div>
                   <label className="block text-sm font-medium text-foreground font-body mb-2">
                     Phone Number *
                   </label>
@@ -499,7 +517,7 @@ const Register = () => {
                     />
                   </div>
                   {errors.phone && <p className="text-xs text-destructive mt-1">{errors.phone}</p>}
-                </div>
+                </div>}
 
                 <div>
                   <label className="block text-sm font-medium text-foreground font-body mb-2">

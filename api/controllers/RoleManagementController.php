@@ -1,0 +1,141 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__.'/../config/db.php';
+require_once __DIR__.'/../middleware/RBACMiddleware.php';
+require_once __DIR__.'/../services/ApiResponse.php';
+
+final class RoleManagementController
+{
+    private PDO $db;
+    public function __construct(){ $this->db=getDB(); }
+
+    public function permissions(): array
+    {
+        $this->actor('users.view');
+        return ApiResponse::success(RBACMiddleware::permissionCatalog(),'Permission catalog retrieved');
+    }
+
+    public function index(): array
+    {
+        $actor=$this->actor('users.view');
+        $stmt=$this->db->prepare("SELECT r.id,r.role_code,r.name,r.description,r.person_type,r.status,r.created_at,r.updated_at,
+            COUNT(DISTINCT a.id) assignment_count,
+            GROUP_CONCAT(DISTINCT p.permission_key ORDER BY p.permission_key SEPARATOR ',') permissions
+            FROM school_custom_roles r
+            LEFT JOIN school_custom_role_permissions p ON p.role_id=r.id
+            LEFT JOIN user_school_custom_roles a ON a.role_id=r.id
+            WHERE r.school_id=? GROUP BY r.id ORDER BY r.status,r.name");
+        $stmt->execute([$actor['school_id']]);
+        $rows=$stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach($rows as&$row){$row['permissions']=empty($row['permissions'])?[]:explode(',',(string)$row['permissions']);$row['assignment_count']=(int)$row['assignment_count'];}unset($row);
+        return ApiResponse::success($rows,'School roles retrieved');
+    }
+
+    public function store(array $data): array
+    {
+        $actor=$this->actor('users.edit');
+        $clean=$this->validate($data);
+        if(isset($clean['error']))return $clean['error'];
+        $this->db->beginTransaction();
+        try{
+            $code=$this->code();
+            $stmt=$this->db->prepare('INSERT INTO school_custom_roles(role_code,school_id,name,description,person_type,created_by) VALUES(?,?,?,?,?,?)');
+            $stmt->execute([$code,$actor['school_id'],$clean['name'],$clean['description'],$clean['person_type'],$actor['user_id']]);
+            $id=(int)$this->db->lastInsertId();
+            $this->replacePermissions($id,$clean['permissions']);
+            $this->db->commit();
+            return ApiResponse::success(['role_code'=>$code],'School role created',201);
+        }catch(PDOException $error){if($this->db->inTransaction())$this->db->rollBack();return ApiResponse::error($error->getCode()==='23000'?'A role with this name already exists':'Role could not be created',$error->getCode()==='23000'?409:500);}
+    }
+
+    public function update(string $code,array $data): array
+    {
+        $actor=$this->actor('users.edit');
+        $clean=$this->validate($data);
+        if(isset($clean['error']))return $clean['error'];
+        $this->db->beginTransaction();
+        try{
+            $stmt=$this->db->prepare("SELECT id FROM school_custom_roles WHERE role_code=? AND school_id=? AND status='active' FOR UPDATE");
+            $stmt->execute([$code,$actor['school_id']]);$id=(int)$stmt->fetchColumn();
+            if(!$id){$this->db->rollBack();return ApiResponse::error('Role not found',404);}
+            $this->db->prepare('UPDATE school_custom_roles SET name=?,description=?,person_type=? WHERE id=?')->execute([$clean['name'],$clean['description'],$clean['person_type'],$id]);
+            $this->replacePermissions($id,$clean['permissions']);
+            $this->invalidateRoleSessions($id);
+            $this->db->commit();
+            return ApiResponse::success(['role_code'=>$code],'School role updated');
+        }catch(PDOException $error){if($this->db->inTransaction())$this->db->rollBack();return ApiResponse::error($error->getCode()==='23000'?'A role with this name already exists':'Role could not be updated',$error->getCode()==='23000'?409:500);}
+    }
+
+    public function archive(string $code): array
+    {
+        $actor=$this->actor('users.edit');
+        $this->db->beginTransaction();
+        try{
+            $stmt=$this->db->prepare("SELECT id FROM school_custom_roles WHERE role_code=? AND school_id=? AND status='active' FOR UPDATE");$stmt->execute([$code,$actor['school_id']]);$id=(int)$stmt->fetchColumn();
+            if(!$id){$this->db->rollBack();return ApiResponse::error('Role not found',404);}
+            $this->invalidateRoleSessions($id);
+            $this->db->prepare("UPDATE school_custom_roles SET status='archived' WHERE id=?")->execute([$id]);
+            $this->db->commit();return ApiResponse::success(null,'School role archived');
+        }catch(Throwable){if($this->db->inTransaction())$this->db->rollBack();return ApiResponse::error('Role could not be archived',500);}
+    }
+
+    public function assign(string $userCode,array $data): array
+    {
+        $actor=$this->actor('users.edit');
+        if(($data['scope_type']??'school')!=='school')return ApiResponse::error('Class, subject and relationship scopes are not enabled until their record filters are installed',422);
+        $roleCode=trim((string)($data['role_code']??''));
+        $this->db->beginTransaction();
+        try{
+            $user=$this->db->prepare('SELECT u.id,r.role_name FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.user_code=? AND u.school_id=? LIMIT 1 FOR UPDATE');
+            $user->execute([$userCode,$actor['school_id']]);$target=$user->fetch(PDO::FETCH_ASSOC);
+            $role=$this->db->prepare("SELECT id,person_type FROM school_custom_roles WHERE role_code=? AND school_id=? AND status='active' FOR UPDATE");$role->execute([$roleCode,$actor['school_id']]);$custom=$role->fetch(PDO::FETCH_ASSOC);
+            if(!$target||!$custom){$this->db->rollBack();return ApiResponse::error('User or role not found',404);}
+            if($custom['person_type']!==$target['role_name']&&!($custom['person_type']==='admin'&&in_array($target['role_name'],['admin','master','owner'],true))){$this->db->rollBack();return ApiResponse::error('Role person type does not match the user',422);}
+            $stmt=$this->db->prepare("INSERT IGNORE INTO user_school_custom_roles(user_id,school_id,role_id,scope_type,scope_id,created_by) VALUES(?,?,?,'school',0,?)");
+            $stmt->execute([$target['id'],$actor['school_id'],$custom['id'],$actor['user_id']]);
+            $assigned=$stmt->rowCount()===1;
+            if($assigned)$this->db->prepare('UPDATE users SET session_version=session_version+1 WHERE id=?')->execute([$target['id']]);
+            $this->db->commit();return ApiResponse::success(null,$assigned?'Role assigned':'Role was already assigned');
+        }catch(Throwable){if($this->db->inTransaction())$this->db->rollBack();return ApiResponse::error('Role could not be assigned',500);}
+    }
+
+    public function unassign(string $userCode,string $roleCode): array
+    {
+        $actor=$this->actor('users.edit');
+        $stmt=$this->db->prepare("DELETE a FROM user_school_custom_roles a JOIN users u ON u.id=a.user_id JOIN school_custom_roles r ON r.id=a.role_id WHERE u.user_code=? AND r.role_code=? AND a.school_id=?");
+        $stmt->execute([$userCode,$roleCode,$actor['school_id']]);
+        if(!$stmt->rowCount())return ApiResponse::error('Role assignment not found',404);
+        $this->db->prepare('UPDATE users SET session_version=session_version+1 WHERE user_code=?')->execute([$userCode]);
+        return ApiResponse::success(null,'Role assignment removed');
+    }
+
+    private function validate(array $data): array
+    {
+        $name=trim((string)($data['name']??''));$description=trim((string)($data['description']??''));$type=(string)($data['person_type']??'');$permissions=$data['permissions']??[];
+        if(mb_strlen($name)<2||mb_strlen($name)>100)return ['error'=>ApiResponse::error('Role name must be 2 to 100 characters',422)];
+        if(mb_strlen($description)>500)return ['error'=>ApiResponse::error('Role description is too long',422)];
+        if(!in_array($type,['student','parent','teacher','staff','driver','admin'],true))return ['error'=>ApiResponse::error('Select a valid person type',422)];
+        if(!is_array($permissions)||count($permissions)>200)return ['error'=>ApiResponse::error('Select valid permissions',422)];
+        $available=array_column(RBACMiddleware::permissionCatalog(),'key');$permissions=array_values(array_unique(array_filter($permissions,'is_string')));
+        foreach($permissions as$key)if(!in_array($key,$available,true))return ['error'=>ApiResponse::error('Unknown permission: '.$key,422)];
+        return ['name'=>$name,'description'=>$description?:null,'person_type'=>$type,'permissions'=>$permissions];
+    }
+
+    private function replacePermissions(int $roleId,array $permissions): void
+    {
+        $this->db->prepare('DELETE FROM school_custom_role_permissions WHERE role_id=?')->execute([$roleId]);
+        $stmt=$this->db->prepare('INSERT INTO school_custom_role_permissions(role_id,permission_key) VALUES(?,?)');
+        foreach($permissions as$key)$stmt->execute([$roleId,$key]);
+    }
+    private function actor(string $permission): array
+    {
+        $actor=RBACMiddleware::requirePermission($permission);
+        if(!in_array($actor['role']??'',['admin','master','developer','owner'],true)){
+            http_response_code(403);header('Content-Type: application/json');echo json_encode(['success'=>false,'message'=>'Only school administrators can manage roles','data'=>null]);exit;
+        }
+        return $actor;
+    }
+    private function invalidateRoleSessions(int $roleId): void { $this->db->prepare('UPDATE users u JOIN user_school_custom_roles a ON a.user_id=u.id SET u.session_version=u.session_version+1 WHERE a.role_id=?')->execute([$roleId]); }
+    private function code(): string { return substr(bin2hex(random_bytes(7)),0,13); }
+}

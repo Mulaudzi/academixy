@@ -8,6 +8,7 @@ require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/RegistrationValidator.php';
+require_once __DIR__ . '/../services/CentralIdentityService.php';
 
 class RegistrationController {
     private $db;
@@ -25,8 +26,16 @@ class RegistrationController {
             // ========================================
             // 1. VALIDATION
             // ========================================
+            $centralIdentity = CentralIdentityService::pendingSignup($this->db);
+            if($centralIdentity){
+                $data['email']=(string)$centralIdentity['email'];
+                $parts=preg_split('/\s+/',trim((string)$centralIdentity['display_name']),2)?:[];
+                if(trim((string)($data['first_name']??''))==='')$data['first_name']=(string)($parts[0]??'');
+                if(trim((string)($data['last_name']??''))==='')$data['last_name']=(string)($parts[1]??'');
+                unset($data['password']);
+            }
             $data = RegistrationValidator::normalize($data);
-            $errors = RegistrationValidator::validate($data);
+            $errors = RegistrationValidator::validate($data, $centralIdentity!==null);
             if ($errors) return ApiResponse::error('Registration details are invalid', 422, ['fields' => $errors]);
 
             $tier = $data['subscription_tier'];
@@ -41,6 +50,11 @@ class RegistrationController {
             if ($registrationNumber !== '') {
                 $stmt=$this->db->prepare('SELECT id FROM schools WHERE registration_number=?');$stmt->execute([$registrationNumber]);
                 if($stmt->fetch())return ApiResponse::error('Registration details are invalid',409,['fields'=>['school_registration'=>'School registration number is already registered']]);
+            }
+            if($centralIdentity){
+                $stmt=$this->db->prepare('SELECT id FROM users WHERE identity_issuer=? AND identity_subject=?');
+                $stmt->execute([(string)$centralIdentity['issuer'],(string)$centralIdentity['subject_uuid']]);
+                if($stmt->fetch())return $this->error('Central identity is already linked to an Academixy account',409);
             }
 
             // Start transaction
@@ -165,13 +179,16 @@ class RegistrationController {
             // ========================================
             // 8. CREATE USER ACCOUNT
             // ========================================
-            $hashedPassword = password_hash($data['password'], PASSWORD_ARGON2ID);
+            $hashedPassword = password_hash($centralIdentity ? bin2hex(random_bytes(48)) : $data['password'], PASSWORD_ARGON2ID);
+            $accountStatus=$centralIdentity?'active':'pending';
+            $verifiedAt=$centralIdentity?date('Y-m-d H:i:s'):null;
 
             $stmt = $this->db->prepare("
                 INSERT INTO users (
                     email, password, first_name, last_name, 
-                    phone, school_id, status, registration_completed_at, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 'pending', NOW(), NOW())
+                    phone, school_id, status, email_verified_at, identity_issuer, identity_subject,
+                    registration_completed_at, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
             ");
             $stmt->execute([
                 $data['email'],
@@ -179,7 +196,11 @@ class RegistrationController {
                 $data['first_name'],
                 $data['last_name'],
                 $data['phone'],
-                $schoolId
+                $schoolId,
+                $accountStatus,
+                $verifiedAt,
+                $centralIdentity['issuer']??null,
+                $centralIdentity['subject_uuid']??null,
             ]);
             $userId = $this->db->lastInsertId();
 
@@ -245,18 +266,17 @@ class RegistrationController {
             $this->db->prepare('UPDATE users SET user_code=? WHERE id=?')->execute([substr(bin2hex(random_bytes(7)),0,13),$userId]);
             // Generate the signed link before committing so an unexpected token
             // generation failure cannot leave a persisted but unacknowledged signup.
-            $verificationToken = AuthMiddleware::generateEmailVerificationToken($userId, $data['email']);
+            $verificationToken = $centralIdentity ? null : AuthMiddleware::generateEmailVerificationToken($userId, $data['email']);
+            if($centralIdentity)CentralIdentityService::consumeSignup($this->db,(int)$centralIdentity['id']);
             // Commit transaction
             $this->db->commit();
+            if($centralIdentity)CentralIdentityService::clearSignupCookie();
 
             // Email is deliberately after commit: provider availability must not
             // decide whether a valid registration transaction is persisted.
-            $verificationEmail = $this->sendVerificationEmail(
-                $data['email'],
-                $verificationToken,
-                $data['first_name'],
-                $data['school_name']
-            );
+            $verificationEmail = $centralIdentity
+                ? ['status'=>'verified_by_central_identity']
+                : $this->sendVerificationEmail($data['email'],$verificationToken,$data['first_name'],$data['school_name']);
 
             // ========================================
             // 13. RETURN SUCCESS RESPONSE
@@ -270,8 +290,8 @@ class RegistrationController {
                 'trial_ends_at' => $trialEndsAt,
                 'verification_email' => $verificationEmail['status'],
                 'login_url' => rtrim(APP_URL, '/') . '/login',
-                'message' => 'Check your inbox and verify your email address before signing in.'
-            ], 'Registration successful. Email verification is required.', 201);
+                'message' => $centralIdentity?'Continue with IEOSUIA Auth to enter your new school workspace.':'Check your inbox and verify your email address before signing in.'
+            ], $centralIdentity?'Registration successful. Your verified IEOSUIA identity is linked.':'Registration successful. Email verification is required.', 201);
 
         } catch (Throwable $e) {
             if ($this->db->inTransaction()) {

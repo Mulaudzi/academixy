@@ -3,6 +3,7 @@ import {useSearchParams} from 'react-router-dom';
 import {DashboardLayout} from '@/components/dashboard/DashboardLayout';
 import {UserAccountSettings} from '@/components/settings/UserAccountSettings';
 import {PdfOnboardingReview} from '@/components/settings/PdfOnboardingReview';
+import {RoleManagementPanel} from '@/components/settings/RoleManagementPanel';
 import {AddUserModal} from '@/components/modals/AddUserModal';
 import {useAuth} from '@/contexts/AuthContext';
 import {Button} from '@/components/ui/button';
@@ -42,7 +43,7 @@ export default function Settings(){
   const admin=['admin','master','developer','owner'].includes(user?.role??'');
   const[searchParams]=useSearchParams();
   const requestedTab=searchParams.get('tab');
-  const[tab,setTab]=useState(()=>admin&&['school','users','security'].includes(requestedTab??'')?requestedTab!:'account');
+  const[tab,setTab]=useState(()=>admin&&['school','users','roles','security'].includes(requestedTab??'')?requestedTab!:'account');
   const[school,setSchool]=useState<Record<string,string>>({});
   const[security,setSecurity]=useState({session_timeout:1440,password_min_length:10});
   const[users,setUsers]=useState<Row[]>([]);
@@ -58,7 +59,7 @@ export default function Settings(){
 
   return <DashboardLayout><div className="space-y-6">
     <h1 className="text-3xl font-bold">Settings</h1>
-    <nav className="flex flex-wrap gap-2">{(admin?['account','school','users','security']:['account']).map(item=><Button key={item} disabled={busy} variant={tab===item?'default':'outline'} onClick={()=>{if(!busy){setTab(item);setMessage('');setError('');}}}>{item[0].toUpperCase()+item.slice(1)}</Button>)}</nav>
+    <nav className="flex flex-wrap gap-2">{(admin?['account','school','users','roles','security']:['account']).map(item=><Button key={item} disabled={busy} variant={tab===item?'default':'outline'} onClick={()=>{if(!busy){setTab(item);setMessage('');setError('');}}}>{item[0].toUpperCase()+item.slice(1)}</Button>)}</nav>
     {error&&<p role="alert" className="text-destructive">{error}</p>}{message&&<p role="status">{message}</p>}
     {tab==='account'&&<UserAccountSettings/>}
     {tab==='school'&&<form className="space-y-4 max-w-xl" onSubmit={save}><fieldset disabled={busy} className="space-y-4">
@@ -75,6 +76,7 @@ export default function Settings(){
       <p className="text-xs text-muted-foreground">Academixy remains co-branded. Custom CSS is not accepted.</p><Button disabled={busy||!school.school_type} type="submit">{busy?'Saving…':'Save school settings'}</Button>
     </fieldset></form>}
     {tab==='security'&&<form className="space-y-4 max-w-xl" onSubmit={save}><fieldset disabled={busy} className="space-y-4"><div><Label htmlFor="session-timeout">Maximum session age (minutes)</Label><Input id="session-timeout" type="number" min={5} max={1440} value={security.session_timeout} onChange={event=>setSecurity(current=>({...current,session_timeout:Number(event.target.value)}))}/></div><div><Label htmlFor="password-length">Minimum new password length</Label><Input id="password-length" type="number" min={10} max={128} value={security.password_min_length} onChange={event=>setSecurity(current=>({...current,password_min_length:Number(event.target.value)}))}/></div><Button disabled={busy} type="submit">{busy?'Saving…':'Save security settings'}</Button></fieldset></form>}
+    {tab==='roles'&&<RoleManagementPanel/>}
     {tab==='users'&&<><Button onClick={()=>setAdd(true)}>Add user</Button><table className="w-full"><thead><tr><th>Name</th><th>Email</th><th>Roles</th><th>Status</th></tr></thead><tbody>{users.map(row=><tr key={String(row.id)}><td>{String(row.first_name)} {String(row.last_name)}</td><td>{String(row.email)}</td><td>{String(row.roles??'')}</td><td>{String(row.status)}</td></tr>)}</tbody></table><AddUserModal isOpen={add} onClose={()=>setAdd(false)} onSuccess={()=>void load()}/></>}
   </div></DashboardLayout>;
 }

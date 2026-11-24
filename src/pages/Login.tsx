@@ -88,6 +88,10 @@ const Login = () => {
             Sign in to your account to continue
           </p>
 
+          <Button asChild className="mb-5 w-full" size="lg">
+            <a href="/api/auth/ieosuia/start">Continue with IEOSUIA Auth <ArrowRight className="ml-2 h-4 w-4" /></a>
+          </Button>
+          <div className="mb-5 flex items-center gap-3 text-xs uppercase tracking-wide text-muted-foreground"><span className="h-px flex-1 bg-border" />Legacy account sign in<span className="h-px flex-1 bg-border" /></div>
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
               <label className="block text-sm font-medium text-foreground font-body mb-2">

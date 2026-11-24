@@ -15,9 +15,11 @@ final class RegistrationValidator {
         return $data;
     }
 
-    public static function validate(array $data): array {
+    public static function validate(array $data, bool $centralIdentity = false): array {
         $errors = [];
-        foreach (['email','password','first_name','last_name','phone','subscription_tier','school_name','school_type','province','city','address','school_phone','principal_name','student_count'] as $field) {
+        $required=['email','first_name','last_name','phone','subscription_tier','school_name','school_type','province','city','address','school_phone','principal_name','student_count'];
+        if(!$centralIdentity)$required[]='password';
+        foreach ($required as $field) {
             if (!isset($data[$field]) || trim((string)$data[$field]) === '') $errors[$field] = str_replace('_', ' ', $field) . ' is required';
         }
         foreach (['first_name','last_name','principal_name'] as $field) {
@@ -50,7 +52,7 @@ final class RegistrationValidator {
         }
         if (!empty($data['student_count']) && !in_array($data['student_count'], self::STUDENT_COUNTS, true)) $errors['student_count'] = 'Select a valid student count range';
         if (!empty($data['subscription_tier']) && !in_array($data['subscription_tier'], ['essential','prestige','legacy'], true)) $errors['subscription_tier'] = 'Select a valid subscription tier';
-        if (isset($data['password'])) {
+        if (!$centralIdentity && isset($data['password'])) {
             $password = (string)$data['password'];
             if (strlen($password) < 10 || strlen($password) > 1024 || !preg_match('/[\\p{L}]/u', $password) || !preg_match('/[0-9]/', $password)) {
                 $errors['password'] = 'Use 10 to 1024 characters with at least one letter and one number';

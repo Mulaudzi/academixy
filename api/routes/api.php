@@ -4,6 +4,7 @@
  */
 
 require_once __DIR__ . '/../controllers/AuthController.php';
+require_once __DIR__ . '/../controllers/CentralAuthController.php';
 require_once __DIR__ . '/../controllers/RegistrationController.php';
 require_once __DIR__ . '/../controllers/StudentController.php';
 require_once __DIR__ . '/../controllers/TeacherController.php';
@@ -43,6 +44,7 @@ require_once __DIR__ . '/../controllers/SystemHealthController.php';
 require_once __DIR__ . '/../controllers/PayrollController.php';
 require_once __DIR__ . '/../controllers/SchoolController.php';
 require_once __DIR__ . '/../controllers/UserManagementController.php';
+require_once __DIR__ . '/../controllers/RoleManagementController.php';
 require_once __DIR__ . '/../controllers/ContactController.php';
 require_once __DIR__ . '/../controllers/CampaignController.php';
 require_once __DIR__ . '/../controllers/CreditController.php';
@@ -84,6 +86,9 @@ function handleRoute($method, $uri, $params) {
         // ==================== AUTH ====================
         'POST:auth/login' => fn($p) => (new AuthController())->login($p),
         'POST:auth/register' => fn($p) => (new RegistrationController())->register($p),
+        'GET:auth/ieosuia/start' => fn($p) => (new CentralAuthController())->start($p),
+        'GET:auth/ieosuia/callback' => fn($p) => (new CentralAuthController())->callback($p),
+        'GET:auth/ieosuia/signup-profile' => fn($p) => (new CentralAuthController())->signupProfile(),
         'POST:auth/verify-email' => fn($p) => (new AuthController())->verifyEmail($p),
         'POST:auth/resend-verification' => fn($p) => (new AuthController())->resendEmailVerification($p),
         'POST:auth/refresh' => fn($p) => (new AuthController())->refreshToken($p),
@@ -484,6 +489,13 @@ function handleRoute($method, $uri, $params) {
         'DELETE:users/{code}/schools/{school_code}' => fn($p, $code, $sc) => (new UserManagementController())->removeFromSchool($code, $sc),
         'POST:users/{code}/roles' => fn($p, $code) => (new UserManagementController())->assignRole($code, $p),
         'DELETE:users/{code}/roles/{role_id}' => fn($p, $code, $rid) => (new UserManagementController())->removeRole($code, $rid),
+        'GET:role-management/permissions' => fn($p) => (new RoleManagementController())->permissions(),
+        'GET:role-management/roles' => fn($p) => (new RoleManagementController())->index(),
+        'POST:role-management/roles' => fn($p) => (new RoleManagementController())->store($p),
+        'PUT:role-management/roles/{code}' => fn($p,$code) => (new RoleManagementController())->update($code,$p),
+        'DELETE:role-management/roles/{code}' => fn($p,$code) => (new RoleManagementController())->archive($code),
+        'POST:role-management/users/{code}/roles' => fn($p,$code) => (new RoleManagementController())->assign($code,$p),
+        'DELETE:role-management/users/{code}/roles/{role_code}' => fn($p,$code,$roleCode) => (new RoleManagementController())->unassign($code,$roleCode),
         
         // ==================== COMMUNICATIONS SYSTEM ====================
         // Contacts Routes

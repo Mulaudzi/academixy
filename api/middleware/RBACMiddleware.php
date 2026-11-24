@@ -276,7 +276,7 @@ class RBACMiddleware {
             self::forbidden('Unknown permission');
         }
         
-        if (!in_array($userRole, self::$permissions[$permission])) {
+        if (!in_array($userRole, self::$permissions[$permission]) && !self::hasSchoolCustomPermission($payload, $permission)) {
             self::forbidden('Insufficient permissions for this action');
         }
         
@@ -291,6 +291,38 @@ class RBACMiddleware {
         }
         
         return in_array($userRole, self::$permissions[$permission]);
+    }
+
+    /** Canonical permission keys exposed to the school-role editor. */
+    public static function permissionCatalog(): array {
+        $catalog=[];
+        $nonDelegable=['credits.settle','credits.deduct','payments.refund','payroll.process'];
+        foreach(array_keys(self::$permissions) as $key){
+            if(str_starts_with($key,'developer.')||in_array($key,$nonDelegable,true))continue;
+            [$module,$action]=array_pad(explode('.',$key,2),2,'');
+            $catalog[]=['key'=>$key,'module'=>$module,'action'=>$action];
+        }
+        usort($catalog,fn($a,$b)=>strcmp($a['key'],$b['key']));
+        return $catalog;
+    }
+
+    private static function hasSchoolCustomPermission(array $payload,string $permission): bool {
+        if(empty($payload['user_id'])||empty($payload['school_id']))return false;
+        try{
+            $q=getDB()->prepare("SELECT 1
+                FROM user_school_custom_roles ucr
+                JOIN school_custom_roles r ON r.id=ucr.role_id AND r.school_id=ucr.school_id AND r.status='active'
+                JOIN school_custom_role_permissions rp ON rp.role_id=r.id AND rp.permission_key=?
+                WHERE ucr.user_id=? AND ucr.school_id=? AND ucr.scope_type='school'
+                LIMIT 1");
+            $q->execute([$permission,$payload['user_id'],$payload['school_id']]);
+            return (bool)$q->fetchColumn();
+        }catch(PDOException $error){
+            // Before the additive role migration is installed, default roles
+            // remain authoritative and custom access fails closed.
+            error_log('Custom role lookup unavailable: '.$error->getCode());
+            return false;
+        }
     }
     
     public static function isHigherRole($role1, $role2) {
