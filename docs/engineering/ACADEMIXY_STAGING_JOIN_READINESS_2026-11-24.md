@@ -53,7 +53,7 @@ All staging mail is captured as protected synthetic evidence outside the public 
 Before any hosted mutation, the hosting operator must approve and provide all of the following as one isolated allocation:
 
 - DNS and TLS for `staging.academixy.com`;
-- a separate virtual host and document root, not a directory below production `public_html`;
+- a separate virtual host and a fresh dedicated document root; if hosting forces that root below `public_html`, exact Apache and PHP host guards must deny every main-domain shadow path before application or database access;
 - a private sibling root for the environment file, upload storage, mail capture, sentinel, logs, and rollback package;
 - a new synthetic MariaDB database and least-privilege user with no production grants;
 - separate JWT and auth-flow keys and a staging-only confidential Invoices client secret;
@@ -67,23 +67,30 @@ No existing Academixy hosted staging origin or private staging database has yet 
 
 A read-only cPanel API inventory on 24 November 2026 confirmed that account `sxndfomx` owns the main domain `academixy.com`. The account exposes the subdomain, AutoSSL, MySQL and API-token features. Its only current subdomain is `media.academixy.com`; `staging.academixy.com` does not exist. MySQL prefixing is `sxndfomx_`, with a 64-character database-name limit and 47-character username limit. The domain uses the hosting cluster nameservers; manual simple-zone editing is disabled, so subdomain creation must create and then read back the hosting-managed DNS record.
 
+A second read-only server-information check returned `docroots_in_public_html_only = 1`. This blocks the original external document root on the current account. No staging domain, directory, database, database user, DNS record, certificate job, credential, or application file was created. The replacement candidate retains the separate `staging.academixy.com` origin but uses a new nested physical root, `/home/sxndfomx/public_html/_academixy_stage_v1`. It remains review-only and has not been applied.
+
+Because that physical path is also addressable beneath the main domain, the candidate adds two independent controls. The staging package prepends an exact `Host: staging.academixy.com` Apache authorization rule to both root and API `.htaccess` files. The PHP staging marker independently rejects any non-exact host before selecting the private environment or opening a database. Requests for `academixy.com/_academixy_stage_v1/`, `www.academixy.com/_academixy_stage_v1/`, missing hosts, ports, and lookalike hosts must receive a denial before application or data access. The production parent `.htaccess` is not edited.
+
+The generated staging API artifact removes the production API file's unconditional method-scoped `Require all granted` block before prepending the host boundary; leaving that block in place could weaken Apache authorization for static API files. The build refuses a missing/duplicate replacement or any surviving `<Limit>` grant. These host controls are not the private tester admission gate: the initial hosted resource remains deny-all, and the application package must not replace that denial until a separately reviewed private tester/operator admission mechanism is installed and verified.
+
 The proposed isolated allocation is:
 
 - host: `staging.academixy.com`;
-- document root: `/home/sxndfomx/staging.academixy.com` (outside `/home/sxndfomx/public_html`);
+- original document root (blocked by host policy): `/home/sxndfomx/staging.academixy.com`;
+- replacement review candidate: `/home/sxndfomx/public_html/_academixy_stage_v1`;
 - private root: `/home/sxndfomx/academixy-staging-private-v1`;
 - private children: `uploads`, `mail-capture`, `logs`, and `rollback`, all mode `0700`;
 - environment and sentinel: private files mode `0600`;
-- database pattern: `sxndfomx_academixy_stage_<8 random lowercase alphanumeric characters>`;
-- database user pattern: `sxndfomx_academixy_stage_<4-8 random lowercase alphanumeric characters>`.
+- database pattern: `sxndfomx_academixy_stage_<8 random lowercase hexadecimal characters>`;
+- database user pattern: `sxndfomx_academixy_stage_<6 random lowercase hexadecimal characters>`.
 
-Resource provisioning must remain closed to traffic: capture the domain/database/user/SSL inventory; create the document root and install a deny-all rule before mapping the subdomain; create the private directories; create the dedicated database/user and grant that user only that database; then add the subdomain and request AutoSSL. Read back the exact document root, DNS result, certificate state and database grants while ingress remains denied. A timeout produces an unknown outcome and requires exact re-inventory—never a blind retry.
+Resource provisioning must remain closed to traffic: capture the domain/database/user/SSL inventory and the exact document-root policy; prove the nested path is absent; create it and install a deny-all rule before mapping the subdomain; create the private directories outside `public_html`; create the dedicated database/user and grant that user only that database; then add the subdomain. Read back the exact document root, owner, modes, deny-rule bytes, DNS result, certificate state and database grants while ingress remains denied. The operator does not start AutoSSL because that cPanel action is account-wide; certificate issuance remains a separately classified operation. A timeout produces an unknown outcome and requires exact re-inventory—never a blind retry.
 
 Before application upload, rollback may delete only those exact newly named resources after confirming they remain unused and empty. It must not touch `public_html`, the production database/user, `media.academixy.com`, or any existing certificate. Application upload, schema migration, synthetic fixture creation, client registration, secret installation and opening ingress are later independent gates.
 
 ## Activation sequence
 
-1. Provision the isolated host resources above with all feature flags off.
+1. Obtain independent approval of the nested-root host guards, then provision the closed-ingress resources above with all feature flags off.
 2. Install a manifest-pinned application package and private staging environment.
 3. Verify the sentinel, selected database identity, migrations, CORS, TLS, cookie isolation, mail capture, and anonymous denial before creating data.
 4. Register the two staging clients separately: the public OIDC client and the suspended confidential Invoices client.

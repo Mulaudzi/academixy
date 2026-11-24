@@ -1,4 +1,11 @@
 <?php
+/** Reject every host except the dedicated staging origin. */
+function assertAcademixyStagingRequestHost(string $host): void {
+    if (!hash_equals('staging.academixy.com', strtolower(trim($host)))) {
+        throw new RuntimeException('Staging request host is not authorized.');
+    }
+}
+
 /** Load private server configuration. Local runs never load the production .env. */
 function loadAcademixyEnvironment(): void {
     $local = getenv('APP_ENV') === 'local';
@@ -7,6 +14,9 @@ function loadAcademixyEnvironment(): void {
     $stagingPackage = is_file($stagingMarker);
     if ($stagingPackage && !hash_equals("hosted-synthetic-staging-v1\n", (string) file_get_contents($stagingMarker))) {
         throw new RuntimeException('Invalid staging package intent marker.');
+    }
+    if ($stagingPackage && PHP_SAPI !== 'cli') {
+        assertAcademixyStagingRequestHost((string) ($_SERVER['HTTP_HOST'] ?? ''));
     }
     $stagingIntent = $staging || $stagingPackage;
     $authoritativeFile = false;

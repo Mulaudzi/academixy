@@ -99,6 +99,20 @@ try {
   let result = runPhp(loadCommand);
   check("valid isolated staging environment", result.status === 0 && result.stdout.includes("academixy_stage_12345678"), result.stderr || result.stdout);
 
+  result = runPhp(`require ${JSON.stringify(loader)}; assertAcademixyStagingRequestHost('academixy.com');`);
+  check("main-origin shadow path rejected by PHP bootstrap guard", result.status !== 0 && `${result.stderr}${result.stdout}`.includes("request host is not authorized"), result.stderr || result.stdout);
+  for (const [name, host] of [
+    ["www shadow host", "www.academixy.com"],
+    ["staging host with port", "staging.academixy.com:443"],
+    ["staging lookalike", "staging.academixy.com.evil.invalid"],
+    ["missing host", ""],
+  ]) {
+    result = runPhp(`require ${JSON.stringify(loader)}; assertAcademixyStagingRequestHost(${JSON.stringify(host)});`);
+    check(`${name} rejected by PHP bootstrap guard`, result.status !== 0 && `${result.stderr}${result.stdout}`.includes("request host is not authorized"), result.stderr || result.stdout);
+  }
+  result = runPhp(`require ${JSON.stringify(loader)}; assertAcademixyStagingRequestHost('STAGING.ACADEMIXY.COM'); echo 'allowed';`);
+  check("dedicated staging host accepted case-insensitively", result.status === 0 && result.stdout === "allowed", result.stderr || result.stdout);
+
   rmSync(pointer);
   result = runPhp(loadCommand);
   check("missing environment pointer fails closed", result.status !== 0 && `${result.stderr}${result.stdout}`.includes("explicit private environment path pointer"), result.stderr || result.stdout);

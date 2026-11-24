@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { execFileSync } from "node:child_process";
+import { guardStagingHtaccess } from "./staging-host-guard.mjs";
 
 const root = resolve(import.meta.dirname, "..", "..");
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
@@ -53,6 +54,10 @@ for (const tracked of trackedApi) {
   cpSync(join(root, ...tracked.split("/")), destination);
 }
 writeFileSync(join(webroot, "api", "config", "staging.required"), "hosted-synthetic-staging-v1\n");
+for (const guardedPath of [join(webroot, ".htaccess"), join(webroot, "api", ".htaccess")]) {
+  const current = readFileSync(guardedPath, "utf8");
+  writeFileSync(guardedPath, guardStagingHtaccess(current, { api: guardedPath === join(webroot, "api", ".htaccess") }));
+}
 
 const files = [];
 const walk = (directory) => {

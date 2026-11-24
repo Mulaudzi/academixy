@@ -42,3 +42,5 @@ config/ftp.local.json
 # Private HTTPS deployment access
 /config/cpanel.local.json
 /config/staging.local.json
+/config/staging-subdomain.local.json
+/config/staging-nested-subdomain.local.json
