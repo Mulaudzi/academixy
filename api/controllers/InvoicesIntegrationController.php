@@ -55,6 +55,10 @@ final class InvoicesIntegrationController
                     VALUES(?,?,?,?,?,?,?,?,?,?,'customer',?,?, 'PENDING',DATE_ADD(NOW(),INTERVAL 10 MINUTE))");
                 $insert->execute([hash('sha256',$state),$cipher->encrypt($state,'invoice-state:'.$idempotencyKey),$actor['school_id'],$actor['user_id'],$idempotencyKey,$fingerprint,$cipher->encrypt($verifier,'invoice-pkce:'.$state),json_encode(self::SCOPES),$externalOrganization,$actor['identity_issuer'],$actor['identity_subject'],$returnPath]);
                 $pending = ['id'=>(int)$db->lastInsertId(),'state'=>$state,'verifier'=>$verifier,'external_organization'=>$externalOrganization];
+                $this->audit($db,$actor['school_id'],$actor['user_id'],'invoices.integration.requested','invoice_integration_pending',(int)$pending['id'],[
+                    'external_organization'=>$externalOrganization,
+                    'scopes'=>self::SCOPES,
+                ]);
             } else {
                 // An uncertain initiation is retried only with the exact original payload and provider idempotency key.
                 $state = $this->recoverState($pending);
@@ -137,8 +141,17 @@ final class InvoicesIntegrationController
                 (connection_code,school_id,connected_by,provider_connection_id,external_organization,identity_issuer,identity_account_type,identity_subject,company_reference,company_name,company_currency,scopes_json,access_token_hash,access_token_ciphertext,token_expires_at,status,last_verified_at)
                 VALUES(?,?,?,?,?,?,'customer',?,?,?,?,?,?,?,FROM_UNIXTIME(?),'ACTIVE',NOW())
                 ON DUPLICATE KEY UPDATE connected_by=VALUES(connected_by),provider_connection_id=VALUES(provider_connection_id),identity_issuer=VALUES(identity_issuer),identity_account_type='customer',identity_subject=VALUES(identity_subject),company_reference=VALUES(company_reference),company_name=VALUES(company_name),company_currency=VALUES(company_currency),scopes_json=VALUES(scopes_json),access_token_hash=VALUES(access_token_hash),access_token_ciphertext=VALUES(access_token_ciphertext),token_expires_at=VALUES(token_expires_at),status='ACTIVE',last_verified_at=NOW(),revoked_at=NULL,updated_at=NOW()");
-            $save->execute([$this->code13(),$pending['school_id'],$pending['user_id'],$profile['connection_id'],$pending['external_organization'],$pending['identity_issuer'],$pending['identity_subject'],$profile['company']['reference'],$profile['company']['name'],$profile['company']['currency'],json_encode(explode(' ',trim((string)$tokens['scope']))),hash('sha256',$token),$encrypted,$expires]);
+            $connectionCode=$prior['connection_code']??$this->code13();
+            $scopes=explode(' ',trim((string)$tokens['scope']));
+            $save->execute([$connectionCode,$pending['school_id'],$pending['user_id'],$profile['connection_id'],$pending['external_organization'],$pending['identity_issuer'],$pending['identity_subject'],$profile['company']['reference'],$profile['company']['name'],$profile['company']['currency'],json_encode($scopes),hash('sha256',$token),$encrypted,$expires]);
+            $connectionId=(int)($prior['id']??$db->lastInsertId());
             $db->prepare("UPDATE invoice_integration_pending SET status='COMPLETED',terminal_at=NOW(),updated_at=NOW() WHERE id=?")->execute([$pending['id']]);
+            $this->audit($db,(int)$pending['school_id'],(int)$pending['user_id'],'invoices.integration.connected','invoice_integration',$connectionId,[
+                'connection_code'=>$connectionCode,
+                'external_organization'=>$pending['external_organization'],
+                'company_reference'=>$profile['company']['reference'],
+                'scopes'=>$scopes,
+            ]);
             $db->commit();
             $this->redirect((string)$pending['return_path'],'connected',(string)$pending['provider_request_id']);
         }catch(Throwable $error){
@@ -194,9 +207,16 @@ final class InvoicesIntegrationController
         $actor=$this->actor();$db=getDB();$db->beginTransaction();
         try{$pending=$db->prepare("SELECT id,status FROM invoice_integration_pending WHERE school_id=? AND status IN ('PENDING','PROCESSING') FOR UPDATE");$pending->execute([$actor['school_id']]);$pendingRows=$pending->fetchAll(PDO::FETCH_ASSOC);$this->assertCurrentActorAuthority($db,$actor,true);
             $db->prepare("UPDATE invoice_integration_pending SET status='FAILED',state_ciphertext=NULL,verifier_ciphertext=NULL,terminal_at=NOW(),updated_at=NOW() WHERE school_id=? AND status IN ('PENDING','PROCESSING')")->execute([$actor['school_id']]);
-            $q=$db->prepare('SELECT * FROM invoice_integrations WHERE school_id=? FOR UPDATE');$q->execute([$actor['school_id']]);$row=$q->fetch(PDO::FETCH_ASSOC);if(!$row){$db->commit();$providerState=$pendingRows?'PENDING_CALLBACK_TERMINATION':'NOT_REQUIRED';return ApiResponse::success(['revoked'=>true,'provider_revocation'=>$providerState],$pendingRows?'Pending Invoices authorization was cancelled; any in-flight callback must terminate':'Invoices connection is already disconnected');}
+            $q=$db->prepare('SELECT * FROM invoice_integrations WHERE school_id=? FOR UPDATE');$q->execute([$actor['school_id']]);$row=$q->fetch(PDO::FETCH_ASSOC);if(!$row){
+                if($pendingRows)$this->audit($db,$actor['school_id'],$actor['user_id'],'invoices.integration.revoked','invoice_integration_pending',(int)$pendingRows[0]['id'],['pending_requests_cancelled'=>count($pendingRows)]);
+                $db->commit();$providerState=$pendingRows?'PENDING_CALLBACK_TERMINATION':'NOT_REQUIRED';return ApiResponse::success(['revoked'=>true,'provider_revocation'=>$providerState],$pendingRows?'Pending Invoices authorization was cancelled; any in-flight callback must terminate':'Invoices connection is already disconnected');
+            }
             $token='';if($row['status']==='ACTIVE'&&!empty($row['access_token_ciphertext']))$token=(new IntegrationCipher())->decrypt((string)$row['access_token_ciphertext'],'invoice-token:'.$row['provider_connection_id']);
             $db->prepare("UPDATE invoice_integrations SET status='REVOKED',access_token_ciphertext=NULL,revoked_at=NOW(),updated_at=NOW() WHERE id=?")->execute([$row['id']]);
+            $this->audit($db,$actor['school_id'],$actor['user_id'],'invoices.integration.revoked','invoice_integration',(int)$row['id'],[
+                'connection_code'=>$row['connection_code'],
+                'external_organization'=>$row['external_organization'],
+            ]);
             $db->commit();
         }catch(Throwable $error){if($db->inTransaction())$db->rollBack();throw$error;}
         $providerRevoked=$token==='';if($token!==''){try{$providerRevoked=(new InvoicesIntegrationClient())->revoke($token)['revoked']??false;}catch(Throwable){}$token='';}
@@ -237,6 +257,10 @@ final class InvoicesIntegrationController
         if((int)$current['primary_school_id']!==(int)$actor['school_id']){$membership=$db->prepare("SELECT id FROM user_school_access WHERE user_id=? AND school_id=? AND role_in_school IN ('admin','master','owner') AND access_level<>'view' AND (access_expires_at IS NULL OR access_expires_at>NOW()) LIMIT 1".$suffix);$membership->execute([$actor['user_id'],$actor['school_id']]);if(!$membership->fetchColumn())throw new DomainException('current_authority_changed');}
     }
     private function failPending(int $id): void{getDB()->prepare("UPDATE invoice_integration_pending SET status='FAILED',state_ciphertext=NULL,verifier_ciphertext=NULL,terminal_at=NOW(),updated_at=NOW() WHERE id=? AND status IN ('PENDING','PROCESSING')")->execute([$id]);}
+    private function audit(PDO $db,int $schoolId,int $userId,string $action,string $entityType,?int $entityId,array $values):void{
+        $stmt=$db->prepare('INSERT INTO audit_logs(school_id,user_id,action,entity_type,entity_id,new_values,ip_address,user_agent) VALUES(?,?,?,?,?,?,?,?)');
+        $stmt->execute([$schoolId,$userId,$action,$entityType,$entityId,json_encode($values,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR),$_SERVER['REMOTE_ADDR']??'unknown',$_SERVER['HTTP_USER_AGENT']??'unknown']);
+    }
     private function startResponse(array $row): array{return['request_id'=>$row['provider_request_id'],'authorization_url'=>$row['provider_authorization_url'],'expires_in'=>max(0,(int)$row['expires_epoch']-time())];}
     private function assertStartResponse(array $r):void{$url=parse_url((string)($r['authorization_url']??''));$base=parse_url((string)getenv('INVOICES_INTEGRATION_BASE_URL'));$sameOrigin=($url['scheme']??'')===($base['scheme']??'')&&($url['host']??'')===($base['host']??'')&&($url['port']??null)===($base['port']??null);if(!$this->uuid((string)($r['request_id']??''))||!$sameOrigin||!isset($r['expires_in'])||!is_int($r['expires_in'])||(int)$r['expires_in']<0||(int)$r['expires_in']>600)throw new InvoicesIntegrationException('Invoices provider returned an invalid authorization response.');}
     private function assertTokenResponse(array $r):void{if(!preg_match('/^inv_token_[A-Za-z0-9_-]{43}$/',(string)($r['access_token']??''))||($r['token_type']??'')!=='Bearer'||!isset($r['expires_in'],$r['scope']))throw new InvoicesIntegrationException('Invoices provider returned an invalid credential response.');}
