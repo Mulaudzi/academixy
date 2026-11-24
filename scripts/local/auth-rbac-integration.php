@@ -21,7 +21,7 @@ $check=function(string$name,bool$value,array$details=[])use(&$checks):void{if(!$
 $manifest=CanonicalMigrator::manifest();
 $check('all canonical migrations applied',count($migration['migrations'])===count($manifest['migrations']),['count'=>count($manifest['migrations'])]);
 $tables=CanonicalMigrator::tables($db);
-foreach(['central_signup_intents','school_custom_roles','school_custom_role_permissions','user_school_custom_roles']as$table)$check('table '.$table.' exists',in_array($table,$tables,true));
+foreach(['central_signup_intents','school_custom_roles','school_custom_role_permissions','user_school_custom_roles','invoice_integration_pending','invoice_integrations']as$table)$check('table '.$table.' exists',in_array($table,$tables,true));
 $columns=$db->query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME IN ('identity_issuer','identity_subject') ORDER BY COLUMN_NAME")->fetchAll(PDO::FETCH_COLUMN);
 $check('central identity columns installed',$columns===['identity_issuer','identity_subject']);
 $catalog=RBACMiddleware::permissionCatalog();$keys=array_column($catalog,'key');

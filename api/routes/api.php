@@ -5,6 +5,7 @@
 
 require_once __DIR__ . '/../controllers/AuthController.php';
 require_once __DIR__ . '/../controllers/CentralAuthController.php';
+require_once __DIR__ . '/../controllers/InvoicesIntegrationController.php';
 require_once __DIR__ . '/../controllers/RegistrationController.php';
 require_once __DIR__ . '/../controllers/StudentController.php';
 require_once __DIR__ . '/../controllers/TeacherController.php';
@@ -89,6 +90,11 @@ function handleRoute($method, $uri, $params) {
         'GET:auth/ieosuia/start' => fn($p) => (new CentralAuthController())->start($p),
         'GET:auth/ieosuia/callback' => fn($p) => (new CentralAuthController())->callback($p),
         'GET:auth/ieosuia/signup-profile' => fn($p) => (new CentralAuthController())->signupProfile(),
+        'POST:integrations/invoices/start' => fn($p) => (new InvoicesIntegrationController())->start($p),
+        'GET:integrations/invoices/callback' => fn($p) => (new InvoicesIntegrationController())->callback($p),
+        'GET:integrations/invoices/status' => fn($p) => (new InvoicesIntegrationController())->status(),
+        'GET:integrations/invoices/documents' => fn($p) => (new InvoicesIntegrationController())->documents($p),
+        'POST:integrations/invoices/revoke' => fn($p) => (new InvoicesIntegrationController())->revoke(),
         'POST:auth/verify-email' => fn($p) => (new AuthController())->verifyEmail($p),
         'POST:auth/resend-verification' => fn($p) => (new AuthController())->resendEmailVerification($p),
         'POST:auth/refresh' => fn($p) => (new AuthController())->refreshToken($p),

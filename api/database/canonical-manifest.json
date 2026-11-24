@@ -189,6 +189,12 @@
       "version": "20261124_school_roles",
       "sha256": "15cf796a85f9afd34fdbcbc18f2255883787cf83c946ef82a3396a86bcf15e9d",
       "kind": "php"
+    },
+    {
+      "file": "migrations/20261124_invoice_integration.php",
+      "version": "20261124_invoice_integration",
+      "sha256": "0ce93eed831464081a9b59421764acd3b54aa21aa056b3b4c961219253acbbdf",
+      "kind": "php"
     }
   ]
 }
