@@ -66,6 +66,15 @@ check(request.method == "POST", "Mutation uses POST")
 check(secret not in request.full_url and "password" not in request.full_url, "Secret and password field never enter URL")
 check(secret.encode() in request.data and b"password=" in request.data, "Secret remains in POST body")
 
+api2_panel = Panel({"cpanelresult": {"event": {"result": 1}, "data": [{"result": 1, "reason": "synthetic added"}]}})
+api2_panel.config = {"username": "sxndfomx"}
+operator.api2_post(api2_panel, "SubDomain", "addsubdomain", {
+    "domain": "staging", "rootdomain": "academixy.com", "dir": "/public_html/_academixy_stage_v1", "disallowdot": 1,
+})
+api2_request = api2_panel.opener.requests[0][0]
+check(api2_request.method == "POST" and api2_request.full_url.endswith("/json-api/cpanel"), "API 2 mutation uses POST without query parameters")
+check(b"cpanel_jsonapi_func=addsubdomain" in api2_request.data and b"dir=%2Fpublic_html%2F_academixy_stage_v1" in api2_request.data, "API 2 subdomain body is exact and home-relative")
+
 refused = Panel({"status": 0, "errors": ["synthetic refusal"], "data": None})
 try:
     operator.post_call(refused, "Mysql", "create_user", {"name": "synthetic_user", "password": secret})

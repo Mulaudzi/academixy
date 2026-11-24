@@ -251,6 +251,28 @@ def post_call(panel: CPanel, module: str, function: str, params: dict[str, Any])
     return result.get("data")
 
 
+def api2_post(panel: CPanel, module: str, function: str, params: dict[str, Any]) -> Any:
+    """cPanel API 2 mutation transport with parameters in a POST body."""
+    url = f"{panel.base}/json-api/cpanel"
+    body = urllib.parse.urlencode({
+        "cpanel_jsonapi_user": panel.config["username"],
+        "cpanel_jsonapi_apiversion": 2,
+        "cpanel_jsonapi_module": module,
+        "cpanel_jsonapi_func": function,
+        **params,
+    }).encode("utf-8")
+    request = urllib.request.Request(url, data=body, headers={
+        "Authorization": panel.auth,
+        "Content-Type": "application/x-www-form-urlencoded",
+    }, method="POST")
+    with panel.opener.open(request, timeout=45) as response:
+        result = json.loads(response.read(8 * 1024 * 1024)).get("cpanelresult", {})
+    rows = result.get("data") or []
+    if str(result.get("event", {}).get("result")) != "1" or result.get("error") or any(str(row.get("result")) == "0" for row in rows if isinstance(row, dict)):
+        raise RuntimeError(f"{module}/{function} API 2 refused request")
+    return rows
+
+
 def ensure_absent(before: dict[str, Any]) -> None:
     if before["main_domain"] != MAIN_DOMAIN:
         raise RuntimeError("cPanel account does not own the expected main domain")
@@ -360,8 +382,8 @@ def apply(panel: CPanel, state: dict[str, Any], ledger: Ledger) -> dict[str, Any
         raise RuntimeError("Staging database user has unexpected database grants")
     write_json(ledger.directory / "database-readback.json", database_readback)
 
-    ledger.operation("map-staging-subdomain", lambda: post_call(panel, "SubDomain", "addsubdomain", {
-        "domain": "staging", "rootdomain": MAIN_DOMAIN, "dir": DOCUMENT_ROOT_RELATIVE, "disallowdot": 1,
+    ledger.operation("map-staging-subdomain", lambda: api2_post(panel, "SubDomain", "addsubdomain", {
+        "domain": "staging", "rootdomain": MAIN_DOMAIN, "dir": "/" + DOCUMENT_ROOT_RELATIVE, "disallowdot": 1,
     }))
     domain_readback = inventory(panel, state)
     if DOMAIN not in domain_readback["subdomains"]:

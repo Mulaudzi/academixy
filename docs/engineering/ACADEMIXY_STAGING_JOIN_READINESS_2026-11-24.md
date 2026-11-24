@@ -98,6 +98,12 @@ Before application upload, rollback may delete only those exact newly named reso
 6. Create isolated synthetic fixtures and run Central login, connection consent, selected-document read, mobile/desktop, role loss, replay, outage, callback/revoke races, and recovery checks.
 7. Preserve all receipts and obtain an independent source/runtime review before any release decision.
 
+## Resource-phase incident and hold
+
+The first reviewed empty-resource run stopped on 24 November 2026 when `/execute/SubDomain/addsubdomain` refused the request. It did not retry. Read-only reconciliation confirmed: the subdomain and SSL entry are absent; the deny rule and placeholder match their expected hashes; the private root and children exist; the empty staging database/user exist and that user is granted only the staging database. cPanel reports the nested web folder as mode `0755`, not the requested `0750`, so the stale operation lock and `OUTCOME_UNKNOWN_RECONCILE_ONLY` state remain in place.
+
+The official cPanel contract identifies subdomain creation as `SubDomain::addsubdomain` through cPanel API 2, with a home-relative `dir`, rather than the refused UAPI-style endpoint. Any recovery must therefore be a separate, explicitly invoked operation: revalidate every existing resource and deny byte, restore mode `0750`, issue one documented API 2 POST, verify the exact domain/document-root/owner and database grant, and retain the lock on any uncertainty. It may not upload the application, run SQL, register clients, trigger account-wide AutoSSL, or open ingress.
+
 ## Rollback
 
 Disable the Academixy and Invoices integration flags first, suspend only the named staging confidential client, invalidate its requests/codes/grants/tokens, remove the staging origin from callback/CSP admissions, and restore the prior manifest-pinned staging package. Preserve databases, audit rows, captured mail, test failures, manifests, and client-operation receipts. Do not fall back to production Auth, production databases, production callbacks, or the old `/staging` directory design.
