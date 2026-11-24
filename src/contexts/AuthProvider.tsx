@@ -120,6 +120,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const controller = new AbortController();
     sessionRequest.current = controller;
+    // The callback page owns the one-time token handoff. Starting the global
+    // session bootstrap in the same document can race its full-page redirect:
+    // an aborted /auth/me request may clear the token that was just stored.
+    // The destination document performs the normal authoritative bootstrap.
+    if (window.location.pathname === '/auth/callback') {
+      return () => { controller.abort(); sessionRequest.current?.abort(); };
+    }
     if (!api.getToken()) { setUser(null); setIsLoading(false); }
     else api.me(controller.signal).then(response => {
       if (!controller.signal.aborted && sessionRequest.current === controller) {

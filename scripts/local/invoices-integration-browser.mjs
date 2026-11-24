@@ -39,6 +39,16 @@ async function configure(page,{user=admin,status='DISCONNECTED',expiresEpoch=Mat
   return{idempotency,getStartCount:()=>startCount,setUser:next=>{activeUser=next;},releaseDelayedDocuments:()=>releaseDelayedDocuments()};
 }
 try{
+  const handoff=await context.newPage();let handoffMeCalls=0;
+  await handoff.route('**/api/**',async route=>{const path=new URL(route.request().url()).pathname.replace(/^\/api/,'');const success=data=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({success:true,message:'Success',data})});
+    if(path==='/auth/me'){handoffMeCalls++;await new Promise(resolve=>setTimeout(resolve,handoffMeCalls===1?200:0));return success(admin);}
+    if(path==='/auth/schools')return success([{id:101,name:'Synthetic School',school_type:'high_school'}]);
+    if(path==='/tutorials/progress')return success({tutorials:{'getting-started':{step:0,status:'completed'}}});
+    if(path==='/reports/core')return success({counts:{students:0,teachers:0,classes:0,assignments:0},by_grade:[],attendance_by_day:[],average_grade:null,scope:'Synthetic authorized records',generated_at:new Date().toISOString()});
+    return success([]);
+  });
+  await handoff.goto(origin+'/auth/callback#token=synthetic-central-session&refresh_token=synthetic-central-refresh');await handoff.waitForURL(origin+'/dashboard');await handoff.waitForFunction(()=>localStorage.getItem('auth_token')==='synthetic-central-session'&&JSON.parse(localStorage.getItem('academixy_user')||'null')?.id===41);await handoff.waitForTimeout(250);
+  check('central callback handoff preserves the new token until authoritative dashboard bootstrap',handoffMeCalls===1&&handoff.url()===origin+'/dashboard'&&await handoff.evaluate(()=>localStorage.getItem('refresh_token')==='synthetic-central-refresh'),{meCalls:handoffMeCalls,url:handoff.url()});
   const uncertain=await context.newPage();const uncertainState=await configure(uncertain,{});await uncertain.goto(origin+'/dashboard/settings?tab=integrations');await uncertain.getByRole('heading',{name:'IEOSUIA Invoices'}).waitFor();
   await uncertain.getByRole('button',{name:'Connect Invoices'}).click();await uncertain.getByText(/reuse the same safe request/i).waitFor();await uncertain.getByRole('button',{name:'Connect Invoices'}).click();await uncertain.waitForURL(origin+'/fake-invoice-consent');
   check('uncertain initiation retry reuses one school-and-actor idempotency key',uncertainState.getStartCount()===2&&uncertainState.idempotency.length===2&&uncertainState.idempotency[0]===uncertainState.idempotency[1]&&/^AcademixyInvoices_[a-f0-9]{48}$/.test(uncertainState.idempotency[0]??''));
