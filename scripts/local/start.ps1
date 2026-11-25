@@ -2,6 +2,7 @@ param(
     [string]$MariaDbBin = 'C:\xampp\mysql\bin',
     [string]$Php = 'php',
     [ValidateRange(1024, 65535)][int]$DatabasePort = 3318,
+    [ValidateRange(1024, 65535)][int]$ApiPort = 8081,
     [ValidateRange(1024, 65535)][int]$FrontendPort = 8090
 )
 $ErrorActionPreference = 'Stop'
@@ -60,8 +61,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Local database bootstrap failed. Existing data
 & $Php (Join-Path $PSScriptRoot 'migrate-core.php')
 if ($LASTEXITCODE -ne 0) { throw 'Core migrations failed. Existing data retained.' }
 $phpPath = (Get-Command $Php).Source
-$null = Start-LocalService 'api' $phpPath @('-S', '127.0.0.1:8081', '-t', 'api', 'api/router.php') 8081
+$null = Start-LocalService 'api' $phpPath @('-S', "127.0.0.1:$ApiPort", '-t', 'api', 'api/router.php') $ApiPort
 $nodePath = (Get-Command node).Source
+$env:VITE_API_PROXY_TARGET = "http://127.0.0.1:$ApiPort"
 $null = Start-LocalService 'frontend' $nodePath @('node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', $FrontendPort, '--strictPort') $FrontendPort
-Write-Output "Frontend: http://127.0.0.1:$FrontendPort | API: http://127.0.0.1:$FrontendPort/api | Database: 127.0.0.1:$DatabasePort"
+Write-Output "Frontend: http://127.0.0.1:$FrontendPort | API: http://127.0.0.1:$FrontendPort/api (backend 127.0.0.1:$ApiPort) | Database: 127.0.0.1:$DatabasePort"
 Write-Output 'Synthetic login details: storage/local/test-accounts.json. Stop with scripts/local/stop.ps1.'

@@ -30,7 +30,7 @@ On the actual host, set `PRIVATE_UPLOAD_PATH` to an existing writable absolute d
 
 ## Start and stop
 
-Requirements: Node 22.12 or later (verified with 22.20), dependencies installed with npm ci, PHP with pdo_mysql, and MariaDB executables. On this machine MariaDB is supplied by C:\xampp\mysql\bin. The setup uses a new repository-private data directory and starts no Windows services; existing MySQL/XAMPP databases are not reused.
+Requirements: Node 22.12 or later (verified with 22.20), dependencies installed with npm ci, PHP with pdo_mysql, and MariaDB 11.4 executables matching the canonical schema-contract engine. The local XAMPP MariaDB 10.4 binary is not schema-fingerprint compatible; pass a reviewed MariaDB 11.4 `bin` directory with `-MariaDbBin`. The setup uses a new repository-private data directory and starts no Windows services; existing MySQL/XAMPP databases are not reused.
 
 From the repository root in PowerShell:
 
@@ -48,7 +48,7 @@ To stop only these recorded processes, with graceful database shutdown:
 powershell -NoProfile -File scripts/local/stop.ps1
 ```
 
-Optional overrides: `start.ps1 -MariaDbBin <bin-directory> -Php <php-executable> -DatabasePort <port> -FrontendPort <port>`. The selected database port, 8081 and the selected frontend port must be free or already owned by this environment. The start script refuses unmanaged listeners. A non-default database port is written only to the ignored `api/.env.local`; the loopback host, isolated database name and database user restrictions remain mandatory. When a different frontend port is selected, set `ACADEMIXY_TEST_BASE` to its loopback URL for the verification scripts.
+Optional overrides: `start.ps1 -MariaDbBin <bin-directory> -Php <php-executable> -DatabasePort <port> -ApiPort <port> -FrontendPort <port>`. The selected database, API and frontend ports must be free or already owned by this environment. The start script refuses unmanaged listeners. A non-default database port is written only to the ignored `api/.env.local`; the loopback host, isolated database name and database user restrictions remain mandatory. The frontend proxy is automatically pointed at the selected API port. When a different frontend port is selected, set `ACADEMIXY_TEST_BASE` to its loopback URL for the verification scripts.
 
 ## Checks
 
