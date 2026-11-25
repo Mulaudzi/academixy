@@ -40,6 +40,7 @@ final class HostedCanonicalUpgrade
         try {
             if (file_exists($receiptPath)) throw new RuntimeException('Upgrade admission was already used');
             $before = self::preflight($db, $manifest, (int) $payload['from_count'], $targetIndex);
+            $backup = self::backupAffectedTables($db, $receiptRoot, (string)$payload['admission_id']);
             $base = [
                 'status' => 'STARTED',
                 'operation' => self::OPERATION,
@@ -50,6 +51,7 @@ final class HostedCanonicalUpgrade
                 'manifest_sha256' => $payload['manifest_sha256'],
                 'before_schema_fingerprint' => $before['schema_fingerprint'],
                 'before_rows_fingerprint' => $before['rows_fingerprint'],
+                'private_backup' => $backup,
                 'started_at' => gmdate('c'),
                 'ddl_transactional' => false,
                 'automatic_retry' => false,
@@ -128,7 +130,7 @@ final class HostedCanonicalUpgrade
     private static function preflight(PDO $db, array $manifest, int $fromCount, int $targetIndex): array
     {
         $entries = $manifest['migrations'] ?? [];
-        foreach (array_slice($entries, 0, $targetIndex + 1) as $entry) {
+        foreach (array_slice($entries, $fromCount, $targetIndex - $fromCount + 1) as $entry) {
             foreach (array_merge([$entry['file'] => $entry['sha256']], $entry['dependencies'] ?? []) as $file => $expected) {
                 $path = realpath(__DIR__ . '/' . $file);
                 if (!$path || !str_starts_with($path, __DIR__ . DIRECTORY_SEPARATOR) || !hash_equals((string) $expected, hash_file('sha256', $path))) {
@@ -174,6 +176,43 @@ final class HostedCanonicalUpgrade
             $out[(int) $row['id']] = $row['updated_at'];
         }
         return $out;
+    }
+
+    private static function backupAffectedTables(PDO $db, string $directory, string $admissionId): array
+    {
+        $path = $directory . DIRECTORY_SEPARATOR . $admissionId . '.affected-tables.json';
+        $handle = fopen($path, 'x+b');
+        if ($handle === false || !flock($handle, LOCK_EX)) throw new RuntimeException('Private affected-table backup could not be created');
+        $tables = ['users','schools','contacts','message_templates','schema_migrations','canonical_migration_runs'];
+        $available = array_flip(CanonicalMigrator::tables($db));
+        $firstTable = true; $rowCount = 0;
+        try {
+            $header = json_encode(['format'=>1,'operation'=>self::OPERATION,'admission_id'=>$admissionId,'created_at'=>gmdate('c')], JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+            if (fwrite($handle, substr($header,0,-1).',"tables":{') === false) throw new RuntimeException('Private backup header write failed');
+            foreach ($tables as $table) {
+                if (!isset($available[$table])) throw new RuntimeException('Required affected table is absent: '.$table);
+                $create = $db->query("SHOW CREATE TABLE `{$table}`")->fetch(PDO::FETCH_NUM)[1] ?? null;
+                if (!is_string($create) || $create==='') throw new RuntimeException('Affected table definition is unavailable');
+                if (!$firstTable && fwrite($handle, ',')===false) throw new RuntimeException('Private backup separator write failed');
+                $firstTable=false;
+                $prefix=json_encode($table,JSON_THROW_ON_ERROR).':{"create":'.json_encode($create,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR).',"rows":[';
+                if(fwrite($handle,$prefix)===false)throw new RuntimeException('Private backup table header write failed');
+                $firstRow=true;$query=$db->query("SELECT * FROM `{$table}`");
+                while($row=$query->fetch(PDO::FETCH_ASSOC)){
+                    if(!$firstRow&&fwrite($handle,',')===false)throw new RuntimeException('Private backup row separator write failed');
+                    $firstRow=false;$encoded=json_encode($row,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+                    if(fwrite($handle,$encoded)===false)throw new RuntimeException('Private backup row write failed');
+                    $rowCount++;
+                }
+                if(fwrite($handle,']}')===false)throw new RuntimeException('Private backup table close failed');
+            }
+            if(fwrite($handle,'}}')===false||!fflush($handle)||(function_exists('fsync')&&!fsync($handle)))throw new RuntimeException('Private backup finalization failed');
+        } finally {
+            flock($handle,LOCK_UN);fclose($handle);
+        }
+        @chmod($path,0600);
+        json_decode((string)file_get_contents($path),true,512,JSON_THROW_ON_ERROR);
+        return ['basename'=>basename($path),'sha256'=>hash_file('sha256',$path),'tables'=>count($tables),'rows'=>$rowCount];
     }
 
     private static function restoreContactTimestamps(PDO $db, array $timestamps): void

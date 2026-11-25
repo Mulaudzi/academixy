@@ -54,6 +54,9 @@ $check('contact classified without changing legacy fields', (int)$db->query("SEL
 $check('message template received default category', (int)$db->query("SELECT COUNT(*) FROM message_templates WHERE name='Legacy template' AND category='General'")->fetchColumn()===1);
 $check('central signup intent table created', (bool)$db->query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='central_signup_intents'")->fetchColumn());
 $check('durable private receipt written', is_file($receiptDirectory.'/'.$config['admission_id'].'.json'));
+$backupPath=$receiptDirectory.'/'.$config['admission_id'].'.affected-tables.json';
+$backup=is_file($backupPath)?json_decode(file_get_contents($backupPath),true,512,JSON_THROW_ON_ERROR):null;
+$check('private affected-table rollback backup is readable',is_array($backup)&&count($backup['tables']??[])===6&&hash_file('sha256',$backupPath)===$result['private_backup']['sha256']);
 $profile=['sub'=>'11111111-1111-4111-8111-111111111111','email'=>'owner@example.invalid','email_verified'=>true,'account_type'=>'customer','application'=>'academixy','name'=>'Synthetic Owner'];
 $pending=['user_id'=>$user,'school_id'=>$school,'session_version'=>(int)$db->query('SELECT session_version FROM users WHERE id='.$user)->fetchColumn(),'email'=>'owner@example.invalid'];
 $check('matching verified Central identity links to the existing user',CentralIdentityLinkService::link($db,$pending,$profile)===$user);
