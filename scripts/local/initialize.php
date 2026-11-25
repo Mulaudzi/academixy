@@ -3,12 +3,13 @@ if (PHP_SAPI !== 'cli') exit(1);
 putenv('APP_ENV=local');
 $root = dirname(__DIR__, 2);
 require $root . '/api/config/environment.php';
-if (getenv('DB_HOST') !== '127.0.0.1' || getenv('DB_PORT') !== '3318' || getenv('DB_NAME') !== 'academixy_local_acceptance' || getenv('DB_USERNAME') !== 'academixy_local') {
+$port = filter_var(getenv('DB_PORT'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1024, 'max_range' => 65535]]);
+if (getenv('DB_HOST') !== '127.0.0.1' || $port === false || getenv('DB_NAME') !== 'academixy_local_acceptance' || getenv('DB_USERNAME') !== 'academixy_local') {
     throw new RuntimeException('The isolated local bootstrap requires its generated database settings.');
 }
 $state = $root . '/storage/local';
 $admin = json_decode(file_get_contents($state . '/database-admin.json'), true);
-$dsn = 'mysql:host=127.0.0.1;port=3318;charset=utf8mb4';
+$dsn = 'mysql:host=127.0.0.1;port=' . $port . ';charset=utf8mb4';
 $options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION];
 try {
     $db = new PDO($dsn, 'root', $admin['password'], $options);

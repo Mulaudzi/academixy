@@ -48,7 +48,7 @@ To stop only these recorded processes, with graceful database shutdown:
 powershell -NoProfile -File scripts/local/stop.ps1
 ```
 
-Optional overrides: `start.ps1 -MariaDbBin <bin-directory> -Php <php-executable> -FrontendPort <port>`. Ports 3318, 8081 and the selected frontend port must be free or already owned by this environment. The start script refuses unmanaged listeners. When a different frontend port is selected, set `ACADEMIXY_TEST_BASE` to its loopback URL for the verification scripts.
+Optional overrides: `start.ps1 -MariaDbBin <bin-directory> -Php <php-executable> -DatabasePort <port> -FrontendPort <port>`. The selected database port, 8081 and the selected frontend port must be free or already owned by this environment. The start script refuses unmanaged listeners. A non-default database port is written only to the ignored `api/.env.local`; the loopback host, isolated database name and database user restrictions remain mandatory. When a different frontend port is selected, set `ACADEMIXY_TEST_BASE` to its loopback URL for the verification scripts.
 
 ## Checks
 
