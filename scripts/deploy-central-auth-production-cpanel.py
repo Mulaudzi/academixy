@@ -310,7 +310,7 @@ def main() -> int:
             "operation": "academixy-hosted-canonical-prefix-upgrade-v1",
             "admission_id": admission_id,
             "issued_at": iso_seconds(now),
-            "not_before": iso_seconds(now - datetime.timedelta(seconds=5)),
+            "not_before": iso_seconds(now - datetime.timedelta(seconds=60)),
             "expires_at": iso_seconds(now + datetime.timedelta(minutes=5)),
             "database_sha256": sha(database_name.encode()),
             "manifest_sha256": migration_manifest_hash,

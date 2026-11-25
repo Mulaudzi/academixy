@@ -103,7 +103,7 @@ def main() -> int:
         payload = {
             "operation": "academixy-hosted-canonical-prefix-upgrade-v1",
             "admission_id": str(uuid.uuid4()),
-            "issued_at": iso_seconds(now), "not_before": iso_seconds(now - datetime.timedelta(seconds=5)), "expires_at": iso_seconds(now + datetime.timedelta(minutes=5)),
+            "issued_at": iso_seconds(now), "not_before": iso_seconds(now - datetime.timedelta(seconds=60)), "expires_at": iso_seconds(now + datetime.timedelta(minutes=5)),
             "database_sha256": sha(env["DB_NAME"].encode()),
             "manifest_sha256": sha((ROOT / "api/database/canonical-manifest.json").read_bytes()),
             "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
@@ -112,7 +112,7 @@ def main() -> int:
         signature = base64.urlsafe_b64encode(hmac.new(env["AUTH_FLOW_SECRET"].encode(), canonical(payload), hashlib.sha256).digest()).decode().rstrip("=")
         status, body = post("https://academixy.com" + path, json.dumps({"payload": payload, "signature": signature}).encode())
         result = json.loads(body)
-        print(json.dumps({"status": status, "response": result, "database_mutated": False, "transport_body_sha256": sha(body)}, indent=2))
+        print(json.dumps({"status": status, "response": result, "admission_window": {key: payload[key] for key in ("issued_at","not_before","expires_at")}, "database_mutated": False, "transport_body_sha256": sha(body)}, indent=2))
         return 0 if status in (200, 409) else 1
     finally:
         panel.upload_new(api, "index.php", original, overwrite=True)
