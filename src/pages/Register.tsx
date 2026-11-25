@@ -465,7 +465,7 @@ const Register = () => {
             <>
               <h1 className="font-display text-3xl font-bold text-foreground mb-2">Your Account</h1>
               <p className="text-muted-foreground font-body mb-8">
-                Create your login credentials
+                {centralMode ? "Confirm your contact details. Your IEOSUIA password stays with IEOSUIA Auth." : "Create your login credentials"}
               </p>
 
               <form className="space-y-5">
@@ -496,7 +496,7 @@ const Register = () => {
                   </div>
                 </div>
 
-                {!centralMode && <div>
+                <div>
                   <label className="block text-sm font-medium text-foreground font-body mb-2">
                     Email Address *
                   </label>
@@ -506,14 +506,17 @@ const Register = () => {
                       type="email"
                       value={formData.email}
                       onChange={(e) => handleInputChange("email", e.target.value)}
+                      readOnly={centralMode}
+                      aria-describedby={centralMode ? "central-email-note" : undefined}
                       placeholder="you@school.com"
-                      className={`pl-10 ${errors.email ? "border-destructive" : ""}`}
+                      className={`pl-10 ${centralMode ? "bg-muted" : ""} ${errors.email ? "border-destructive" : ""}`}
                     />
                   </div>
+                  {centralMode && <p id="central-email-note" className="text-xs text-muted-foreground mt-1">Verified by IEOSUIA Auth. To use another address, restart signup with that identity.</p>}
                   {errors.email && <p className="text-xs text-destructive mt-1">{errors.email}</p>}
-                </div>}
+                </div>
 
-                {!centralMode && <div>
+                <div>
                   <label className="block text-sm font-medium text-foreground font-body mb-2">
                     Phone Number *
                   </label>
@@ -528,9 +531,9 @@ const Register = () => {
                     />
                   </div>
                   {errors.phone && <p className="text-xs text-destructive mt-1">{errors.phone}</p>}
-                </div>}
+                </div>
 
-                <div>
+                {!centralMode && <div>
                   <label className="block text-sm font-medium text-foreground font-body mb-2">
                     Password *
                   </label>
@@ -554,9 +557,9 @@ const Register = () => {
                     </button>
                   </div>
                   {errors.password && <p className="text-xs text-destructive mt-1">{errors.password}</p>}
-                </div>
+                </div>}
 
-                <div>
+                {!centralMode && <div>
                   <label className="block text-sm font-medium text-foreground font-body mb-2">
                     Confirm Password *
                   </label>
@@ -580,7 +583,7 @@ const Register = () => {
                     </button>
                   </div>
                   {errors.confirmPassword && <p className="text-xs text-destructive mt-1">{errors.confirmPassword}</p>}
-                </div>
+                </div>}
 
               </form>
 
