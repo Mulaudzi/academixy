@@ -60,8 +60,10 @@ files = module.migration_files()
 check("migrations/20261124_central_identity.php" in files, "identity migration packaged")
 check("canonical-manifest.json" in files and "HostedCanonicalUpgrade.php" in files, "upgrade engine packaged")
 check(all(item.is_file() for item in files.values()), "all migration sources exist")
-runner = module.runner_source()
-check(b"HostedCanonicalUpgrade::execute" in runner, "runner invokes guarded executor")
-check(b"AUTH_FLOW_SECRET" in runner and b"synthetic_name" not in runner, "runner contains no database credential")
+front = b"<?php\nrequire_once __DIR__ . '/config/environment.php';\necho 'normal';\n"
+patched_front = module.patch_front_controller(front, "/api/internal/central-auth-upgrade-0123456789abcdef")
+check(b"HostedCanonicalUpgrade::execute" in patched_front, "front controller invokes guarded executor")
+check(b"AUTH_FLOW_SECRET" in patched_front and b"synthetic_name" not in patched_front, "temporary transport contains no database credential")
+check(b"/api/internal/central-auth-upgrade-0123456789abcdef" in patched_front, "temporary path is exact")
 
 print({"status": "PASS", "checks": checks})

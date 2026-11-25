@@ -14,7 +14,6 @@ import hmac
 import json
 import re
 import secrets
-import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -78,11 +77,6 @@ def api2_fileop(panel: CPanel, operation: str, source: str) -> None:
         item.get("result") != 1 for item in result.get("data", [])
     ):
         raise RuntimeError(f"Exact temporary file {operation} was not confirmed")
-
-
-def assert_file_absent(panel: CPanel, directory: str, filename: str) -> None:
-    if filename in {str(item.get("file")) for item in panel.listing(directory)}:
-        raise RuntimeError("Temporary upgrade runner still exists after deletion")
 
 
 def ensure_dir(panel: CPanel, parent: str, name: str, permissions: str) -> str:
@@ -181,25 +175,36 @@ def migration_files() -> dict[str, Path]:
     return files
 
 
-def runner_source() -> bytes:
+def patch_front_controller(original: bytes, upgrade_path: str) -> bytes:
+    if not re.fullmatch(r"/api/internal/central-auth-upgrade-[0-9a-f]{16}", upgrade_path):
+        raise RuntimeError("Invalid temporary upgrade path")
     receipt = PRIVATE_RECEIPT_DIR.replace("'", "\\'")
-    return ("""<?php
-declare(strict_types=1);
-header('Cache-Control: no-store');
-header('Content-Type: application/json');
-if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') { http_response_code(405); echo json_encode(['status'=>'method_not_allowed']); exit; }
-require_once __DIR__.'/config/db.php';
-require_once __DIR__.'/database/HostedCanonicalUpgrade.php';
-try {
-    $input=json_decode((string)file_get_contents('php://input'),true,512,JSON_THROW_ON_ERROR);
-    $secret=(string)getenv('AUTH_FLOW_SECRET');
-    $result=HostedCanonicalUpgrade::execute(getDB(),$input,$secret,'RECEIPT_PATH');
-    echo json_encode(['status'=>$result['status'],'admission_id'=>$result['admission_id'],'through_version'=>$result['through_version'],'private_backup'=>$result['private_backup']],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
-} catch (Throwable $error) {
-    http_response_code(409);
-    echo json_encode(['status'=>'stopped_review_required','error_class'=>get_class($error)],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+    anchor = "require_once __DIR__ . '/config/environment.php';"
+    text = original.decode("utf-8")
+    if text.count(anchor) != 1 or "academixy-hosted-canonical-prefix-upgrade-v1" in text:
+        raise RuntimeError("Production front-controller anchor is unexpected")
+    branch = ("""
+
+// Temporary one-use canonical upgrade transport. The release operator restores
+// the exact original front controller immediately after this admitted request.
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
+    && parse_url((string)($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH) === 'UPGRADE_PATH') {
+    header('Cache-Control: no-store');
+    header('Content-Type: application/json; charset=UTF-8');
+    require_once __DIR__.'/config/db.php';
+    require_once __DIR__.'/database/HostedCanonicalUpgrade.php';
+    try {
+        $input=json_decode((string)file_get_contents('php://input'),true,512,JSON_THROW_ON_ERROR);
+        $result=HostedCanonicalUpgrade::execute(getDB(),$input,(string)getenv('AUTH_FLOW_SECRET'),'RECEIPT_PATH');
+        echo json_encode(['status'=>$result['status'],'admission_id'=>$result['admission_id'],'through_version'=>$result['through_version'],'private_backup'=>$result['private_backup']],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+    } catch (Throwable $error) {
+        http_response_code(409);
+        echo json_encode(['status'=>'stopped_review_required','error_class'=>get_class($error)],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+    }
+    exit;
 }
-""").replace("RECEIPT_PATH", receipt).encode()
+""").replace("UPGRADE_PATH", upgrade_path).replace("RECEIPT_PATH", receipt)
+    return text.replace(anchor, anchor + branch, 1).encode()
 
 
 def request_no_redirect(url: str, method: str = "GET", body: bytes | None = None, headers: dict[str, str] | None = None) -> tuple[int, bytes, dict[str, str]]:
@@ -227,8 +232,9 @@ def main() -> int:
 
     save()
     panel = CPanel()
-    temporary_runner = "central-auth-upgrade-" + secrets.token_hex(8) + ".php"
-    runner_uploaded = False
+    upgrade_path = "/api/internal/central-auth-upgrade-" + secrets.token_hex(8)
+    original_index: bytes | None = None
+    index_patched = False
     try:
         if panel.config["frontend_remote_directory"].rstrip("/") != FRONTEND_ROOT or panel.config["backend_remote_directory"].rstrip("/") != API_ROOT:
             raise RuntimeError("Configured cPanel target is not Academixy production")
@@ -287,11 +293,13 @@ def main() -> int:
             state["uploaded"].append("api/database/" + relative)
         save()
 
-        runner = runner_source()
-        panel.upload_new(API_ROOT, temporary_runner, runner, overwrite=False)
-        if sha(get_file(panel, API_ROOT, temporary_runner)) != sha(runner):
-            raise RuntimeError("Temporary upgrade runner readback failed")
-        runner_uploaded = True
+        original_index = get_file(panel, API_ROOT, "index.php")
+        patched_index = patch_front_controller(original_index, upgrade_path)
+        (evidence / "rollback-api-index.php").write_bytes(original_index)
+        panel.upload_new(API_ROOT, "index.php", patched_index, overwrite=True)
+        if sha(get_file(panel, API_ROOT, "index.php")) != sha(patched_index):
+            raise RuntimeError("Temporary front-controller transport readback failed")
+        index_patched = True
         admission_id = str(uuid.uuid4())
         now = datetime.datetime.now(datetime.timezone.utc)
         payload = {
@@ -308,17 +316,23 @@ def main() -> int:
         }
         flow_secret = parse_env(env_updated)["AUTH_FLOW_SECRET"].encode()
         envelope = {"payload": payload, "signature": base64.urlsafe_b64encode(hmac.new(flow_secret, canonical_json(payload), hashlib.sha256).digest()).decode().rstrip("=")}
-        status, body, _ = request_no_redirect("https://academixy.com/api/" + temporary_runner, "POST", json.dumps(envelope).encode(), {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "Academixy-reviewed-upgrade/1"})
-        result = json.loads(body)
+        status, body, response_headers = request_no_redirect("https://academixy.com" + upgrade_path, "POST", json.dumps(envelope).encode(), {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "Academixy-reviewed-upgrade/1"})
+        state["migration_transport"] = {"http_status": status, "body_sha256": sha(body), "content_type": response_headers.get("content-type", "")}
+        save()
+        try:
+            result = json.loads(body)
+        except json.JSONDecodeError as error:
+            raise RuntimeError(f"Hosted migration transport returned non-JSON HTTP {status}") from error
         if status != 200 or result.get("status") != "APPLIED_AND_VERIFIED" or result.get("admission_id") != admission_id:
             raise RuntimeError(f"Hosted migration stopped with HTTP {status} and status {result.get('status')}")
         state["migration"] = {"status": result["status"], "admission_id": admission_id, "through_version": result["through_version"], "private_backup": result["private_backup"]}
         save()
 
-        api2_fileop(panel, "unlink", "public_html/api/" + temporary_runner)
-        assert_file_absent(panel, API_ROOT, temporary_runner)
-        runner_uploaded = False
-        state["temporary_runner_removed"] = True
+        panel.upload_new(API_ROOT, "index.php", original_index, overwrite=True)
+        if sha(get_file(panel, API_ROOT, "index.php")) != sha(original_index):
+            raise RuntimeError("Production front controller restoration failed")
+        index_patched = False
+        state["temporary_front_controller_restored"] = True
         save()
 
         for relative, path in BACKEND_FILES.items():
@@ -346,18 +360,19 @@ def main() -> int:
         raise
     finally:
         cleanup_problem: BaseException | None = None
-        if runner_uploaded:
+        if index_patched and original_index is not None:
             try:
-                api2_fileop(panel, "unlink", "public_html/api/" + temporary_runner)
-                assert_file_absent(panel, API_ROOT, temporary_runner)
-                state["temporary_runner_removed"] = True
+                panel.upload_new(API_ROOT, "index.php", original_index, overwrite=True)
+                if sha(get_file(panel, API_ROOT, "index.php")) != sha(original_index):
+                    raise RuntimeError("Production front controller restoration failed")
+                state["temporary_front_controller_restored"] = True
             except BaseException as cleanup_error:
-                state["temporary_runner_removed"] = False
+                state["temporary_front_controller_restored"] = False
                 state["cleanup_error"] = type(cleanup_error).__name__
                 cleanup_problem = cleanup_error
         save()
         print(json.dumps({"evidence": str(evidence), **state}, indent=2), flush=True)
-        if cleanup_problem is not None and sys.exc_info()[0] is None:
+        if cleanup_problem is not None:
             raise cleanup_problem
 
 
