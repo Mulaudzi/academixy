@@ -61,7 +61,7 @@ files = module.migration_files()
 check("migrations/20261124_central_identity.php" in files, "identity migration packaged")
 check("canonical-manifest.json" in files and "HostedCanonicalUpgrade.php" in files, "upgrade engine packaged")
 check(all(item.is_file() for item in files.values()), "all migration sources exist")
-check(module.iso_seconds(datetime.datetime(2026,11,25,12,30,45,123456,tzinfo=datetime.timezone.utc))==="2026-11-25T12:30:45Z", "admission timestamps use whole-second UTC")
+check(module.iso_seconds(datetime.datetime(2026,11,25,12,30,45,123456,tzinfo=datetime.timezone.utc))=="2026-11-25T12:30:45Z", "admission timestamps use whole-second UTC")
 front = b"<?php\nrequire_once __DIR__ . '/config/environment.php';\necho 'normal';\n"
 patched_front = module.patch_front_controller(front, "/api/internal/central-auth-upgrade-0123456789abcdef")
 check(b"HostedCanonicalUpgrade::execute" in patched_front, "front controller invokes guarded executor")
