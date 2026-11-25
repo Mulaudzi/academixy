@@ -32,7 +32,15 @@ export default defineConfig(({ mode }) => ({
     strictPort: true,
     fs: {
       allow: [path.resolve(import.meta.dirname)],
-      deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/api/**', '**/storage/**', '**/config/ftp*'],
+      deny: [
+        '.env',
+        '.env.*',
+        '*.{crt,pem}',
+        '**/.git/**',
+        '**/api/**',
+        `${path.resolve(import.meta.dirname, 'storage').replace(/\\/g, '/')}/**`,
+        '**/config/ftp*',
+      ],
     },
     proxy: {
       '/api': {
