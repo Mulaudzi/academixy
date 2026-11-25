@@ -60,7 +60,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
         echo json_encode($result,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
     } catch (Throwable $error) {
         http_response_code(409);
-        echo json_encode(['status'=>'PREFLIGHT_FAILED_NO_WRITES','error_class'=>get_class($error),'error_message'=>$error->getMessage()],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+        echo json_encode(['status'=>'PREFLIGHT_FAILED_NO_WRITES','error_class'=>get_class($error),'error_message'=>$error->getMessage(),'server_time'=>gmdate('c')],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
     }
     exit;
 }
