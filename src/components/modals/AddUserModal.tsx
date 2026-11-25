@@ -67,8 +67,8 @@ export function AddUserModal({ isOpen, onClose, onSuccess }: AddUserModalProps) 
     }
     if (!formData.password) {
       newErrors.password = "Password is required";
-    } else if (formData.password.length < 10) {
-      newErrors.password = "Password must be at least 10 characters";
+    } else if (formData.password.length < 8) {
+      newErrors.password = "Password must be at least 8 characters";
     } else if (formData.password.length > 128) {
       newErrors.password = "Password must be at most 128 characters";
     }
@@ -208,6 +208,8 @@ export function AddUserModal({ isOpen, onClose, onSuccess }: AddUserModalProps) 
               <Input
                 id="password"
                 type="password"
+                minLength={8}
+                maxLength={128}
                 value={formData.password}
                 onChange={(e) =>
                   setFormData({ ...formData, password: e.target.value })

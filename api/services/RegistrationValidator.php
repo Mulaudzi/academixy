@@ -1,6 +1,7 @@
 <?php
 
 final class RegistrationValidator {
+    public const PASSWORD_MIN_LENGTH = 8;
     public const SCHOOL_TYPES = ['primary', 'high_school', 'combined', 'college', 'university'];
     public const PROVINCES = ['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','Northern Cape','North West','Western Cape'];
     private const STUDENT_COUNTS = ['1-100', '101-300', '301-500', '501-1000', '1000+'];
@@ -54,8 +55,8 @@ final class RegistrationValidator {
         if (!empty($data['subscription_tier']) && !in_array($data['subscription_tier'], ['essential','prestige','legacy'], true)) $errors['subscription_tier'] = 'Select a valid subscription tier';
         if (!$centralIdentity && isset($data['password'])) {
             $password = (string)$data['password'];
-            if (strlen($password) < 10 || strlen($password) > 1024 || !preg_match('/[\\p{L}]/u', $password) || !preg_match('/[0-9]/', $password)) {
-                $errors['password'] = 'Use 10 to 1024 characters with at least one letter and one number';
+            if (strlen($password) < self::PASSWORD_MIN_LENGTH || strlen($password) > 1024 || !preg_match('/[\\p{L}]/u', $password) || !preg_match('/[0-9]/', $password)) {
+                $errors['password'] = 'Use 8 to 1024 characters with at least one letter and one number';
             }
         }
         foreach (['school_name'=>255,'city'=>100,'province'=>100,'address'=>1000,'school_registration'=>100,'school_phone'=>25,'organization_name'=>255,'group_address'=>1000,'group_city'=>100,'group_province'=>100,'group_phone'=>25] as $field=>$max) {

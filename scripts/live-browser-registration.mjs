@@ -31,11 +31,11 @@ try {
   await page.getByPlaceholder("you@school.com").fill(email);
   await page.getByPlaceholder("+27 21 555 0100").first().fill("+27000000000");
   const passwords = page.locator('input[type="password"]');
-  await passwords.nth(0).fill("Short123!");
-  await passwords.nth(1).fill("Short123!");
+  await passwords.nth(0).fill("Abc123!");
+  await passwords.nth(1).fill("Abc123!");
   await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByText("Password must be at least 10 characters").waitFor();
-  step("browser rejected nine-character password");
+  await page.getByText("Use 8 to 1024 characters with at least one letter and one number").waitFor();
+  step("browser rejected seven-character password");
   await passwords.nth(0).fill(password);
   await passwords.nth(1).fill(password);
   await page.getByRole("button", { name: "Continue" }).click();

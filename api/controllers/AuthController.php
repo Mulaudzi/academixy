@@ -482,8 +482,8 @@ $user['school_id']=$payload['school_id'];
             return $this->error('Token and new password are required', 400);
         }
 
-        if (strlen($newPassword) < 10) {
-            return $this->error('Password must be at least 10 characters', 400);
+        if (strlen($newPassword) < PasswordPolicy::MINIMUM) {
+            return $this->error('Password must be at least 8 characters', 400);
         }
 
         // Find valid reset token

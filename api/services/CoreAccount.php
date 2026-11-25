@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__.'/PasswordPolicy.php';
 /** Called only by authorized people-management controllers, inside their transaction. */
 class CoreAccount {
     public static function sync(PDO $db,?int $userId,array $data): void {
@@ -15,7 +16,7 @@ class CoreAccount {
             return (int)$existing['id'];
         }
         $password=$data['password']??bin2hex(random_bytes(64));
-        if(strlen($password)<10)throw new DomainException('Password must contain at least 10 characters');
+        if(strlen($password)<PasswordPolicy::MINIMUM)throw new DomainException('Password must contain at least 8 characters');
         $q=$db->prepare("INSERT INTO users(email,password,first_name,last_name,phone,school_id,user_code,status) VALUES(?,?,?,?,?,?,?,'active')");
         $q->execute([$data['email'],password_hash($password,PASSWORD_DEFAULT),$data['first_name'],$data['last_name'],$data['phone']??null,$actor['school_id'],substr(bin2hex(random_bytes(7)),0,13)]);$id=(int)$db->lastInsertId();
         $db->prepare('INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE role_name=?')->execute([$id,$role]);return $id;

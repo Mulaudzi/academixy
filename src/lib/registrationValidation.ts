@@ -6,6 +6,8 @@ export const registrationPatterns = {
   name: /^[\p{L}\p{M}][\p{L}\p{M}\s'.-]*$/u,
 };
 
+export const REGISTRATION_PASSWORD_MIN_LENGTH = 8;
+
 export const validateRegistrationField = (field: string, value: string): string | undefined => {
   const clean = value.trim();
   if (["firstName", "lastName", "principalName"].includes(field)) {
@@ -36,8 +38,8 @@ export const validateRegistrationField = (field: string, value: string): string 
 };
 
 export const validateRegistrationPassword = (value: string): string | undefined => {
-  if (value.length < 10 || value.length > 1024 || !/\p{L}/u.test(value) || !/[0-9]/.test(value)) {
-    return "Use 10 to 1024 characters with at least one letter and one number";
+  if (value.length < REGISTRATION_PASSWORD_MIN_LENGTH || value.length > 1024 || !/\p{L}/u.test(value) || !/[0-9]/.test(value)) {
+    return "Use 8 to 1024 characters with at least one letter and one number";
   }
   return undefined;
 };

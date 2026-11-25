@@ -11,6 +11,11 @@ $valid=[
 ];
 expect(RegistrationValidator::validate($valid)===[],'Valid registration was rejected');
 
+$minimumPassword=$valid;$minimumPassword['password']='School18';
+expect(!isset(RegistrationValidator::validate($minimumPassword)['password']),'Eight-character password was rejected');
+$shortPassword=$valid;$shortPassword['password']='School1';
+expect(isset(RegistrationValidator::validate($shortPassword)['password']),'Seven-character password was accepted');
+
 $normalized=RegistrationValidator::normalize([
     'email'=>'  Admin@Example.EDU  ','first_name'=>'  Nomsa  ','school_registration'=>'  EDU-42  ','password'=>'  keep surrounding spaces  ',
 ]);

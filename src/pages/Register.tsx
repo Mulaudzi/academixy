@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { api, ApiError } from "@/lib/api";
 import { schoolTypeLabels, schoolTypes, type SchoolType } from "@/lib/schoolProfile";
-import { validateRegistrationField, validateRegistrationPassword } from "@/lib/registrationValidation";
+import { REGISTRATION_PASSWORD_MIN_LENGTH, validateRegistrationField, validateRegistrationPassword } from "@/lib/registrationValidation";
 import { AcademixyIcon } from "@/components/brand/AcademixyBrand";
 
 type RegistrationType = "individual" | "group" | null;
@@ -527,6 +527,8 @@ const Register = () => {
                     <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                     <Input
                       type={showPassword ? "text" : "password"}
+                      minLength={REGISTRATION_PASSWORD_MIN_LENGTH}
+                      maxLength={1024}
                       value={formData.password}
                       onChange={(e) => handleInputChange("password", e.target.value)}
                       placeholder="••••••••"
@@ -551,6 +553,8 @@ const Register = () => {
                     <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                     <Input
                       type={showConfirmPassword ? "text" : "password"}
+                      minLength={REGISTRATION_PASSWORD_MIN_LENGTH}
+                      maxLength={1024}
                       value={formData.confirmPassword}
                       onChange={(e) => handleInputChange("confirmPassword", e.target.value)}
                       placeholder="••••••••"
