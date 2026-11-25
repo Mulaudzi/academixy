@@ -6,7 +6,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const base = (process.env.ACADEMIXY_TEST_BASE || 'http://127.0.0.1:8090') + '/api';
 const mailDirectory = process.env.ACADEMIXY_MAIL_DIR || root + 'storage/local/mail';
 const results = [];
-const tag = 'REG' + Date.now().toString(36);
+const tag = 'reg' + Date.now().toString(36);
 const schoolTypes = { essential: 'primary', prestige: 'combined', legacy: 'university' };
 
 async function post(path, body) {
