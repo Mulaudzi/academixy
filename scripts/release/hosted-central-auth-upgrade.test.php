@@ -42,10 +42,14 @@ $payload = [
 $sort = function(mixed $item) use (&$sort): mixed { if(!is_array($item))return $item;if(!array_is_list($item))ksort($item,SORT_STRING);foreach($item as $key=>$value)$item[$key]=$sort($value);return $item; };
 $canonical = json_encode($sort($payload), JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
 $signature = rtrim(strtr(base64_encode(hash_hmac('sha256',$canonical,$secret,true)), '+/', '-_'), '=');
+$ledgerBefore=(int)$db->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn();
+$inspection=HostedCanonicalUpgrade::inspectAdmission($db,['payload'=>$payload,'signature'=>$signature],$secret);
+$inspectionPassed=$inspection['status']==='PREFLIGHT_PASSED_NO_WRITES'&&(int)$db->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn()===$ledgerBefore;
 $result = HostedCanonicalUpgrade::execute($db, ['payload'=>$payload,'signature'=>$signature], $secret, $receiptDirectory);
 
 $checks = [];
 $check = function(string $name, bool $passed) use (&$checks): void { if(!$passed)throw new RuntimeException($name);$checks[]=$name; };
+$check('read-only hosted upgrade preflight passes without changing the ledger',$inspectionPassed);
 $check('exact eleven-version upgrade applied', count($result['migrations'])===11);
 $check('upgrade reached central identity and stopped before school roles', (int)$db->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn()===23 && !(bool)$db->query("SELECT 1 FROM schema_migrations WHERE version='20261124_school_roles'")->fetchColumn());
 $check('existing school preserved', (int)$db->query("SELECT COUNT(*) FROM schools WHERE registration_number='REG-UPGRADE-001'")->fetchColumn()===1);

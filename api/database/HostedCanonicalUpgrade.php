@@ -14,6 +14,27 @@ final class HostedCanonicalUpgrade
 {
     public const OPERATION = 'academixy-hosted-canonical-prefix-upgrade-v1';
 
+    /** Validate the admission, exact ledger, sources and migration preflights
+     * without creating a receipt or changing the database. */
+    public static function inspectAdmission(PDO $db, array $envelope, string $admissionSecret): array
+    {
+        $payload = self::verifyAdmission($db, $envelope, $admissionSecret);
+        $manifest = CanonicalMigrator::manifest();
+        $targetIndex = self::targetIndex($manifest, (string)$payload['through_version']);
+        if ((int)$payload['from_count'] < 1 || (int)$payload['from_count'] >= $targetIndex + 1) {
+            throw new RuntimeException('Invalid hosted upgrade prefix range');
+        }
+        $before = self::preflight($db, $manifest, (int)$payload['from_count'], $targetIndex);
+        return [
+            'status' => 'PREFLIGHT_PASSED_NO_WRITES',
+            'admission_id' => $payload['admission_id'],
+            'from_count' => $payload['from_count'],
+            'through_version' => $payload['through_version'],
+            'schema_fingerprint' => $before['schema_fingerprint'],
+            'rows_fingerprint' => $before['rows_fingerprint'],
+        ];
+    }
+
     public static function execute(PDO $db, array $envelope, string $admissionSecret, string $receiptDirectory): array
     {
         $payload = self::verifyAdmission($db, $envelope, $admissionSecret);
