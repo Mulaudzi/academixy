@@ -43,6 +43,10 @@ def canonical(value: object) -> bytes:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode()
 
 
+def iso_seconds(value: datetime.datetime) -> str:
+    return value.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def patch_index(original: bytes, path: str) -> bytes:
     anchor = "require_once __DIR__ . '/config/environment.php';"
     text = original.decode("utf-8")
@@ -99,7 +103,7 @@ def main() -> int:
         payload = {
             "operation": "academixy-hosted-canonical-prefix-upgrade-v1",
             "admission_id": str(uuid.uuid4()),
-            "issued_at": now.isoformat(), "not_before": (now - datetime.timedelta(seconds=5)).isoformat(), "expires_at": (now + datetime.timedelta(minutes=5)).isoformat(),
+            "issued_at": iso_seconds(now), "not_before": iso_seconds(now - datetime.timedelta(seconds=5)), "expires_at": iso_seconds(now + datetime.timedelta(minutes=5)),
             "database_sha256": sha(env["DB_NAME"].encode()),
             "manifest_sha256": sha((ROOT / "api/database/canonical-manifest.json").read_bytes()),
             "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),

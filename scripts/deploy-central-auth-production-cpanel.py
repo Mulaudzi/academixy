@@ -52,6 +52,10 @@ def canonical_json(value: object) -> bytes:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode()
 
 
+def iso_seconds(value: datetime.datetime) -> str:
+    return value.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def get_file(panel: CPanel, directory: str, filename: str) -> bytes:
     value = panel.call("Fileman", "get_file_content", {"dir": directory, "file": filename})
     if not isinstance(value, dict) or not isinstance(value.get("content"), str):
@@ -305,9 +309,9 @@ def main() -> int:
         payload = {
             "operation": "academixy-hosted-canonical-prefix-upgrade-v1",
             "admission_id": admission_id,
-            "issued_at": now.isoformat(),
-            "not_before": (now - datetime.timedelta(seconds=5)).isoformat(),
-            "expires_at": (now + datetime.timedelta(minutes=5)).isoformat(),
+            "issued_at": iso_seconds(now),
+            "not_before": iso_seconds(now - datetime.timedelta(seconds=5)),
+            "expires_at": iso_seconds(now + datetime.timedelta(minutes=5)),
             "database_sha256": sha(database_name.encode()),
             "manifest_sha256": migration_manifest_hash,
             "source_commit": source_commit,
