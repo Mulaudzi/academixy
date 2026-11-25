@@ -49,11 +49,11 @@ await test('Malformed and password-bearing CSV files are rejected',async()=>{
 });
 
 const fixtures={
- students:{email:`student.${tag}@example.test`,csv:`first_name,last_name,email,grade\nStudent,${tag},student.${tag}@example.test,Grade 8\n`},
- teachers:{email:`teacher.${tag}@example.test`,csv:`first_name,last_name,email,qualification\nTeacher,${tag},teacher.${tag}@example.test,BEd\n`},
- parents:{email:`parent.${tag}@example.test`,csv:`first_name,last_name,email,occupation\nParent,${tag},parent.${tag}@example.test,Engineer\n`},
- staff:{email:`staff.${tag}@example.test`,csv:`first_name,last_name,email,department,position\nStaff,${tag},staff.${tag}@example.test,Operations,Coordinator\n`},
- drivers:{email:`driver.${tag}@example.test`,csv:`first_name,last_name,email,phone,license_number,license_class,license_expiry_date,emergency_contact_name,emergency_contact_phone,employment_date,years_experience\nDriver,${tag},driver.${tag}@example.test,+27820000003,IMPORT-${tag},C,2030-12-31,Synthetic Contact,+27820000004,2026-11-21,5\n`},
+ students:{email:`student.${tag}@example.test`,csv:`first_name,last_name,email,grade\nStudent,Synthetic,student.${tag}@example.test,Grade 8\n`},
+ teachers:{email:`teacher.${tag}@example.test`,csv:`first_name,last_name,email,qualification\nTeacher,Synthetic,teacher.${tag}@example.test,BEd\n`},
+ parents:{email:`parent.${tag}@example.test`,csv:`first_name,last_name,email,occupation\nParent,Synthetic,parent.${tag}@example.test,Engineer\n`},
+ staff:{email:`staff.${tag}@example.test`,csv:`first_name,last_name,email,department,position\nStaff,Synthetic,staff.${tag}@example.test,Operations,Coordinator\n`},
+ drivers:{email:`driver.${tag}@example.test`,csv:`first_name,last_name,email,phone,license_number,license_class,license_expiry_date,emergency_contact_name,emergency_contact_phone,employment_date,years_experience\nDriver,Synthetic,driver.${tag}@example.test,+27820000003,IMPORT-${tag},C,2030-12-31,Synthetic Contact,+27820000004,2026-11-21,5\n`},
 };
 
 for(const[resource,fixture]of Object.entries(fixtures))await test(resource+' preview, concurrent commit, replay recovery and API readback',async()=>{
