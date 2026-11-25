@@ -6,6 +6,7 @@ require_once __DIR__.'/../config/config.php';
 require_once __DIR__.'/../middleware/AuthMiddleware.php';
 require_once __DIR__.'/../services/ApiResponse.php';
 require_once __DIR__.'/../services/CentralIdentityService.php';
+require_once __DIR__.'/../services/CentralIdentityLinkService.php';
 
 final class CentralAuthController
 {
@@ -13,30 +14,44 @@ final class CentralAuthController
 
     public function start(array $params = []): never
     {
-        $this->session();
-        $verifier = self::opaque(48);
-        $state = self::opaque(32);
         $screenHint = (($params['screen_hint'] ?? '') === 'signup') ? 'signup' : 'login';
         $prompt = (($params['prompt'] ?? '') === 'login') ? 'login' : '';
-        $pending = ['verifier'=>$verifier,'state'=>$state,'created_at'=>time()];
-        $_SESSION['academixy_oauth'] = $pending;
-        $this->storeFlowCookie($pending);
-        $query = http_build_query([
-            'client_id'=>(string)(getenv('AUTH_CLIENT_ID') ?: 'academixy-web'),
-            'redirect_uri'=>$this->redirectUri(),
-            'response_type'=>'code',
-            'scope'=>'openid profile email',
-            'account_type'=>'customer',
-            'screen_hint'=>$screenHint,
-            'prompt'=>$prompt,
-            'state'=>$state,
-            'nonce'=>self::opaque(24),
-            'code_challenge'=>self::opaqueHash($verifier),
-            'code_challenge_method'=>'S256',
-        ], '', '&', PHP_QUERY_RFC3986);
+        $pending = $this->beginFlow(['mode'=>'signin']);
         header('Cache-Control: no-store');
-        header('Location: '.CentralIdentityService::issuer().'/oauth/authorize?'.$query, true, 302);
+        header('Location: '.$this->authorizationUrl($pending,$screenHint,$prompt), true, 302);
         exit;
+    }
+
+    public function linkStart(): array
+    {
+        $actor = AuthMiddleware::authenticate();
+        $db = getDB();
+        $query = $db->prepare('SELECT id,email,school_id,status,email_verified_at,identity_issuer,identity_subject,session_version FROM users WHERE id=? LIMIT 1');
+        $query->execute([(int)$actor['user_id']]);
+        $user = $query->fetch(PDO::FETCH_ASSOC);
+        if (!$user || $user['status'] !== 'active' || empty($user['email_verified_at']) || (int)$user['school_id'] !== (int)$actor['school_id']) {
+            return ApiResponse::error('An active verified Academixy account is required', 403);
+        }
+        if (!empty($user['identity_subject'])) {
+            return ApiResponse::success(['linked'=>true,'issuer'=>(string)$user['identity_issuer']], 'IEOSUIA Auth is already linked');
+        }
+        $pending = $this->beginFlow([
+            'mode'=>'link', 'user_id'=>(int)$user['id'], 'school_id'=>(int)$user['school_id'],
+            'session_version'=>(int)$user['session_version'], 'email'=>strtolower((string)$user['email']),
+        ]);
+        return ApiResponse::success(['linked'=>false,'authorization_url'=>$this->authorizationUrl($pending,'login','login')], 'Continue with IEOSUIA Auth');
+    }
+
+    public function status(): array
+    {
+        $actor = AuthMiddleware::authenticate();
+        $query = getDB()->prepare('SELECT identity_issuer,identity_subject FROM users WHERE id=? LIMIT 1');
+        $query->execute([(int)$actor['user_id']]);
+        $user = $query->fetch(PDO::FETCH_ASSOC);
+        return ApiResponse::success([
+            'linked'=>!empty($user['identity_subject']),
+            'issuer'=>!empty($user['identity_subject'])?(string)$user['identity_issuer']:null,
+        ], 'IEOSUIA Auth status retrieved');
     }
 
     public function callback(array $params = []): never
@@ -60,6 +75,8 @@ final class CentralAuthController
         $profile = $this->request('/oauth/userinfo', null, (string)($tokens['access_token'] ?? ''));
         try { CentralIdentityService::assertProfile($profile); }
         catch (Throwable) { $this->fail('identity_not_allowed'); }
+
+        if (($pending['mode'] ?? 'signin') === 'link') $this->completeLink($pending, $profile);
 
         $db = getDB();
         $subject = (string)$profile['sub'];
@@ -114,6 +131,38 @@ final class CentralAuthController
         $data = is_string($body) ? json_decode($body, true) : null;
         if ($status < 200 || $status >= 300 || !is_array($data)) $this->fail('provider_unavailable');
         return $data;
+    }
+
+    private function beginFlow(array $context): array
+    {
+        $this->session();
+        $pending = array_merge($context, ['verifier'=>self::opaque(48),'state'=>self::opaque(32),'created_at'=>time()]);
+        $_SESSION['academixy_oauth'] = $pending;
+        $this->storeFlowCookie($pending);
+        return $pending;
+    }
+
+    private function authorizationUrl(array $pending, string $screenHint, string $prompt): string
+    {
+        $query = http_build_query([
+            'client_id'=>(string)(getenv('AUTH_CLIENT_ID') ?: 'academixy-web'),
+            'redirect_uri'=>$this->redirectUri(), 'response_type'=>'code', 'scope'=>'openid profile email',
+            'account_type'=>'customer', 'screen_hint'=>$screenHint, 'prompt'=>$prompt,
+            'state'=>$pending['state'], 'nonce'=>self::opaque(24),
+            'code_challenge'=>self::opaqueHash((string)$pending['verifier']), 'code_challenge_method'=>'S256',
+        ], '', '&', PHP_QUERY_RFC3986);
+        return CentralIdentityService::issuer().'/oauth/authorize?'.$query;
+    }
+
+    private function completeLink(array $pending, array $profile): never
+    {
+        try {
+            CentralIdentityLinkService::link(getDB(), $pending, $profile);
+        } catch (Throwable $error) {
+            $this->fail($error instanceof DomainException ? $error->getMessage() : 'link_failed');
+        }
+        header('Location: '.$this->frontend().'/settings?tab=account&central=linked', true, 302);
+        exit;
     }
 
     private function session(): void

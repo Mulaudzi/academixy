@@ -90,6 +90,8 @@ function handleRoute($method, $uri, $params) {
         'GET:auth/ieosuia/start' => fn($p) => (new CentralAuthController())->start($p),
         'GET:auth/ieosuia/callback' => fn($p) => (new CentralAuthController())->callback($p),
         'GET:auth/ieosuia/signup-profile' => fn($p) => (new CentralAuthController())->signupProfile(),
+        'POST:auth/ieosuia/link-start' => fn($p) => (new CentralAuthController())->linkStart(),
+        'GET:auth/ieosuia/status' => fn($p) => (new CentralAuthController())->status(),
         'POST:integrations/invoices/start' => fn($p) => (new InvoicesIntegrationController())->start($p),
         'GET:integrations/invoices/callback' => fn($p) => (new InvoicesIntegrationController())->callback($p),
         'GET:integrations/invoices/status' => fn($p) => (new InvoicesIntegrationController())->status(),

@@ -19,6 +19,8 @@ import {
   X,
   Check,
   AlertCircle,
+  ShieldCheck,
+  Link as LinkIcon,
 } from "lucide-react";
 import api, {ApiError} from "@/lib/api";
 
@@ -49,6 +51,8 @@ export const UserAccountSettings = () => {
   const [photoUncertain, setPhotoUncertain] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
+  const [centralStatus, setCentralStatus] = useState<'loading'|'linked'|'unlinked'|'error'>('loading');
+  const [linkingCentral, setLinkingCentral] = useState(false);
 
   const [profile, setProfile] = useState<UserProfile>({
     first_name: user?.first_name || "",
@@ -101,6 +105,15 @@ export const UserAccountSettings = () => {
     void fetchUserProfile();
     return () => readerRef.current?.abort();
   }, [fetchUserProfile]);
+  useEffect(() => {
+    if (!userId) return;
+    const lease=begin('central-status');setCentralStatus('loading');
+    void api.request<{linked:boolean;issuer:string|null}>('/auth/ieosuia/status',{signal:lease.signal})
+      .then(response=>{if(lease.current())setCentralStatus(response.data.linked?'linked':'unlinked');})
+      .catch(()=>{if(lease.current())setCentralStatus('error');})
+      .finally(()=>lease.finish());
+    return ()=>lease.cancel();
+  },[userId,begin]);
   useEffect(() => () => { if (previewImage.startsWith('blob:')) URL.revokeObjectURL(previewImage); }, [previewImage]);
 
   const handleImageSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -225,6 +238,23 @@ export const UserAccountSettings = () => {
     }
   };
 
+  const linkCentralAuth = async () => {
+    if(linkingCentral||centralStatus==='linked')return;
+    const lease=begin('central-link');setLinkingCentral(true);
+    try{
+      const response=await api.request<{linked:boolean;issuer?:string;authorization_url?:string}>('/auth/ieosuia/link-start',{method:'POST',signal:lease.signal});
+      if(!lease.current())return;
+      if(response.data.linked){setCentralStatus('linked');return;}
+      if(!response.data.authorization_url)throw new Error('IEOSUIA Auth did not return a secure continuation URL.');
+      const target=new URL(response.data.authorization_url,window.location.origin);
+      const local=window.location.hostname==='127.0.0.1'||window.location.hostname==='localhost';
+      const allowed=target.origin==='https://auth.ieosuia.com'||(local&&['127.0.0.1','localhost'].includes(target.hostname));
+      if(!allowed)throw new Error('The IEOSUIA Auth continuation URL was refused.');
+      window.location.assign(target.toString());
+    }catch(error){if(lease.current())toast.error(error instanceof Error?error.message:'Unable to start IEOSUIA Auth linking');}
+    finally{if(lease.current())setLinkingCentral(false);lease.finish();}
+  };
+
   const getInitials = () => {
     return `${profile.first_name?.[0] || "U"}${profile.last_name?.[0] || "A"}`.toUpperCase();
   };
@@ -249,6 +279,16 @@ export const UserAccountSettings = () => {
 
   return (
     <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5"/>IEOSUIA Auth</CardTitle>
+          <CardDescription>Use one verified identity to sign in to Academixy and other authorized IEOSUIA applications.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div><Badge variant={centralStatus==='linked'?'default':'secondary'}>{centralStatus==='loading'?'Checking…':centralStatus==='linked'?'Connected':centralStatus==='error'?'Status unavailable':'Not connected'}</Badge><p className="mt-2 text-sm text-muted-foreground">Your school roles and permissions remain managed by Academixy.</p></div>
+          {centralStatus!=='linked'&&<Button type="button" variant="outline" disabled={linkingCentral||centralStatus==='loading'} onClick={()=>void linkCentralAuth()}><LinkIcon className="mr-2 h-4 w-4"/>{linkingCentral?'Opening secure sign-in…':'Connect IEOSUIA Auth'}</Button>}
+        </CardContent>
+      </Card>
       {/* Profile Picture Card */}
       <Card>
         <CardHeader>
