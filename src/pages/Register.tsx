@@ -112,6 +112,10 @@ const Register = () => {
     return () => controller.abort();
   }, [centralMode, toast]);
 
+  useEffect(() => {
+    if (!centralMode) window.location.replace('/api/auth/ieosuia/start?screen_hint=signup');
+  }, [centralMode]);
+
   const handleInputChange = (field: keyof FormData, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
     // Clear error for this field
@@ -291,6 +295,17 @@ const Register = () => {
     }
   };
 
+  if (!centralMode) return (
+    <main className="min-h-screen grid place-items-center bg-gradient-to-b from-stone-50 via-white to-stone-50/80 p-6">
+      <section className="w-full max-w-md rounded-xl border bg-card p-8 text-center shadow-sm">
+        <AcademixyIcon className="mx-auto mb-4 h-14 w-14" decorative />
+        <h1 className="font-display text-2xl font-bold">Continue with IEOSUIA Auth</h1>
+        <p className="mt-3 text-sm text-muted-foreground">Academixy uses one verified IEOSUIA identity. You will return here to complete your school profile.</p>
+        <Button asChild className="mt-6 w-full"><a href="/api/auth/ieosuia/start?screen_hint=signup">Continue securely <ArrowRight className="ml-2 h-4 w-4" /></a></Button>
+      </section>
+    </main>
+  );
+
   return (
     <div className="min-h-screen flex bg-gradient-to-b from-stone-50 via-white to-stone-50/80">
       {/* Left Side - Brand & Progress */}
@@ -368,10 +383,6 @@ const Register = () => {
             <span className="font-display text-xl font-bold text-foreground">Academixy</span>
           </Link>
 
-          {!centralMode && <div className="mb-6 rounded-xl border border-primary/20 bg-primary/5 p-4">
-            <p className="mb-3 text-sm text-muted-foreground">Use one verified identity across Academixy, IEOSUIA Invoices, SMS and QR.</p>
-            <Button asChild className="w-full"><a href="/api/auth/ieosuia/start?screen_hint=signup">Create account with IEOSUIA Auth <ArrowRight className="ml-2 h-4 w-4" /></a></Button>
-          </div>}
           {centralMode && <div className="mb-6 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900">Your verified IEOSUIA identity is connected. Complete only the school details below; Academixy will not ask for another password.</div>}
 
           {/* Type Selection */}

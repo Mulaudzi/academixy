@@ -77,11 +77,11 @@ export function Navbar() {
                 Sign In
               </Button>
             </Link>
-            <Link to="/register">
+            <a href="/api/auth/ieosuia/start?screen_hint=signup">
               <Button variant="gold" size="default">
                 Sign Up
               </Button>
-            </Link>
+            </a>
           </div>
 
           {/* Mobile Menu Button */}
@@ -120,11 +120,11 @@ export function Navbar() {
                     Sign In
                   </Button>
                 </Link>
-                <Link to="/register" className="block">
+                <a href="/api/auth/ieosuia/start?screen_hint=signup" className="block">
                   <Button variant="gold" className="w-full">
                     Sign Up
                   </Button>
-                </Link>
+                </a>
               </div>
             </div>
           </motion.div>

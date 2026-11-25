@@ -160,9 +160,9 @@ const Login = () => {
           <div className="mt-8 pt-8 border-t border-border space-y-4">
             <p className="text-center text-sm text-muted-foreground font-body">
               Don't have an account?{" "}
-              <Link to="/register" className="text-primary hover:text-primary-light font-medium transition-colors">
+              <a href="/api/auth/ieosuia/start?screen_hint=signup" className="text-primary hover:text-primary-light font-medium transition-colors">
                 Sign up here
-              </Link>
+              </a>
             </p>
             <Link to="/" className="text-center block text-sm text-muted-foreground hover:text-foreground transition-colors font-body">
               ← Back to home

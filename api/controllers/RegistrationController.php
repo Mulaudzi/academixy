@@ -27,6 +27,11 @@ class RegistrationController {
             // 1. VALIDATION
             // ========================================
             $centralIdentity = CentralIdentityService::pendingSignup($this->db);
+            if (!$centralIdentity && getenv('APP_ENV') !== 'local') {
+                return ApiResponse::error('Start registration with IEOSUIA Auth.', 403, [
+                    'start_url' => '/api/auth/ieosuia/start?screen_hint=signup',
+                ]);
+            }
             if($centralIdentity){
                 $data['email']=(string)$centralIdentity['email'];
                 $parts=preg_split('/\s+/',trim((string)$centralIdentity['display_name']),2)?:[];

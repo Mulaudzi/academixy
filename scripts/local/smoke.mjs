@@ -47,6 +47,20 @@ await check('Local mail captured without provider delivery', async () => {
   const files = await readdir(root + 'storage/local/mail');
   assert.ok(files.some(file => file.endsWith('.json')));
 });
+await check('Public signup entry points use Central Auth', async () => {
+  const browser = await chromium.launch({ channel: 'msedge', headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+    await page.goto(base + '/');
+    assert.ok(await page.locator('a[href="/api/auth/ieosuia/start?screen_hint=signup"]').count() >= 2);
+    await page.goto(base + '/login');
+    assert.equal(await page.getByRole('link', { name: 'Sign up here', exact: true }).getAttribute('href'), '/api/auth/ieosuia/start?screen_hint=signup');
+    const centralStart = page.waitForRequest(request => new URL(request.url()).pathname === '/api/auth/ieosuia/start' && new URL(request.url()).searchParams.get('screen_hint') === 'signup');
+    await page.goto(base + '/register').catch(() => {});
+    await centralStart;
+  } finally { await browser.close(); }
+});
 await check('Browser login through local API and proxy', async () => {
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
   try {
