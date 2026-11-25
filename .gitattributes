@@ -43,3 +43,6 @@ api/database/migrations/20261122_school_registration_identity.php text eol=lf
 api/database/canonical-pre-school-registration-identity-manifest.json text eol=lf
 api/database/migrations/20261122_workbook_imports.php text eol=lf
 api/database/canonical-pre-workbook-import-manifest.json text eol=lf
+api/database/migrations/20261124_central_identity.php text eol=lf
+api/database/migrations/20261124_school_roles.php text eol=lf
+api/database/migrations/20261124_invoice_integration.php text eol=lf
