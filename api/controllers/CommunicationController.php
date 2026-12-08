@@ -10,10 +10,10 @@ require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/ProviderDisableGuard.php';
 require_once __DIR__ . '/../services/MessageTemplateValidator.php';
-require_once __DIR__ . '/../config/email.php';
 
 class CommunicationController {
     private $db;
+    private ?bool $legacyTemplateCode = null;
 
     public function __construct() {
         $this->db = getDB();
@@ -21,8 +21,9 @@ class CommunicationController {
 
     // Templates
     public function getTemplates() {
-        $actor=RBACMiddleware::requirePermission('templates.view');
-        $sql = "SELECT id,template_code AS entity_code,name,type,category,subject,content,content AS body,variables AS placeholders,IF(is_active,'active','inactive') AS status,created_at FROM message_templates WHERE school_id = ? ORDER BY name";
+        $actor=RBACMiddleware::requireSchoolPermission('templates.view');
+        $code = $this->hasLegacyTemplateCode() ? ',template_code AS entity_code' : '';
+        $sql = "SELECT id{$code},name,type,category,subject,content,content AS body,variables AS placeholders,IF(is_active,'active','inactive') AS status,created_at FROM message_templates WHERE school_id = ? ORDER BY name";
         $stmt = $this->db->prepare($sql);
         $stmt->execute([$actor['school_id']]);
         $templates = $stmt->fetchAll(\PDO::FETCH_ASSOC);
@@ -35,16 +36,16 @@ class CommunicationController {
     }
 
     public function createTemplate($data) {
-        $actor=RBACMiddleware::requirePermission('templates.create');
+        $actor=RBACMiddleware::requireSchoolPermission('templates.create', true);
         $validated=$this->validateTemplate($data);if(isset($validated['error']))return $this->error($validated['error'],422);
 
-        $sql = "INSERT INTO message_templates (school_id, name, type, category, subject, content, variables, is_active, created_by, template_code)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-        
-        $stmt = $this->db->prepare($sql);
+        $legacyCode = $this->hasLegacyTemplateCode();
+        $column = $legacyCode ? ', template_code' : '';
+        $value = $legacyCode ? ', ?' : '';
+        $sql = "INSERT INTO message_templates (school_id, name, type, category, subject, content, variables, is_active, created_by{$column})
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?{$value})";
         $variables = json_encode($validated['variables'],JSON_THROW_ON_ERROR);
-        $templateCode = $this->generateCode();
-        $stmt->execute([
+        $params = [
             $actor['school_id'],
             $validated['name'],
             $validated['type'],
@@ -54,27 +55,38 @@ class CommunicationController {
             $variables,
             $validated['status']==='active'?1:0,
             $actor['user_id'],
-            $templateCode
-        ]);
+        ];
+        if ($legacyCode) $params[] = $this->generateCode();
+        $this->db->prepare($sql)->execute($params);
 
         return ApiResponse::wrap(['id' => $this->db->lastInsertId()], 'Template created');
     }
 
+    private function hasLegacyTemplateCode(): bool
+    {
+        if ($this->legacyTemplateCode === null) {
+            $query = $this->db->query("SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE()
+                AND table_name='message_templates' AND column_name='template_code'");
+            $this->legacyTemplateCode = (bool)$query->fetchColumn();
+        }
+        return $this->legacyTemplateCode;
+    }
+
     public function updateTemplate($id,$data) {
-        $actor=RBACMiddleware::requirePermission('templates.update');$validated=$this->validateTemplate($data);if(isset($validated['error']))return $this->error($validated['error'],422);
+        $actor=RBACMiddleware::requireSchoolPermission('templates.update', true);$validated=$this->validateTemplate($data);if(isset($validated['error']))return $this->error($validated['error'],422);
         $q=$this->db->prepare('UPDATE message_templates SET name=?,type=?,category=?,subject=?,content=?,variables=?,is_active=?,updated_at=NOW() WHERE id=? AND school_id=?');
         $q->execute([$validated['name'],$validated['type'],$validated['category'],$validated['subject'],$validated['content'],json_encode($validated['variables'],JSON_THROW_ON_ERROR),$validated['status']==='active'?1:0,$id,$actor['school_id']]);
         return $q->rowCount()?ApiResponse::success(['id'=>(int)$id],'Template updated'):$this->error('Template not found',404);
     }
 
     public function deleteTemplate($id) {
-        $actor=RBACMiddleware::requirePermission('templates.delete');$q=$this->db->prepare('DELETE FROM message_templates WHERE id=? AND school_id=?');$q->execute([$id,$actor['school_id']]);
+        $actor=RBACMiddleware::requireSchoolPermission('templates.delete', true);$q=$this->db->prepare('DELETE FROM message_templates WHERE id=? AND school_id=?');$q->execute([$id,$actor['school_id']]);
         return $q->rowCount()?ApiResponse::success(null,'Template deleted'):$this->error('Template not found',404);
     }
 
-    public function placeholderCatalog() {RBACMiddleware::requirePermission('templates.view');return ApiResponse::success(array_map(fn($name)=>['name'=>$name,'token'=>'{'.$name.'}'],$this->placeholderNames()));}
+    public function placeholderCatalog() {RBACMiddleware::requireSchoolPermission('templates.view');return ApiResponse::success(array_map(fn($name)=>['name'=>$name,'token'=>'{'.$name.'}'],$this->placeholderNames()));}
 
-    public function deliveryStatus() {RBACMiddleware::requirePermission('communication.view');return ApiResponse::success(ProviderDisableGuard::deliveryReadiness());}
+    public function deliveryStatus() {RBACMiddleware::requireSchoolPermission('communication.view');return ApiResponse::success(ProviderDisableGuard::deliveryReadiness());}
 
     private function placeholderNames(): array {return MessageTemplateValidator::placeholders();}
 
@@ -84,7 +96,7 @@ class CommunicationController {
 
     // Get school-owned, contact-consented recipient options.
     public function getRecipientOptions($params = []) {
-        $user = RBACMiddleware::requirePermission('campaigns.send');
+        $user = RBACMiddleware::requireSchoolPermission('campaigns.send');
         $schoolId = (int)$user['school_id'];
         
         $classesSql = "SELECT c.id, c.name, c.grade, COUNT(contacts.id) as student_count
@@ -404,6 +416,7 @@ class CommunicationController {
             }
         } elseif (ProviderDisableGuard::channelReady('email') && !empty($recipient['email'])) {
             try {
+                require_once __DIR__ . '/../config/email.php';
                 $result = getEmailService()->send($recipient['email'], $processedSubject, nl2br(htmlspecialchars($processedBody, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')));
                 $status = !empty($result['success']) && !empty($result['delivered']) ? 'sent' : 'failed';
                 $errorMessage = $status === 'sent' ? null : 'SMTP delivery failed';
@@ -453,7 +466,7 @@ class CommunicationController {
 
     // Logs
     public function getSmsLogs($params = []) {
-        $user = RBACMiddleware::requirePermission('communication.view');
+        $user = RBACMiddleware::requireSchoolPermission('communication.view');
         
         $page = max(1, isset($params['page']) ? (int)$params['page'] : 1);
         $limit = max(1, isset($params['limit']) ? min((int)$params['limit'], 100) : 50);
@@ -478,7 +491,7 @@ class CommunicationController {
     }
 
     public function getEmailLogs($params = []) {
-        $user = RBACMiddleware::requirePermission('communication.view');
+        $user = RBACMiddleware::requireSchoolPermission('communication.view');
         
         $page = max(1, isset($params['page']) ? (int)$params['page'] : 1);
         $limit = max(1, isset($params['limit']) ? min((int)$params['limit'], 100) : 50);

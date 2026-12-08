@@ -6,7 +6,7 @@ const config={
   "title": "Admissions",
   "endpoint": "/admissions",
   "editRoles": [] as string[],
-  "createRoles": ["admin", "master", "developer", "owner"],
+
   "fields": [
     {
       "key": "first_name",

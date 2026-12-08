@@ -31,9 +31,14 @@ class DriverController {
             $limit = min(100, max(1, intval($params['limit'] ?? 50)));
             $offset = ($page - 1) * $limit;
 
-            // Get total count
-            $countStmt = $this->db->prepare("SELECT COUNT(*) as total FROM drivers WHERE school_id = ?");
-            $countStmt->execute([$schoolId]);
+            $scope = 'd.school_id=?';
+            $bindings = [(int)$schoolId];
+            if ($payload['role'] === ROLE_DRIVER) {
+                $scope .= ' AND d.user_id=?';
+                $bindings[] = (int)$payload['user_id'];
+            }
+            $countStmt = $this->db->prepare("SELECT COUNT(*) as total FROM drivers d WHERE {$scope}");
+            $countStmt->execute($bindings);
             $total = $countStmt->fetch()['total'] ?? 0;
 
             // Get drivers
@@ -41,12 +46,11 @@ class DriverController {
                 SELECT d.*, u.first_name, u.last_name, u.email, u.phone
                 FROM drivers d
                 JOIN users u ON d.user_id = u.id
-                WHERE d.school_id = ?
-                " . ($payload['role']==='driver'?' AND d.user_id='.(int)$payload['user_id']:'') . "
+                WHERE {$scope}
                 ORDER BY u.first_name ASC
                 LIMIT ? OFFSET ?
             ");
-            $stmt->execute([$schoolId, $limit, $offset]);
+            $stmt->execute([...$bindings, $limit, $offset]);
             $drivers = $stmt->fetchAll();
 
             return ApiResponse::paginated(

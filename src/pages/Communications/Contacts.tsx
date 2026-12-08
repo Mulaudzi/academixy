@@ -1,7 +1,10 @@
+import { canAct } from '@/config/navigationAccess';
+import { useConfirmAction } from "@/components/ui/confirm-action";
 import React, { useState, useEffect, useCallback } from 'react';
 import { Plus, Trash2, Edit2, Upload, Search } from 'lucide-react';
 import { toast } from 'sonner';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
+import {SmsPortalLink} from '@/components/communications/SmsPortalLink';
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -41,12 +44,15 @@ interface ContactGroup {
 }
 
 export default function ContactsPage() {
+  const confirmAction = useConfirmAction();
   const {user}=useAuth();
+  const canManage=canAct(user,'contacts.manage');
   const terms=schoolTerminology(user?.school_type);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [groups, setGroups] = useState<ContactGroup[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError,setLoadError]=useState('');
+  const [contactsUnavailable,setContactsUnavailable]=useState(false);
   const [showModal, setShowModal] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showGroupModal,setShowGroupModal]=useState(false);
@@ -76,9 +82,15 @@ export default function ContactsPage() {
         api.get<{groups:ContactGroup[]}>('/contact-groups',{signal:lease.signal}),
       ]);
       if(!lease.current())return;
-      setContacts(contactsRes.data?.contacts||[]);setGroups(groupsRes.data?.groups||[]);
+      setContacts(contactsRes.data?.contacts||[]);setGroups(groupsRes.data?.groups||[]);setContactsUnavailable(false);
     } catch (error) {
-      if(lease.current()){console.error('Error fetching data:',error);setLoadError(error instanceof Error?error.message:'Unable to load contacts');}
+      if(lease.current()) {
+        setContacts([]);
+        setGroups([]);
+        const unavailable = error instanceof ApiError && error.status === 503;
+        setContactsUnavailable(unavailable);
+        setLoadError(unavailable ? 'School contacts are currently unavailable in Academixy. Use the SMS Portal to manage SMS contacts and campaigns.' : error instanceof Error ? error.message : 'Unable to load contacts');
+      }
     } finally {
       if(lease.current())setLoading(false);lease.finish();
     }
@@ -142,7 +154,7 @@ export default function ContactsPage() {
   };
 
   const handleDeleteContact = async (id: number) => {
-    if (confirm('Are you sure you want to delete this contact?')) {
+    if (await confirmAction({ title: 'Delete contact?', description: 'This removes the contact from the schoolâ€™s contact list.', action: 'Delete contact', destructive: true })) {
       try {
         await api.delete(`/contacts/${id}`);
         await fetchData();
@@ -163,7 +175,7 @@ export default function ContactsPage() {
       const response = await api.post<{imported: number; skipped: number}>('/contacts/import', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
-      alert(`Import completed: ${response.data?.imported} imported, ${response.data?.skipped} skipped`);
+      toast(`Import completed: ${response.data?.imported} imported, ${response.data?.skipped} skipped`);
       setShowImport(false);
       await fetchData();
     } catch (error) {
@@ -182,6 +194,19 @@ export default function ContactsPage() {
     );
   });
 
+  if (contactsUnavailable) {
+    return <DashboardLayout><section className="space-y-4">
+      <h1 className="text-3xl font-bold">Contacts</h1>
+      <div className="space-y-3 rounded-xl border bg-card p-4">
+        <p role="status">{loadError}</p>
+        <div className="flex flex-wrap gap-2">
+          <SmsPortalLink />
+          <Button variant="outline" disabled={loading} onClick={() => void fetchData()}>Retry school contacts</Button>
+        </div>
+      </div>
+    </section></DashboardLayout>;
+  }
+
   if (loading && contacts.length === 0) {
     return <PageLoadingFallback title="Contacts" />;
   }
@@ -196,20 +221,21 @@ export default function ContactsPage() {
             <h1 className="font-display text-3xl font-bold text-foreground">Contacts</h1>
             <p className="text-muted-foreground mt-1">Manage your school communication contacts</p>
           </div>
-          <div className="flex gap-3">
+          {canManage&&<div className="flex gap-3">
             <Button
               variant="outline"
-              onClick={() => setShowImport(true)}
+              disabled={loading} onClick={() => setShowImport(true)}
             >
               <Upload className="w-4 h-4 mr-2" /> Import CSV
             </Button>
             <Button
               variant="gold"
+              disabled={loading}
               onClick={openAddContact}
             >
               <Plus className="w-4 h-4 mr-2" /> Add Contact
             </Button>
-          </div>
+          </div>}
         </div>
         {loadError&&<div role="alert" className="flex items-center justify-between gap-4 rounded-lg border border-destructive/40 bg-destructive/5 p-4"><span>{loadError}</span><Button variant="outline" onClick={()=>void fetchData()}>Retry</Button></div>}
 
@@ -260,7 +286,7 @@ export default function ContactsPage() {
               {group.name} ({group.member_count})
             </Button>
           ))}
-          <Button variant="outline" onClick={()=>setShowGroupModal(true)} className="whitespace-nowrap"><Plus className="mr-2 h-4 w-4"/>New group</Button>
+          {canManage&&<Button variant="outline" disabled={loading} onClick={()=>setShowGroupModal(true)} className="whitespace-nowrap"><Plus className="mr-2 h-4 w-4"/>New group</Button>}
         </div>
 
         {/* Search & Filter */}
@@ -339,14 +365,14 @@ export default function ContactsPage() {
                       )}
                     </TableCell>
                     <TableCell className="text-right">
-                      <div className="flex justify-end gap-2">
+                      {canManage&&<div className="flex justify-end gap-2">
                         <Button size="sm" variant="ghost" onClick={() => openEditContact(contact)} title={contact.source_type && !['manual', 'external'].includes(contact.source_type) ? 'Edit from person profile' : 'Edit contact'}>
                           <Edit2 className="w-4 h-4" />
                         </Button>
                         <Button size="sm" variant="ghost" disabled={Boolean(contact.source_type && !['manual', 'external'].includes(contact.source_type))} onClick={() => handleDeleteContact(contact.id)} title={contact.source_type && !['manual', 'external'].includes(contact.source_type) ? 'Linked contacts cannot be deleted' : 'Delete contact'}>
                           <Trash2 className="w-4 h-4 text-destructive" />
                         </Button>
-                      </div>
+                      </div>}
                     </TableCell>
                   </TableRow>
                 ))

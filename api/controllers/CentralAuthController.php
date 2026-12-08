@@ -7,6 +7,7 @@ require_once __DIR__.'/../middleware/AuthMiddleware.php';
 require_once __DIR__.'/../services/ApiResponse.php';
 require_once __DIR__.'/../services/CentralIdentityService.php';
 require_once __DIR__.'/../services/CentralIdentityLinkService.php';
+require_once __DIR__.'/../services/SchoolInvitations.php';
 
 final class CentralAuthController
 {
@@ -15,10 +16,9 @@ final class CentralAuthController
     public function start(array $params = []): never
     {
         $screenHint = (($params['screen_hint'] ?? '') === 'signup') ? 'signup' : 'login';
-        $prompt = (($params['prompt'] ?? '') === 'login') ? 'login' : '';
         $pending = $this->beginFlow(['mode'=>'signin']);
         header('Cache-Control: no-store');
-        header('Location: '.$this->authorizationUrl($pending,$screenHint,$prompt), true, 302);
+        header('Location: '.$this->authorizationUrl($pending, $screenHint, 'login'), true, 302);
         exit;
     }
 
@@ -42,6 +42,47 @@ final class CentralAuthController
         return ApiResponse::success(['linked'=>false,'authorization_url'=>$this->authorizationUrl($pending,'login','login')], 'Continue with IEOSUIA Auth');
     }
 
+    public function sendSchoolInvitation(array $params): array
+    {
+        $actor = RBACMiddleware::requireSchoolPermission('users.edit', true);
+        if (!SchoolInvitations::enabled()) return ApiResponse::error('School invitation email is disabled.', 503);
+        if (empty($actor['central_login']['sub'])) return ApiResponse::error('Sign in through IEOSUIA before sending a school invitation.', 403);
+        require_once __DIR__.'/../config/email.php';
+        if (!EmailService::isConfigured()) return ApiResponse::error('Invitation email is unavailable.', 503);
+        try {
+            $invite = SchoolInvitations::issue(getDB(), (int)$actor['school_id'], (int)$actor['user_id'],
+                is_string($params['email'] ?? null) ? $params['email'] : '',
+                is_string($params['role'] ?? null) ? $params['role'] : '');
+        } catch (DomainException $error) {
+            return ApiResponse::error($error->getMessage(), $error->getCode());
+        }
+        $url = $this->frontend().'/join-school#'.$invite['token'];
+        $body = TransactionalEmail::render('School invitation', 'Join '.$invite['school_name'], [
+            'Your school has invited you to Academixy. Use the IEOSUIA account for this email address to join.',
+            'This invitation expires in two days.',
+        ], 'Open invitation', $url);
+        $result = EmailService::getInstance()->send($invite['email'], 'Your Academixy school invitation', $body);
+        if (empty($result['success'])) return ApiResponse::error('Invitation delivery could not be confirmed.', 502);
+        return ApiResponse::success(['captured'=>($result['transport'] ?? '') === 'synthetic-log'], 'Invitation submitted.');
+    }
+
+    public function startSchoolInvitation(array $params): never
+    {
+        $token = $params['invitation'] ?? null;
+        if (!SchoolInvitations::enabled() || !is_string($token) || !preg_match('/\A[a-f0-9]{64}\z/', $token)) {
+            $this->fail('invitation_invalid');
+        }
+        $hash = hash('sha256', $token);
+        $query = getDB()->prepare('SELECT 1 FROM school_invitations WHERE token_hash=? AND expires_at>NOW() AND accepted_at IS NULL');
+        $query->execute([$hash]);
+        if (!$query->fetchColumn()) $this->fail('invitation_invalid');
+        $pending = $this->beginFlow(['mode'=>'school_invitation','invitation_hash'=>$hash]);
+        header('Cache-Control: no-store');
+        $screen = ($params['signup'] ?? '') === '1' ? 'signup' : 'login';
+        header('Location: '.$this->authorizationUrl($pending, $screen, 'login'), true, 303);
+        exit;
+    }
+
     public function status(): array
     {
         $actor = AuthMiddleware::authenticate();
@@ -56,14 +97,12 @@ final class CentralAuthController
 
     public function callback(array $params = []): never
     {
-        $this->session();
-        $pending = is_array($_SESSION['academixy_oauth'] ?? null) ? $_SESSION['academixy_oauth'] : $this->readFlowCookie();
-        unset($_SESSION['academixy_oauth']);
-        $this->clearFlowCookie();
+        header('Cache-Control: no-store');
+        $state = $params['state'] ?? null;
+        $pending = is_string($state) ? $this->consumeFlow($state) : null;
         if (isset($params['error'])) $this->fail('provider_rejected');
-        if (!is_array($pending) || time() - (int)($pending['created_at'] ?? 0) > 900) $this->fail('flow_expired');
-        if (empty($params['state']) || !hash_equals((string)($pending['state'] ?? ''), (string)$params['state'])) $this->fail('state_mismatch');
-        if (empty($params['code'])) $this->fail('code_missing');
+        if (!$pending) $this->fail('flow_expired');
+        if (!is_string($params['code'] ?? null) || $params['code'] === '') $this->fail('code_missing');
 
         $tokens = $this->request('/oauth/token', [
             'grant_type'=>'authorization_code',
@@ -79,6 +118,17 @@ final class CentralAuthController
         if (($pending['mode'] ?? 'signin') === 'link') $this->completeLink($pending, $profile);
 
         $db = getDB();
+        $invitedSchool = null;
+        if (($pending['mode'] ?? 'signin') === 'school_invitation') {
+            if (!SchoolInvitations::enabled()) $this->fail('invitation_invalid');
+            try {
+                $invitedSchool = SchoolInvitations::accept($db, (string)$pending['invitation_hash'], $profile);
+            } catch (DomainException $error) {
+                $this->fail($error->getMessage());
+            } catch (Throwable) {
+                $this->fail('invitation_unavailable');
+            }
+        }
         $subject = (string)$profile['sub'];
         $email = strtolower((string)$profile['email']);
         $bySubject = $db->prepare('SELECT * FROM users WHERE identity_issuer=? AND identity_subject=? LIMIT 1');
@@ -100,15 +150,20 @@ final class CentralAuthController
             exit;
         }
         if (($user['status'] ?? '') !== 'active' || empty($user['email_verified_at'])) $this->fail('local_access_missing');
-        $role = $db->prepare('SELECT r.role_name FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? ORDER BY r.id LIMIT 1');
-        $role->execute([$user['id']]);
-        $roleName = (string)($role->fetchColumn() ?: '');
-        if ($roleName === '') $this->fail('local_access_missing');
-        $token = AuthMiddleware::generateToken((int)$user['id'], (string)$user['email'], $roleName, (int)$user['school_id']);
-        $refresh = AuthMiddleware::generateRefreshToken((int)$user['id'], (int)$user['school_id']);
+        $id = (int)$user['id'];
+        $default = AuthMiddleware::defaultSchool($id);
+        $school = $invitedSchool ?? $default ?? (int)$user['school_id'];
+        $authority = AuthMiddleware::schoolAuthority($id, $school);
+        if (!$authority && $invitedSchool === null && $default !== null) {
+            $school = (int)$user['school_id'];
+            $authority = AuthMiddleware::schoolAuthority($id, $school);
+        }
+        if (!$authority) $this->fail('local_access_missing');
+        $token = AuthMiddleware::generateToken($id, (string)$user['email'], $authority['role'], $school,
+            ['issuer'=>CentralIdentityService::issuer(), 'sub'=>$subject]);
+        $refresh = AuthMiddleware::generateRefreshToken($id, $school);
         $db->prepare('UPDATE users SET last_login=NOW() WHERE id=?')->execute([$user['id']]);
-        header('Location: '.$this->frontend().'/auth/callback#token='.rawurlencode($token).'&refresh_token='.rawurlencode($refresh), true, 302);
-        exit;
+        $this->completeBrowserLogin($token,$refresh);
     }
 
     public function signupProfile(): array
@@ -135,11 +190,85 @@ final class CentralAuthController
 
     private function beginFlow(array $context): array
     {
-        $this->session();
         $pending = array_merge($context, ['verifier'=>self::opaque(48),'state'=>self::opaque(32),'created_at'=>time()]);
-        $_SESSION['academixy_oauth'] = $pending;
-        $this->storeFlowCookie($pending);
+        $existing = [];
+        foreach ($_COOKIE as $name=>$raw) {
+            if (!preg_match('/^'.self::FLOW_COOKIE.'_[A-Za-z0-9_-]{43}$/D',$name)) continue;
+            $flow = $this->readFlowCookie($name);
+            if ($this->validFlow($flow,substr($name,-43))) $existing[$name] = $flow['created_at'];
+            else $this->clearFlowCookie($name);
+        }
+        arsort($existing);
+        foreach (array_slice(array_keys($existing),3) as $name) $this->clearFlowCookie($name);
+        $this->storeFlowCookie(self::FLOW_COOKIE.'_'.$pending['state'],$pending);
         return $pending;
+    }
+
+    private function validFlow(?array $pending,string $state): bool
+    {
+        return is_string($pending['state'] ?? null) && hash_equals($pending['state'],$state)
+            && is_string($pending['verifier'] ?? null) && preg_match('/^[A-Za-z0-9_-]{64}$/D',$pending['verifier'])
+            && is_int($pending['created_at'] ?? null) && $pending['created_at'] <= time()
+            && $pending['created_at'] > time()-900;
+    }
+
+    private function consumeFlow(string $state): ?array
+    {
+        if (!preg_match('/^[A-Za-z0-9_-]{43}$/D',$state)) return null;
+        $name = self::FLOW_COOKIE.'_'.$state;
+        $flow = $this->readFlowCookie($name);
+        if (isset($_COOKIE[$name])) $this->clearFlowCookie($name);
+        if ($this->validFlow($flow,$state)) return $flow;
+
+        // Allow already-started legacy flows to finish, without consuming a different tab's flow.
+        if (isset($_COOKIE['academixy_ieosuia_sso'])) {
+            $this->session();
+            $flow = $_SESSION['academixy_oauth'] ?? null;
+            if (is_array($flow) && $this->validFlow($flow,$state)) {
+                unset($_SESSION['academixy_oauth']);
+                session_write_close();
+                $legacy = $this->readFlowCookie(self::FLOW_COOKIE);
+                if (($legacy['state'] ?? null) === $state) $this->clearFlowCookie(self::FLOW_COOKIE);
+                return $flow;
+            }
+            session_write_close();
+        }
+        $legacy = $this->readFlowCookie(self::FLOW_COOKIE);
+        if (!$this->validFlow($legacy,$state)) return null;
+        $this->clearFlowCookie(self::FLOW_COOKIE);
+        return $legacy;
+    }
+
+    private function completeBrowserLogin(string $token,string $refresh): never
+    {
+        // Both production and the local fixture serve the callback from the frontend origin.
+        $callback = parse_url($this->redirectUri());
+        $frontend = parse_url($this->frontend());
+        foreach (['scheme','host','port'] as $part) {
+            if (($callback[$part] ?? null) !== ($frontend[$part] ?? null)) $this->fail('provider_unavailable');
+        }
+        $nonce = self::opaque(24);
+        $session = json_encode([$token,$refresh], JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR);
+        header('Content-Type: text/html; charset=utf-8');
+        header('Cache-Control: no-store, private');
+        header('Referrer-Policy: no-referrer');
+        header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+        echo <<<HTML
+        <!doctype html><html lang="en"><title>Completing Academixy sign-in</title>
+        <p>Completing your IEOSUIA sign-in…</p><noscript>Enable JavaScript to finish signing in.</noscript>
+        <script nonce="$nonce">
+        history.replaceState(null,"","/auth/callback");
+        try {
+          const [access, refresh] = $session;
+          localStorage.setItem("auth_token",access);
+          localStorage.setItem("refresh_token",refresh);
+          location.replace("/dashboard");
+        } catch {
+          location.replace("/login?sso=failed&reason=storage_unavailable");
+        }
+        </script></html>
+        HTML;
+        exit;
     }
 
     private function authorizationUrl(array $pending, string $screenHint, string $prompt): string
@@ -173,25 +302,25 @@ final class CentralAuthController
         session_start();
     }
 
-    private function storeFlowCookie(array $pending): void
+    private function storeFlowCookie(string $name,array $pending): void
     {
         $payload = self::opaqueString(json_encode($pending, JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
         $signature = self::opaqueString(hash_hmac('sha256', $payload, $this->flowSecret(), true));
-        setcookie(self::FLOW_COOKIE, $payload.'.'.$signature, ['expires'=>time()+900,'path'=>'/api/auth/ieosuia','secure'=>$this->https(),'httponly'=>true,'samesite'=>'Lax']);
+        setcookie($name, $payload.'.'.$signature, ['expires'=>time()+900,'path'=>'/api/auth/ieosuia','secure'=>$this->https(),'httponly'=>true,'samesite'=>'Lax']);
     }
 
-    private function readFlowCookie(): ?array
+    private function readFlowCookie(string $name): ?array
     {
-        $parts = explode('.', (string)($_COOKIE[self::FLOW_COOKIE] ?? ''), 2);
+        $parts = explode('.', (string)($_COOKIE[$name] ?? ''), 2);
         if (count($parts) !== 2 || !hash_equals(self::opaqueString(hash_hmac('sha256', $parts[0], $this->flowSecret(), true)), $parts[1])) return null;
         $decoded = self::decode($parts[0]);
         $value = $decoded === null ? null : json_decode($decoded, true);
         return is_array($value) ? $value : null;
     }
 
-    private function clearFlowCookie(): void
+    private function clearFlowCookie(string $name): void
     {
-        setcookie(self::FLOW_COOKIE, '', ['expires'=>1,'path'=>'/api/auth/ieosuia','secure'=>$this->https(),'httponly'=>true,'samesite'=>'Lax']);
+        setcookie($name, '', ['expires'=>1,'path'=>'/api/auth/ieosuia','secure'=>$this->https(),'httponly'=>true,'samesite'=>'Lax']);
     }
 
     private function flowSecret(): string
@@ -203,7 +332,7 @@ final class CentralAuthController
 
     private function redirectUri(): string { return (string)(getenv('AUTH_REDIRECT_URI') ?: 'https://academixy.com/api/auth/ieosuia/callback'); }
     private function frontend(): string { return rtrim((string)(getenv('FRONTEND_URL') ?: APP_URL), '/'); }
-    private function https(): bool { return ($_SERVER['HTTPS'] ?? '') !== '' && ($_SERVER['HTTPS'] ?? '') !== 'off'; }
+    private function https(): bool { return parse_url($this->redirectUri(), PHP_URL_SCHEME) === 'https'; }
     private function fail(string $reason): never { error_log('Academixy central auth failed: '.$reason); header('Location: '.$this->frontend().'/login?sso=failed&reason='.rawurlencode($reason), true, 302); exit; }
     private static function opaque(int $bytes): string { return self::opaqueString(random_bytes($bytes)); }
     private static function opaqueHash(string $value): string { return self::opaqueString(hash('sha256', $value, true)); }

@@ -1,3 +1,7 @@
+import { useAuth } from '@/contexts/AuthContext';
+import { canAct } from '@/config/navigationAccess';
+import { toast } from "sonner";
+import { useConfirmAction } from "@/components/ui/confirm-action";
 import React, { useState, useEffect } from 'react';
 import { Send, Eye, BarChart3, Trash2, Copy } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -32,6 +36,10 @@ interface ContactGroup {
 }
 
 export default function CampaignBuilder() {
+  const { user } = useAuth();
+  const canManage = canAct(user, 'campaigns.manage');
+  const canSend = canAct(user, 'campaigns.send');
+  const confirmAction = useConfirmAction();
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [groups, setGroups] = useState<ContactGroup[]>([]);
   const [loading, setLoading] = useState(false);
@@ -92,7 +100,7 @@ export default function CampaignBuilder() {
     e.preventDefault();
     if (isSubmitting) return;
     if (selectedGroups.length === 0) {
-      alert('Please select at least one group');
+      toast('Please select at least one group');
       return;
     }
 
@@ -108,10 +116,10 @@ export default function CampaignBuilder() {
 
       try {
         await api.post(`/campaigns/${response.data.id}/prepare-recipients`);
-        alert('Campaign draft and recipients prepared.');
+        toast('Campaign draft and recipients prepared.');
       } catch (error) {
         console.error('Error preparing campaign recipients:', error);
-        alert('The campaign draft was saved, but its recipients could not be prepared. Review the draft before trying again.');
+        toast('The campaign draft was saved, but its recipients could not be prepared. Review the draft before trying again.');
       }
       
       setShowBuilder(false);
@@ -120,7 +128,7 @@ export default function CampaignBuilder() {
       await fetchData();
     } catch (error) {
       console.error('Error creating campaign:', error);
-      alert('Unable to confirm that the campaign was created. Refresh the campaign list before submitting a replacement.');
+      toast('Unable to confirm that the campaign was created. Refresh the campaign list before submitting a replacement.');
     } finally {
       setIsSubmitting(false);
     }
@@ -129,16 +137,16 @@ export default function CampaignBuilder() {
   const canDeliver=(type:Campaign['campaign_type'])=>deliveryEnabled&&(type==='both'?(deliveryChannels.sms&&deliveryChannels.email):deliveryChannels[type]);
   const handleSendCampaign = async (campaignId: number,type:Campaign['campaign_type']) => {
     if(sendingCampaignId!==null)return;
-    if(!canDeliver(type)){alert(`The configured providers cannot deliver this ${type} campaign. You can continue reviewing the draft.`);return;}
-    if (confirm('Are you sure you want to send this campaign?')) {
+    if(!canDeliver(type)){toast(`The configured providers cannot deliver this ${type} campaign. You can continue reviewing the draft.`);return;}
+    if (await confirmAction({ title: 'Send campaign?', description: 'This queues delivery to the campaignâ€™s prepared recipients.', action: 'Send campaign' }) && sendingCampaignId === null && canDeliver(type)) {
       setSendingCampaignId(campaignId);
       try {
         await api.post(`/campaigns/${campaignId}/send`);
-        alert('Campaign queued for sending.');
+        toast('Campaign queued for sending.');
         await fetchData();
       } catch (error) {
         console.error('Error sending campaign:', error);
-        alert('Unable to confirm that the campaign was queued. Refresh before trying again.');
+        toast('Unable to confirm that the campaign was queued. Refresh before trying again.');
       } finally {
         setSendingCampaignId(null);
       }
@@ -147,7 +155,7 @@ export default function CampaignBuilder() {
 
   const handleViewAnalytics=async(campaignId:number)=>{
     try{const response=await api.get<{analytics:CampaignAnalytics}>(`/campaigns/${campaignId}/analytics`);setAnalytics(response.data.analytics);}
-    catch(error){console.error('Error loading campaign analytics:',error);alert('Unable to load campaign analytics.');}
+    catch(error){console.error('Error loading campaign analytics:',error);toast('Unable to load campaign analytics.');}
   };
 
   const handleDuplicate=async(campaignId:number)=>{
@@ -160,16 +168,16 @@ export default function CampaignBuilder() {
       const response=await api.get<{campaign:Campaign}>(`/campaigns/${campaignId}`,{signal:controller.signal}),campaign=response.data.campaign;
       if(controller.signal.aborted)return;
       setSelectedTab(campaign.campaign_type);setFormData({name:`${campaign.name} copy`,subject:campaign.subject??'',message:campaign.message??''});setSelectedGroups([]);setShowBuilder(true);
-    }catch(error){if(!controller.signal.aborted){console.error('Error duplicating campaign:',error);alert('Unable to prepare a campaign copy.');}}
+    }catch(error){if(!controller.signal.aborted){console.error('Error duplicating campaign:',error);toast('Unable to prepare a campaign copy.');}}
     finally{if(duplicateAbort.current===controller){duplicateAbort.current=null;setDuplicatingCampaignId(null);}}
   };
 
   const handleDelete=async(campaignId:number)=>{
     if(deletingCampaignId!==null||sendingCampaignId!==null)return;
-    if(!confirm('Delete this campaign draft and its prepared recipients?'))return;
+    if(!await confirmAction({ title: 'Delete campaign draft?', description: 'The draft and its prepared recipients will be removed.', action: 'Delete draft', destructive: true }))return;
     setDeletingCampaignId(campaignId);
     try{await api.delete(`/campaigns/${campaignId}`);await fetchData();}
-    catch(error){console.error('Error deleting campaign:',error);alert('Unable to delete this campaign.');}
+    catch(error){console.error('Error deleting campaign:',error);toast('Unable to delete this campaign.');}
     finally{setDeletingCampaignId(null);}
   };
 
@@ -217,13 +225,13 @@ export default function CampaignBuilder() {
             <h1 className="font-display text-3xl font-bold text-foreground">Campaigns</h1>
             <p className="text-muted-foreground mt-1">Create and manage SMS and email campaigns</p>
           </div>
-          <Button
+          {canManage && <Button
             variant="gold"
             disabled={isSubmitting||duplicatingCampaignId!==null}
             onClick={openNewCampaign}
           >
             <Send className="w-4 h-4 mr-2" /> New Campaign
-          </Button>
+          </Button>}
         </div>
         {!deliveryEnabled&&<div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">Campaign drafting and recipient preparation are available. External delivery is disabled, so drafts cannot be sent yet.</div>}
 
@@ -316,7 +324,7 @@ export default function CampaignBuilder() {
                     </td>
                     <td className="px-6 py-4 text-right">
                       <div className="flex justify-end gap-2">
-                        {campaign.status === 'draft' && (
+                        {canSend && canDeliver(campaign.campaign_type) && campaign.status === 'draft' && (
                           <button
                             onClick={() => handleSendCampaign(campaign.id,campaign.campaign_type)}
                             disabled={!canDeliver(campaign.campaign_type)||sendingCampaignId!==null||deletingCampaignId!==null}
@@ -329,12 +337,12 @@ export default function CampaignBuilder() {
                         <button onClick={()=>void handleViewAnalytics(campaign.id)} className="p-2 hover:bg-slate-100 rounded-lg transition text-slate-600" title="View analytics">
                           <BarChart3 size={16} />
                         </button>
-                        <button disabled={isSubmitting||sendingCampaignId!==null||deletingCampaignId!==null||duplicatingCampaignId!==null} onClick={()=>void handleDuplicate(campaign.id)} className="p-2 hover:bg-slate-100 rounded-lg transition text-slate-600 disabled:cursor-not-allowed disabled:opacity-40" title="Duplicate as a reviewed draft">
+                        {canManage && <><button disabled={isSubmitting||sendingCampaignId!==null||deletingCampaignId!==null||duplicatingCampaignId!==null} onClick={()=>void handleDuplicate(campaign.id)} className="p-2 hover:bg-slate-100 rounded-lg transition text-slate-600 disabled:cursor-not-allowed disabled:opacity-40" title="Duplicate as a reviewed draft">
                           <Copy size={16} />
                         </button>
                         <button disabled={deletingCampaignId!==null||sendingCampaignId!==null} onClick={()=>void handleDelete(campaign.id)} className="p-2 hover:bg-slate-100 rounded-lg transition text-red-600 disabled:cursor-not-allowed disabled:opacity-40" title="Delete">
                           <Trash2 size={16} />
-                        </button>
+                        </button></>}
                       </div>
                     </td>
                   </tr>

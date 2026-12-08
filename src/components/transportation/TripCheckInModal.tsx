@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import React, { useState, useRef } from 'react';
 import { X, Camera, AlertCircle } from 'lucide-react';
 
@@ -49,7 +50,7 @@ export default function TripCheckInModal({
       }
     } catch (error) {
       console.error('Camera access denied:', error);
-      alert('Unable to access camera. Please check permissions.');
+      toast('Unable to access camera. Please check permissions.');
     }
   };
 

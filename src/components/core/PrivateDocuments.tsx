@@ -1,3 +1,5 @@
+import { canAct } from '@/config/navigationAccess';
+import { useConfirmAction } from "@/components/ui/confirm-action";
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
@@ -10,9 +12,13 @@ type Operation = 'upload' | 'download' | 'delete' | 'reconcile';
 export function PrivateDocuments({entityType,entityId}:{entityType:string;entityId:string|number}) {
  const {user,isLoading,currentSchoolId,currentViewRole}=useAuth();const token=api.getToken();
  const scope=JSON.stringify([user?.id,user?.role,currentSchoolId,currentViewRole,token,entityType,String(entityId)]);
- return !isLoading&&user&&token?<ScopedDocuments key={scope} entityType={entityType} entityId={entityId} scope={scope} token={token} userId={user.id} role={user.role} storageKey={journalKey(user.id,currentSchoolId??user.school_id,entityType,entityId)}/>:null;
+ return !isLoading&&user&&token&&canAct(user,'uploads:read')?<ScopedDocuments key={scope} entityType={entityType} entityId={entityId} scope={scope} token={token} userId={user.id} role={user.role} storageKey={journalKey(user.id,currentSchoolId??user.school_id,entityType,entityId)}/>:null;
 }
 function ScopedDocuments({entityType,entityId,scope,token,userId,role,storageKey}:{entityType:string;entityId:string|number;scope:string;token:string;userId:number;role:string;storageKey:string}) {
+  const confirmAction = useConfirmAction();
+  const { user } = useAuth();
+  const mayUpload = canAct(user, 'uploads.create');
+  const mayDelete = canAct(user, 'uploads.delete');
  const begin=useRequestLease(scope),pending=useRef<Operation|null>(null),inputId=useId();
  const [initialRecovery]=useState(()=>{try{return {record:readUploadJournal(storageKey),blocked:false};}catch{return {record:null,blocked:true};}});
  const [recovery,setRecovery]=useState<UploadJournal|null>(initialRecovery.record),[recoveryBlocked,setRecoveryBlocked]=useState(initialRecovery.blocked);
@@ -30,7 +36,7 @@ function ScopedDocuments({entityType,entityId,scope,token,userId,role,storageKey
  },[begin,entityType,entityId,token]);
  useEffect(()=>{void load();},[load]);
  function start(kind:Operation){
-  if(pending.current)return null;const lease=begin('action');
+  if(pending.current || (kind === 'upload' && !mayUpload) || (kind === 'delete' && !mayDelete))return null;const lease=begin('action');
   if(!lease.current()||api.getToken()!==token){lease.finish();return null;}
   pending.current=kind;setBusy(kind);setError('');setMessage('');return lease;
  }
@@ -88,16 +94,16 @@ function ScopedDocuments({entityType,entityId,scope,token,userId,role,storageKey
   finally{finish(lease);}
  }
  async function remove(row:Row){
-  if(pending.current||!window.confirm('Delete this document?'))return;const lease=start('delete');if(!lease)return;
+  if(pending.current||!await confirmAction({ title: 'Delete document?', description: 'This permanently removes the document.', action: 'Delete document', destructive: true }))return;if(pending.current)return;const lease=start('delete');if(!lease)return;
   try{const id=Number(row.id);if(!Number.isSafeInteger(id)||id<1)throw Error('Invalid document');await api.delete('/uploads/'+id);if(!current(lease))return;await load();if(current(lease))setMessage('Document deleted');}
   catch(e){if(current(lease))setError(e instanceof Error?e.message:'Delete failed');}
   finally{finish(lease);}
  }
- const canDelete=(row:Row)=>['admin','master','owner','developer'].includes(role)||Number(row.uploaded_by)===userId;
+ const canDelete=(row:Row)=>mayDelete&&(['admin','master','owner','developer'].includes(role)||Number(row.uploaded_by)===userId);
  return <section className="space-y-4 border rounded-lg p-4"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Private documents</h2><Button variant="outline" disabled={loading||!!busy} onClick={()=>void load()}>Refresh documents</Button></div>
-  <label htmlFor={inputId}>Upload a document</label><input id={inputId} type="file" disabled={!ready||!!busy||!!recovery||recoveryBlocked} accept=".pdf,.txt,.jpg,.jpeg,.png,.doc,.docx" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void upload(file);}}/>
+  {mayUpload&&<><label htmlFor={inputId}>Upload a document</label><input id={inputId} type="file" disabled={!ready||!!busy||!!recovery||recoveryBlocked} accept=".pdf,.txt,.jpg,.jpeg,.png,.doc,.docx" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void upload(file);}}/></>}
   {recoveryBlocked&&<p role="alert">Upload recovery record is unavailable. Do not resubmit this document.</p>}
-  {recovery&&<div className="space-y-2"><p role="status">An upload may still be pending: {recovery.name}. A missing response does not prove failure.</p><Button variant="outline" disabled={!!busy||recoveryBlocked} onClick={()=>void reconcile()}>Check upload status</Button>{lastFile.current&&<Button variant="outline" disabled={!!busy||recoveryBlocked} onClick={()=>{if(lastFile.current)void upload(lastFile.current,true);}}>Resume same upload</Button>}<label htmlFor={inputId+'-resume'}>Choose the same file to resume</label><input id={inputId+'-resume'} type="file" disabled={!!busy||recoveryBlocked} onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void upload(file,true);}}/></div>}
+  {mayUpload&&recovery&&<div className="space-y-2"><p role="status">An upload may still be pending: {recovery.name}. A missing response does not prove failure.</p><Button variant="outline" disabled={!!busy||recoveryBlocked} onClick={()=>void reconcile()}>Check upload status</Button>{lastFile.current&&<Button variant="outline" disabled={!!busy||recoveryBlocked} onClick={()=>{if(lastFile.current)void upload(lastFile.current,true);}}>Resume same upload</Button>}<label htmlFor={inputId+'-resume'}>Choose the same file to resume</label><input id={inputId+'-resume'} type="file" disabled={!!busy||recoveryBlocked} onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void upload(file,true);}}/></div>}
   {loading&&<p role="status">Loading documents...</p>}{busy&&<p role="status">{busy==='upload'?'Uploading...':busy==='delete'?'Deleting...':busy==='reconcile'?'Checking upload status...':'Downloading...'}</p>}{message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}
   {!ready&&!loading&&<Button variant="outline" disabled={!!busy} onClick={()=>void load()}>Retry documents</Button>}
   <ul>{rows.map(row=><li key={String(row.id)} className="flex gap-3 items-center py-2"><span>{String(row.file_name)}</span><Button size="sm" variant="outline" disabled={!ready||!!busy} onClick={()=>void download(row)}>Download</Button>{canDelete(row)&&<Button size="sm" variant="outline" disabled={!ready||!!busy} onClick={()=>void remove(row)}>Delete</Button>}</li>)}</ul>{ready&&!rows.length&&<p>No documents uploaded.</p>}

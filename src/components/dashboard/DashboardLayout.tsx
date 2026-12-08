@@ -1,11 +1,9 @@
 import { ReactNode, useEffect, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  ChevronDown,
   Menu,
   X,
-  Search,
   User,
   LogOut,
   MessageSquare,
@@ -13,13 +11,16 @@ import {
   Sun,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { RoleSwitcher } from "./RoleSwitcher";
 import { roleConfigs } from "./role-configs";
+import { SchoolTestRoleSwitcher } from "./SchoolTestRoleSwitcher";
 import { NotificationDropdown } from "./NotificationDropdown";
 import { useAuth } from "@/contexts/AuthContext";
-import { getMenuItemsForRole } from "@/config/roleMenuConfig";
+import { menuForSession } from "@/config/roleMenuConfig";
+import { canAct, canOpen } from "@/config/navigationAccess";
+import { activeMenuGroups, WorkspaceMenu } from "./WorkspaceMenu";
+import { WorkspaceSearch } from "./WorkspaceSearch";
 import ChatPanelWithPolling from "@/components/chat/ChatPanelWithPolling";
 import { AcademixyIcon } from "@/components/brand/AcademixyBrand";
 import {PageHelpButton} from '@/components/help/PageHelpButton';
@@ -44,13 +45,16 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     return false;
   });
   const location = useLocation();
-  const navigate = useNavigate();
   
-  const { user, currentViewRole, isDeveloper, logout, switchRole, currentSchoolId, availableSchools } = useAuth();
+  const { user, currentViewRole, isDeveloper, logout, switchRole, currentSchoolId, availableSchools, switchSchool, isLoading } = useAuth();
 
-  // Get menu items based on current view role
-  const schoolType = availableSchools.find(school => school.id === currentSchoolId)?.school_type ?? user?.school_type;
-  const menuItems = getMenuItemsForRole(currentViewRole, schoolType, user?.capabilities);
+  const menuItems = menuForSession(isLoading ? null : user);
+  const activeGroups = activeMenuGroups(menuItems, location.pathname).join('\u001f');
+  useEffect(() => {
+    if (!activeGroups) return;
+    setExpandedMenus(previous => [...new Set([...previous, ...activeGroups.split('\u001f')])]);
+  }, [activeGroups]);
+  const canChat = !isLoading && canAct(user, 'chat:read');
 
   const toggleMenu = (label: string) => {
     setExpandedMenus((prev) =>
@@ -68,15 +72,6 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       document.documentElement.classList.remove('dark');
       localStorage.setItem('theme-mode', 'light');
     }
-  };
-
-  const isActive = (href: string) => location.pathname === href;
-  const isParentActive = (children: { href: string }[]) =>
-    children?.some((child) => location.pathname === child.href);
-
-  const handleLogout = () => {
-    logout();
-    navigate("/login");
   };
 
   const handleRoleChange = (role: typeof currentViewRole) => {
@@ -123,88 +118,13 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           </div>
 
           {/* Navigation */}
-          <nav className="flex-1 overflow-y-auto py-4 px-3">
-            <ul className="space-y-1">
-              {menuItems.map((item) => (
-                <li key={item.label}>
-                  {item.children ? (
-                    <div>
-                      <button
-                        onClick={() => toggleMenu(item.label)}
-                        className={cn(
-                          "w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors",
-                          isParentActive(item.children)
-                            ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                            : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                        )}
-                      >
-                        <item.icon className="w-5 h-5 flex-shrink-0" />
-                        {sidebarOpen && (
-                          <>
-                            <span className="flex-1 text-left text-sm font-medium">
-                              {item.label}
-                            </span>
-                            <ChevronDown
-                              className={cn(
-                                "w-4 h-4 transition-transform",
-                                expandedMenus.includes(item.label) && "rotate-180"
-                              )}
-                            />
-                          </>
-                        )}
-                      </button>
-                      <AnimatePresence>
-                        {sidebarOpen && expandedMenus.includes(item.label) && (
-                          <motion.ul
-                            initial={{ height: 0, opacity: 0 }}
-                            animate={{ height: "auto", opacity: 1 }}
-                            exit={{ height: 0, opacity: 0 }}
-                            className="overflow-hidden ml-4 mt-1 space-y-1"
-                          >
-                            {item.children.map((child) => (
-                              <li key={child.href}>
-                                <Link
-                                  to={child.href}
-                                  className={cn(
-                                    "block px-3 py-2 rounded-lg text-sm transition-colors",
-                                    isActive(child.href)
-                                      ? "bg-sidebar-accent text-sidebar-primary font-medium"
-                                      : "text-sidebar-foreground/60 hover:text-sidebar-foreground hover:bg-sidebar-accent"
-                                  )}
-                                >
-                                  {child.label}
-                                </Link>
-                              </li>
-                            ))}
-                          </motion.ul>
-                        )}
-                      </AnimatePresence>
-                    </div>
-                  ) : (
-                    <Link
-                      to={item.href!}
-                      className={cn(
-                        "flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors",
-                        isActive(item.href!)
-                          ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                          : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                      )}
-                    >
-                      <item.icon className="w-5 h-5 flex-shrink-0" />
-                      {sidebarOpen && (
-                        <span className="text-sm font-medium">{item.label}</span>
-                      )}
-                    </Link>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </nav>
+          <WorkspaceMenu items={menuItems} pathname={location.pathname} expanded={expandedMenus}
+            labelsVisible={sidebarOpen} toggle={id => { if (!sidebarOpen) setSidebarOpen(true); toggleMenu(id); }} />
 
           {/* Logout */}
           <div className="p-4 border-t border-sidebar-border">
             <button
-              onClick={handleLogout}
+              onClick={logout}
               className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors"
             >
               <LogOut className="w-5 h-5 flex-shrink-0" />
@@ -256,82 +176,11 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                   <X className="w-5 h-5" />
                 </Button>
               </div>
-              <nav className="flex-1 overflow-y-auto py-4 px-3">
-                <ul className="space-y-1">
-                  {menuItems.map((item) => (
-                    <li key={item.label}>
-                      {item.children ? (
-                        <div>
-                          <button
-                            onClick={() => toggleMenu(item.label)}
-                            className={cn(
-                              "w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors",
-                              isParentActive(item.children)
-                                ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                                : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                            )}
-                          >
-                            <item.icon className="w-5 h-5" />
-                            <span className="flex-1 text-left text-sm font-medium">
-                              {item.label}
-                            </span>
-                            <ChevronDown
-                              className={cn(
-                                "w-4 h-4 transition-transform",
-                                expandedMenus.includes(item.label) && "rotate-180"
-                              )}
-                            />
-                          </button>
-                          <AnimatePresence>
-                            {expandedMenus.includes(item.label) && (
-                              <motion.ul
-                                initial={{ height: 0, opacity: 0 }}
-                                animate={{ height: "auto", opacity: 1 }}
-                                exit={{ height: 0, opacity: 0 }}
-                                className="overflow-hidden ml-4 mt-1 space-y-1"
-                              >
-                                {item.children.map((child) => (
-                                  <li key={child.href}>
-                                    <Link
-                                      to={child.href}
-                                      onClick={() => setMobileMenuOpen(false)}
-                                      className={cn(
-                                        "block px-3 py-2 rounded-lg text-sm transition-colors",
-                                        isActive(child.href)
-                                          ? "bg-sidebar-accent text-sidebar-primary font-medium"
-                                          : "text-sidebar-foreground/60 hover:text-sidebar-foreground hover:bg-sidebar-accent"
-                                      )}
-                                    >
-                                      {child.label}
-                                    </Link>
-                                  </li>
-                                ))}
-                              </motion.ul>
-                            )}
-                          </AnimatePresence>
-                        </div>
-                      ) : (
-                        <Link
-                          to={item.href!}
-                          onClick={() => setMobileMenuOpen(false)}
-                          className={cn(
-                            "flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors",
-                            isActive(item.href!)
-                              ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                              : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                          )}
-                        >
-                          <item.icon className="w-5 h-5" />
-                          <span className="text-sm font-medium">{item.label}</span>
-                        </Link>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </nav>
+              <WorkspaceMenu items={menuItems} pathname={location.pathname} expanded={expandedMenus}
+                  labelsVisible toggle={toggleMenu} onNavigate={() => setMobileMenuOpen(false)} />
               <div className="p-4 border-t border-sidebar-border">
                 <button
-                  onClick={handleLogout}
+                  onClick={logout}
                   className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors"
                 >
                   <LogOut className="w-5 h-5" />
@@ -357,31 +206,24 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
             <Button
               variant="ghost"
               size="icon"
+              aria-label="Open navigation"
               onClick={() => setMobileMenuOpen(true)}
               className="lg:hidden"
             >
               <Menu className="w-5 h-5" />
             </Button>
 
-            {/* Search */}
-            <div className="hidden md:flex items-center flex-1 max-w-md">
-              <div className="relative w-full">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search students, classes, reports..."
-                  className="pl-10 bg-muted/50 border-0 focus-visible:ring-1"
-                />
-              </div>
-            </div>
+            <WorkspaceSearch key={location.key} items={menuItems} />
 
             {/* Right Actions */}
             <div className="flex items-center gap-2">
               <PageHelpButton />
               {/* Developer Role Switcher */}
+              <SchoolTestRoleSwitcher />
               <RoleSwitcher
                 currentRole={currentViewRole}
                 onRoleChange={handleRoleChange}
-                isDeveloper={isDeveloper}
+                isDeveloper={isDeveloper && !user?.school_test_role_active}
               />
 
               {/* Dark Mode Toggle */}
@@ -395,17 +237,17 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
               </Button>
 
               {/* Chat */}
-              <Button 
+              {canChat && <Button aria-label="School chat"
                 variant="ghost" 
                 size="icon" 
                 className="relative"
                 onClick={() => setChatOpen(!chatOpen)}
               >
                 <MessageSquare className="w-5 h-5" />
-              </Button>
+              </Button>}
 
               {/* Notifications */}
-              <NotificationDropdown />
+              {canOpen(user, '/dashboard/notifications') && <NotificationDropdown />}
 
               {/* User Menu */}
               <div className="flex items-center gap-3 pl-3 border-l border-border">
@@ -429,11 +271,32 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           </div>
         </header>
 
+        {user && <div className="flex flex-wrap items-center gap-2 border-b bg-card px-4 py-2 text-sm lg:px-6">
+          <span id="school-workspace-label" className="font-medium">School workspace</span>
+          {availableSchools.length > 1 && !user.school_test_role_active ? (
+            <select
+              aria-labelledby="school-workspace-label"
+              className="max-w-full rounded-md border bg-background px-2 py-1.5"
+              disabled={isLoading}
+              value={currentSchoolId}
+              onChange={event => void switchSchool(Number(event.target.value))}
+            >
+              {availableSchools.map(school => <option key={school.id} value={school.id}>{school.name}</option>)}
+            </select>
+          ) : <span className="text-muted-foreground">{availableSchools[0]?.id === currentSchoolId ? availableSchools[0].name : user.school_name}</span>}
+        </div>}
+
         {/* Page Content */}
-        <main className="p-4 lg:p-6">{children}</main>
+        <main className="p-4 lg:p-6">
+          {user?.school_test_role_active && <p role="status" className="mb-4 rounded-md border bg-muted p-3 text-sm">
+            Read-only school test role · {roleConfigs[user.role].label}
+          </p>}
+          {location.state?.workspaceAccessDenied && <p role="alert" className="mb-4 rounded-md border bg-muted p-3 text-sm">Your current school role cannot open that page.</p>}
+          {children}
+        </main>
 
         {/* Chat Panel */}
-        <ChatPanelWithPolling isOpen={chatOpen} onClose={() => setChatOpen(false)} />
+        {canChat && <ChatPanelWithPolling isOpen={chatOpen} onClose={() => setChatOpen(false)} />}
       </div>
     </div>
   );

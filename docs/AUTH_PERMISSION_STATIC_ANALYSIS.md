@@ -641,7 +641,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 **Problem:**
 - Auth endpoints (login, logout) are POST but no CSRF tokens
-- CORS allows localhost, lovable preview domains
+- Local development CORS supports localhost
 - No SameSite cookie attribute on session cookies
 - State-changing operations (logout, password change) vulnerable
 

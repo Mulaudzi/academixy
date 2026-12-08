@@ -19,6 +19,6 @@ for(const guard of [
 if(auth.includes("error_log('Password reset delivery was unavailable: ' . $error->getMessage())"))throw Error('Password-reset provider details are exposed to logs');
 for(const guard of ['rawurlencode($resetToken)','$safeUserName = htmlspecialchars','$safeResetUrl = htmlspecialchars'])if(!email.includes(guard))throw Error(`Password-reset email output guard is missing: ${guard}`);
 if(!forgotPassword.includes('If an active account exists for')||forgotPassword.includes("We've sent a password reset link"))throw Error('Forgot-password UI reveals or overstates the delivery result');
-if(!helpCenter.includes('expires after one hour')||helpCenter.includes('expires after 24 hours'))throw Error('Help Center password-reset expiry does not match the server');
+if(!helpCenter.includes('password recovery link on the IEOSUIA sign-in form')||helpCenter.includes('expires after one hour'))throw Error('Help Center must use Central Auth password recovery');
 
 console.log('password reset source contract: PASS');

@@ -1,3 +1,4 @@
+import api from "@/lib/api";
 import { API_BASE_URL } from "@/config/constants";
 import { useState, useRef, useCallback } from "react";
 import { motion } from "framer-motion";
@@ -526,7 +527,7 @@ const UltimateTestDashboard = () => {
 
   const runCrudTests = async (results: TestResult[]): Promise<TestResult[]> => {
     const newResults = [...results];
-    const token = localStorage.getItem("auth_token") || "";
+    const token = api.getToken() || "";
 
     const endpoints = [
       { name: "Students", path: "/students" },
@@ -567,7 +568,7 @@ const UltimateTestDashboard = () => {
 
   const runValidationTests = async (results: TestResult[]): Promise<TestResult[]> => {
     const newResults = [...results];
-    const token = localStorage.getItem("auth_token") || "";
+    const token = api.getToken() || "";
 
     // Email Validation
     newResults.push(addTestResult("val-email", "Validation", "Email Format", "Test email validation"));
@@ -646,7 +647,7 @@ const UltimateTestDashboard = () => {
 
   const runSecurityTests = async (results: TestResult[]): Promise<TestResult[]> => {
     const newResults = [...results];
-    const token = localStorage.getItem("auth_token") || "";
+    const token = api.getToken() || "";
 
     // Multi-tenant Isolation
     newResults.push(addTestResult("sec-multitenant", "Security", "Multi-Tenant Isolation", "Verify school_id isolation", "critical"));
@@ -714,7 +715,7 @@ const UltimateTestDashboard = () => {
 
   const runPerformanceTests = async (results: TestResult[]): Promise<TestResult[]> => {
     const newResults = [...results];
-    const token = localStorage.getItem("auth_token") || "";
+    const token = api.getToken() || "";
 
     newResults.push(addTestResult("perf-response", "Performance", "Response Time", "Check API response times"));
     setResults([...newResults]);
@@ -752,7 +753,7 @@ const UltimateTestDashboard = () => {
     try {
       const start = Date.now();
       const res = await fetch(`${getApiUrl()}/nonexistent`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem("auth_token") || ""}` },
+        headers: { Authorization: `Bearer ${api.getToken() || ""}` },
         signal: abortControllerRef.current?.signal,
       });
       const duration = Date.now() - start;
@@ -775,7 +776,7 @@ const UltimateTestDashboard = () => {
       const start = Date.now();
       const res = await fetch(`${getApiUrl()}/students`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("auth_token") || ""}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${api.getToken() || ""}` },
         body: "{ invalid }",
         signal: abortControllerRef.current?.signal,
       });
@@ -796,7 +797,7 @@ const UltimateTestDashboard = () => {
 
   const runEndpointTests = async (results: TestResult[]): Promise<TestResult[]> => {
     const newResults = [...results];
-    const token = localStorage.getItem("auth_token") || "";
+    const token = api.getToken() || "";
 
     const endpoints = [
       { name: "Health", path: "/health" },
@@ -1028,7 +1029,7 @@ const UltimateTestDashboard = () => {
 
   const runComprehensiveE2EVerification = async (results: TestResult[]): Promise<TestResult[]> => {
     const newResults = [...results];
-    const token = localStorage.getItem("auth_token") || "";
+    const token = api.getToken() || "";
     const testRoles = ["admin", "teacher", "student"];
 
     // Test each page with each role  

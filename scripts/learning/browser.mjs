@@ -49,6 +49,7 @@ await test('page help is globally visible and opens contextual guidance',async()
 await test('school-tailored workflow guides and visual tutorial controls work',async()=>{
  leaderSession=await login('admin');const{page}=leaderSession;const active=page.getByRole('dialog',{name:'Active tutorial'});if(await active.count())await active.getByRole('button',{name:'Pause tutorial'}).click();await page.goto(base+'/communications/onboarding');await page.getByText(/Adapted for primary and high-school phases/).first().waitFor();
  for(const title of ['Admissions and Enrollment','Attendance Workflow','Grades and Results','Import People from Excel or CSV','School Branding','Users and Access'])await page.getByRole('heading',{name:title}).waitFor();
+ const intro=page.getByRole('heading',{name:'Getting Started with Academixy',exact:true});await intro.locator('..').getByText('Preview steps',{exact:true}).click();
  const player=page.getByRole('region',{name:'Getting Started with Academixy video tutorial',exact:true});await player.getByRole('button',{name:'Play',exact:true}).click();await player.getByText('Use the sidebar to open authorized work').waitFor({timeout:6000});await player.getByRole('button',{name:'Pause',exact:true}).click();await player.getByRole('button',{name:'Restart',exact:true}).click();await player.getByText('Meet your role-aware dashboard').waitFor();
  await page.screenshot({path:artifactDir+'/learning-center.png',fullPage:true});
 });

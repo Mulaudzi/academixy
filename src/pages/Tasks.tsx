@@ -2,22 +2,8 @@ import { ResourcePage, type Field } from '@/components/core/ResourcePage';
 const config={
   "title": "Tasks",
   "endpoint": "/tasks",
-  "createRoles": [
-    "admin",
-    "master",
-    "developer",
-    "owner",
-    "teacher",
-    "staff"
-  ],
-  "editRoles": [
-    "admin",
-    "master",
-    "developer",
-    "owner",
-    "teacher",
-    "staff"
-  ],
+
+
   "fields": [
     {
       "key": "title",

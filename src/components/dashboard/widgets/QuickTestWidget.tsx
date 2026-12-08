@@ -1,3 +1,4 @@
+import api from "@/lib/api";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -111,7 +112,7 @@ export const QuickTestWidget = () => {
     {
       name: "Students API",
       run: async () => {
-        const token = localStorage.getItem("auth_token");
+        const token = api.getToken();
         const res = await fetch(`${API_BASE_URL}/students?limit=1`, {
           headers: {
             "Content-Type": "application/json",

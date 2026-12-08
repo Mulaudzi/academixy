@@ -35,14 +35,8 @@ class ModuleScope {
         $db = getDB();
         $school = (int)($user['school_id'] ?? 0);
         if (!$school) self::deny('No active school selected', 403);
-        $q = $db->prepare('SELECT school_id FROM users WHERE id=?');
-        $q->execute([$user['user_id']]);
-        if ((int)$q->fetchColumn() !== $school) {
-            $q = $db->prepare('SELECT access_level FROM user_school_access WHERE user_id=? AND school_id=? AND (access_expires_at IS NULL OR access_expires_at>NOW())');
-            $q->execute([$user['user_id'],$school]);
-            $access = $q->fetchColumn();
-            if (!$access || ($method !== 'GET' && $access === 'view')) self::deny('School membership does not permit this operation',403);
-        }
+        $access = $user['school_access_level'] ?? 'view';
+        if ($method !== 'GET' && $access === 'view') self::deny('School membership does not permit this operation',403);
         $q = $db->prepare('SELECT school_code FROM schools WHERE id=?'); $q->execute([$school]); $schoolCode = $q->fetchColumn();
         $check = function($values) use (&$check,$school,$schoolCode) {
             foreach ((array)$values as $key=>$value) {

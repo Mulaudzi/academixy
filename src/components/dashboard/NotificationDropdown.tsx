@@ -1,3 +1,5 @@
+import { useAuth } from '@/contexts/AuthContext';
+import { canAct } from '@/config/navigationAccess';
 import { useState, useEffect } from "react";
 import { Bell, Check, X, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,6 +22,8 @@ interface Notification {
 }
 
 export function NotificationDropdown() {
+  const { user } = useAuth();
+  const canWrite = canAct(user, 'notifications:write');
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
@@ -59,6 +63,7 @@ export function NotificationDropdown() {
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const markAsRead = async (id: number) => {
+    if (!canWrite) return;
     try {
       await api.markNotificationRead(id);
       setNotifications((prev) =>
@@ -70,6 +75,7 @@ export function NotificationDropdown() {
   };
 
   const markAllAsRead = async () => {
+    if (!canWrite) return;
     try {
       await api.markAllNotificationsRead();
       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
@@ -120,7 +126,7 @@ export function NotificationDropdown() {
       <PopoverContent className="w-80 p-0" align="end">
         <div className="flex items-center justify-between p-3 border-b">
           <h4 className="font-semibold text-sm">Notifications</h4>
-          {unreadCount > 0 && (
+          {canWrite && unreadCount > 0 && (
             <Button
               variant="ghost"
               size="sm"
@@ -151,7 +157,7 @@ export function NotificationDropdown() {
                     getTypeStyles(notification.type),
                     !notification.read && "bg-accent/30"
                   )}
-                  onClick={() => !notification.read && markAsRead(notification.id)}
+                  onClick={canWrite ? () => !notification.read && markAsRead(notification.id) : undefined}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex-1 min-w-0">

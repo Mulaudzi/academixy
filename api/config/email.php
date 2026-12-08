@@ -22,6 +22,8 @@ if (!$localCapture && $smtpConfigured) {
     require_once __DIR__ . '/../vendor/autoload.php';
 }
 
+require_once __DIR__ . '/../services/TransactionalEmail.php';
+
 class EmailService {
     private static $instance = null;
     private $mailer;
@@ -267,195 +269,34 @@ class EmailService {
      * Get invoice email template
      */
     private function getInvoiceTemplate(array $data): string {
-        $amount = number_format($data['total_amount'] ?? 0, 2);
-        $dueDate = $data['due_date'] ?? 'N/A';
-        $studentName = $data['student_name'] ?? 'Student';
-        $invoiceNumber = $data['invoice_number'] ?? 'N/A';
-        
-        return "
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <style>
-                body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-                .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-                .header { background: #1e40af; color: white; padding: 20px; text-align: center; }
-                .content { padding: 20px; background: #f9fafb; }
-                .amount { font-size: 24px; font-weight: bold; color: #1e40af; }
-                .footer { padding: 20px; text-align: center; font-size: 12px; color: #666; }
-                .btn { display: inline-block; padding: 12px 24px; background: #1e40af; color: white; text-decoration: none; border-radius: 6px; }
-            </style>
-        </head>
-        <body>
-            <div class='container'>
-                <div class='header'>
-                    <h1>📚 Academixy</h1>
-                    <p>Invoice Notification</p>
-                </div>
-                <div class='content'>
-                    <h2>Invoice #{$invoiceNumber}</h2>
-                    <p>Dear Parent/Guardian,</p>
-                    <p>A new invoice has been generated for <strong>{$studentName}</strong>.</p>
-                    <p class='amount'>Amount Due: R {$amount}</p>
-                    <p><strong>Due Date:</strong> {$dueDate}</p>
-                    <p>Please log in to your parent portal to view the full invoice details and make a payment.</p>
-                    <p style='text-align: center; margin-top: 30px;'>
-                        <a href='" . (getenv('APP_URL') ?: 'https://www.academixy.com') . "/dashboard/invoices' class='btn'>View Invoice</a>
-                    </p>
-                </div>
-                <div class='footer'>
-                    <p>If you have any questions, please contact the school administration.</p>
-                    <p>© " . date('Y') . " Academixy. All rights reserved.</p>
-                </div>
-            </div>
-        </body>
-        </html>";
+        $amount = number_format((float)($data['total_amount'] ?? 0), 2);
+        return TransactionalEmail::render('School billing', 'Invoice #' . ($data['invoice_number'] ?? 'N/A'), [
+            'A new invoice is available for ' . ($data['student_name'] ?? 'your student') . '.',
+            'Amount due: R ' . $amount . ' • Due date: ' . ($data['due_date'] ?? 'N/A'),
+        ], 'View invoices', rtrim(APP_URL, '/') . '/dashboard/invoices', 'For questions about this invoice, contact your school.');
     }
 
-    /**
-     * Get password reset email template
-     */
     private function getPasswordResetTemplate(string $userName, string $resetUrl): string {
-        $safeUserName = htmlspecialchars($userName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $safeResetUrl = htmlspecialchars($resetUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        return "
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <style>
-                body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-                .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-                .header { background: #1e40af; color: white; padding: 20px; text-align: center; }
-                .content { padding: 20px; background: #f9fafb; }
-                .footer { padding: 20px; text-align: center; font-size: 12px; color: #666; }
-                .btn { display: inline-block; padding: 12px 24px; background: #1e40af; color: white; text-decoration: none; border-radius: 6px; }
-                .warning { background: #fef3c7; border: 1px solid #f59e0b; padding: 10px; border-radius: 6px; margin: 20px 0; }
-            </style>
-        </head>
-        <body>
-            <div class='container'>
-                <div class='header'>
-                    <h1>🔐 Password Reset</h1>
-                </div>
-                <div class='content'>
-                    <p>Hello {$safeUserName},</p>
-                    <p>We received a request to reset your password for your Academixy account.</p>
-                    <p style='text-align: center; margin: 30px 0;'>
-                        <a href='{$safeResetUrl}' class='btn'>Reset My Password</a>
-                    </p>
-                    <div class='warning'>
-                        <strong>⚠️ Security Notice:</strong> This link will expire in 1 hour. If you didn't request this reset, please ignore this email.
-                    </div>
-                    <p>If the button doesn't work, copy and paste this URL into your browser:</p>
-                    <p style='word-break: break-all; font-size: 12px; color: #666;'>{$safeResetUrl}</p>
-                </div>
-                <div class='footer'>
-                    <p>© " . date('Y') . " Academixy. All rights reserved.</p>
-                </div>
-            </div>
-        </body>
-        </html>";
+        return TransactionalEmail::render('Account security', 'Reset your Academixy password', [
+            'Hello ' . $userName . ',',
+            'Use the link below to choose a new password.',
+        ], 'Reset password', $resetUrl, 'This link expires in one hour. If you did not ask for a reset, ignore this email.');
     }
 
-    /**
-     * Get welcome email template
-     */
     private function getWelcomeTemplate(array $data): string {
-        $name = $data['name'] ?? 'User';
-        $role = ucfirst($data['role'] ?? 'user');
-        $loginUrl = (getenv('APP_URL') ?: 'https://www.academixy.com') . '/login';
-        
-        return "
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <style>
-                body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-                .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-                .header { background: #1e40af; color: white; padding: 30px; text-align: center; }
-                .content { padding: 20px; background: #f9fafb; }
-                .footer { padding: 20px; text-align: center; font-size: 12px; color: #666; }
-                .btn { display: inline-block; padding: 12px 24px; background: #1e40af; color: white; text-decoration: none; border-radius: 6px; }
-                .feature { display: flex; align-items: center; margin: 15px 0; padding: 10px; background: white; border-radius: 6px; }
-            </style>
-        </head>
-        <body>
-            <div class='container'>
-                <div class='header'>
-                    <h1>🎉 Welcome to Academixy!</h1>
-                    <p>Your account has been created</p>
-                </div>
-                <div class='content'>
-                    <h2>Hello {$name}!</h2>
-                    <p>Welcome to Academixy School Management System. Your account has been set up as a <strong>{$role}</strong>.</p>
-                    <p>With your account, you can:</p>
-                    <ul>
-                        <li>Access your personalized dashboard</li>
-                        <li>View and manage academic information</li>
-                        <li>Communicate with staff and parents</li>
-                        <li>Track attendance and grades</li>
-                    </ul>
-                    <p style='text-align: center; margin: 30px 0;'>
-                        <a href='{$loginUrl}' class='btn'>Login to Your Account</a>
-                    </p>
-                    <p><strong>Need help?</strong> Contact your school administrator for assistance.</p>
-                </div>
-                <div class='footer'>
-                    <p>© " . date('Y') . " Academixy. All rights reserved.</p>
-                </div>
-            </div>
-        </body>
-        </html>";
+        return TransactionalEmail::render('Account setup', 'Welcome to Academixy', [
+            'Hello ' . ($data['name'] ?? 'there') . ',',
+            'Your account is ready. Sign in to see the dashboard and tools for your school role.',
+        ], 'Sign in to Academixy', rtrim(APP_URL, '/') . '/login');
     }
 
-    /**
-     * Get notification email template
-     */
     private function getNotificationTemplate(string $title, string $message, string $type): string {
-        $iconMap = [
-            'info' => 'ℹ️',
-            'success' => '✅',
-            'warning' => '⚠️',
-            'error' => '❌',
-            'announcement' => '📢'
-        ];
-        $icon = $iconMap[$type] ?? 'ℹ️';
-        
-        $colorMap = [
-            'info' => '#3b82f6',
-            'success' => '#10b981',
-            'warning' => '#f59e0b',
-            'error' => '#ef4444',
-            'announcement' => '#8b5cf6'
-        ];
-        $color = $colorMap[$type] ?? '#3b82f6';
-        
-        return "
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <style>
-                body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-                .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-                .header { background: {$color}; color: white; padding: 20px; text-align: center; }
-                .content { padding: 20px; background: #f9fafb; }
-                .footer { padding: 20px; text-align: center; font-size: 12px; color: #666; }
-            </style>
-        </head>
-        <body>
-            <div class='container'>
-                <div class='header'>
-                    <h1>{$icon} {$title}</h1>
-                </div>
-                <div class='content'>
-                    {$message}
-                </div>
-                <div class='footer'>
-                    <p>© " . date('Y') . " Academixy. All rights reserved.</p>
-                </div>
-            </div>
-        </body>
-        </html>";
+        $category = match ($type) {
+            'announcement' => 'School announcement',
+            'warning' => 'School alert',
+            default => 'School notification',
+        };
+        return TransactionalEmail::render($category, $title, [$message]);
     }
 
     /**

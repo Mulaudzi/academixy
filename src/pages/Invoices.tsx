@@ -80,6 +80,9 @@ const Invoices = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [learnerSearch, setLearnerSearch] = useState("");
+  const [learners, setLearners] = useState<{ id: string; name: string }[]>([]);
+  const [learnerStatus, setLearnerStatus] = useState<"loading" | "loaded" | "failed">("loading");
   const [isCreating, setIsCreating] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [isViewOpen, setIsViewOpen] = useState(false);
@@ -95,8 +98,36 @@ const Invoices = () => {
     items: [{ description: '', amount: 0 }],
   });
 
-  // Check if user can create invoices (not parents - they can only view/pay)
-  const canCreateInvoices = user?.role && !["parent", "student"].includes(user.role);
+  const canCreateInvoices = ["admin", "master", "developer"].includes(user?.role ?? "");
+
+  useEffect(() => {
+    if (!isCreateOpen) return;
+    let current = true;
+    setLearnerStatus("loading");
+    setLearners([]);
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await api.getStudents({ search: learnerSearch.trim(), limit: 30 });
+        type Learner = { id: string | number; student_code?: string; first_name: string; last_name: string };
+        const raw = response.data as Learner[] | { students?: Learner[] } | undefined;
+        const rows = Array.isArray(raw) ? raw : raw?.students;
+        if (!response.success || !Array.isArray(rows)) throw new Error("Unable to load learners");
+        if (current) {
+          setLearners(rows.map(row => ({
+            id: row.student_code || String(row.id),
+            name: [row.first_name, row.last_name].join(" "),
+          })));
+          setLearnerStatus("loaded");
+        }
+      } catch {
+        if (current) setLearnerStatus("failed");
+      }
+    }, 250);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [isCreateOpen, learnerSearch]);
 
   const fetchInvoices = useCallback(async () => {
     setLoading(true);
@@ -113,10 +144,10 @@ const Invoices = () => {
           issueDate: inv.issue_date || inv.issueDate || '',
           dueDate: inv.due_date || inv.dueDate || '',
           subtotal: Number(inv.subtotal) || 0,
-          discount: Number(inv.discount) || 0,
-          vat: Number(inv.vat) || 0,
-          total: Number(inv.total) || 0,
-          paid: Number(inv.paid) || 0,
+          discount: Number(inv.discount_amount ?? inv.discount) || 0,
+          vat: Number(inv.vat_amount ?? inv.vat) || 0,
+          total: Number(inv.total_amount ?? inv.total) || 0,
+          paid: Number(inv.amount_paid ?? inv.paid) || 0,
           balance: Number(inv.balance) || 0,
           status: inv.status || 'draft',
           items: inv.items || [],
@@ -222,7 +253,7 @@ const Invoices = () => {
     setIsCreating(true);
     try {
       const response = await api.createInvoice({
-        student_id: parseInt(formData.studentId),
+        student_id: formData.studentId,
         items: formData.items.filter(item => item.description && item.amount > 0),
         due_date: formData.dueDate,
         discount: formData.discount || 0,
@@ -263,16 +294,17 @@ const Invoices = () => {
     }
   };
 
-  const handleSendInvoice = async (id: string) => {
+  const handleIssueInvoice = async (id: string) => {
     try {
-      const response = await api.issueInvoice(parseInt(id));
+      const response = await api.issueInvoice(id);
       if (response.success) {
-        setInvoices(invoices.map(i => i.id === id ? { ...i, status: "issued" as const } : i));
-        toast({ title: "Invoice Sent", description: "Invoice has been emailed to parent." });
+        setInvoices(current => current.map(i => i.id === id ? { ...i, status: "issued" as const } : i));
+        toast({ title: "Invoice issued" });
+      } else {
+        toast({ title: "Could not issue invoice", description: response.message, variant: "destructive" });
       }
-    } catch (error) {
-      setInvoices(invoices.map(i => i.id === id ? { ...i, status: "issued" as const } : i));
-      toast({ title: "Invoice Sent", description: "Invoice has been emailed to parent." });
+    } catch {
+      toast({ title: "Could not issue invoice", variant: "destructive" });
     }
   };
 
@@ -301,13 +333,19 @@ const Invoices = () => {
                 <div className="grid gap-4 py-4">
                   <div className="grid grid-cols-2 gap-4">
                     <div><Label>Student</Label>
-                      <Select value={formData.studentId} onValueChange={(value) => setFormData(prev => ({ ...prev, studentId: value }))}>
+                      <Input aria-label="Search school learners" placeholder="Search by name" value={learnerSearch} onChange={(event) => {
+                        setLearnerSearch(event.target.value);
+                        setFormData(prev => ({ ...prev, studentId: '' }));
+                      }} />
+                      <Select value={formData.studentId} disabled={!learners.length || learnerStatus !== "loaded"} onValueChange={(value) => setFormData(prev => ({ ...prev, studentId: value }))}>
                         <SelectTrigger><SelectValue placeholder="Select student" /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="1">Sarah Johnson - Grade 10A</SelectItem>
-                          <SelectItem value="2">Thabo Molefe - Grade 11A</SelectItem>
+                          {learners.map(learner => <SelectItem key={learner.id} value={learner.id}>{learner.name}</SelectItem>)}
                         </SelectContent>
                       </Select>
+                      {learnerStatus === "loading" && <p role="status">Loading learners…</p>}
+                      {learnerStatus === "loaded" && !learners.length && <p role="status">No matching learners.</p>}
+                      {learnerStatus === "failed" && <p role="alert">Could not load learners. Reopen the form to retry.</p>}
                     </div>
                     <div><Label>Due Date</Label>
                       <Input type="date" value={formData.dueDate} onChange={(e) => setFormData(prev => ({ ...prev, dueDate: e.target.value }))} />
@@ -375,7 +413,7 @@ const Invoices = () => {
                 <div className="flex justify-end gap-3">
                   <Button variant="outline" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
                   <Button variant="gold" onClick={handleCreateInvoice} disabled={isCreating}>
-                    {isCreating ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Creating...</> : "Create & Send"}
+                    {isCreating ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Creating...</> : "Create draft"}
                   </Button>
                 </div>
               </DialogContent>
@@ -491,7 +529,7 @@ const Invoices = () => {
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem onClick={() => { setSelectedInvoice(invoice); setIsViewOpen(true); }}><Eye className="w-4 h-4 mr-2" />View</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => toast({ title: "PDF Downloaded" })}><Download className="w-4 h-4 mr-2" />Download PDF</DropdownMenuItem>
-                          {invoice.status === "draft" && <DropdownMenuItem onClick={() => handleSendInvoice(invoice.id)}><Send className="w-4 h-4 mr-2" />Send</DropdownMenuItem>}
+                          {canCreateInvoices && invoice.status === "draft" && <DropdownMenuItem onClick={() => handleIssueInvoice(invoice.id)}><Send className="w-4 h-4 mr-2" />Issue invoice</DropdownMenuItem>}
                           {invoice.status !== "paid" && invoice.status !== "cancelled" && <DropdownMenuItem onClick={() => handleRecordPayment(invoice.id)}><DollarSign className="w-4 h-4 mr-2" />Record Payment</DropdownMenuItem>}
                         </DropdownMenuContent>
                       </DropdownMenu>

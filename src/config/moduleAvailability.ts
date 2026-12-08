@@ -22,7 +22,8 @@ export function optionalModuleForPath(pathname: string): OptionalModule | null {
   return null;
 }
 
-export function isOptionalModulePathAvailable(pathname: string): boolean {
+export function isOptionalModulePathAvailable(pathname: string, financePilot = false): boolean {
+  if (financePilot && ['/dashboard/invoices', '/dashboard/payments'].includes(pathname)) return true;
   const module = optionalModuleForPath(pathname);
   return module === null || moduleAvailability[module];
 }

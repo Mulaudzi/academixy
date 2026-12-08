@@ -46,3 +46,22 @@ api/database/canonical-pre-workbook-import-manifest.json text eol=lf
 api/database/migrations/20261124_central_identity.php text eol=lf
 api/database/migrations/20261124_school_roles.php text eol=lf
 api/database/migrations/20261124_invoice_integration.php text eol=lf
+api/database/migrations/20261126_school_authority.php text eol=lf
+api/database/migrations/20261126_school_authority_invalidation.php text eol=lf
+api/database/migrations/20261126_school_authority_consent.php text eol=lf
+api/database/migrations/20261126_school_authority_version_history.php text eol=lf
+
+# Preserve the exact migration bytes used by their checksum receipts.
+api/database/migrations/20261128_billing_identifiers.php text eol=lf
+api/database/migrations/20261130_learning_classrooms.php text eol=lf
+api/database/migrations/20261130_school_invitations.php text eol=lf
+api/database/migrations/20261202_school_announcement_targeting.php text eol=lf
+api/database/migrations/20261202_school_class_notices.php text eol=lf
+api/database/migrations/20261202_school_notice_lifecycle.php text eol=lf
+api/database/migrations/20261203_guardian_requests.php -text
+api/database/migrations/20261203_school_announcement_delivery.php -text
+api/database/migrations/20261204_dbe_school_registration.php -text
+api/database/migrations/20261204_school_governance.php text eol=lf
+api/database/migrations/20261207_roster_onboarding.php text eol=lf
+api/database/migrations/20261208_learning_resource_likes.php -text
+api/database/migrations/20261208_owner_setup_plan.php text eol=lf

@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 interface AssignedStudent { id: number; name: string; email: string; class: string; }
 import React, { useState, useEffect } from 'react';
 import { Users, Check, AlertCircle } from 'lucide-react';
@@ -45,7 +46,7 @@ export default function AdminStudentAssignment() {
 
   const handleBulkAssign = async () => {
     if (!selectedRoute || selectedStudents.length === 0) {
-      alert('Please select a route and at least one student');
+      toast('Please select a route and at least one student');
       return;
     }
 
@@ -63,15 +64,15 @@ export default function AdminStudentAssignment() {
       });
 
       if (response.ok) {
-        alert('Students assigned successfully!');
+        toast('Students assigned successfully!');
         setSelectedStudents([]);
         fetchData();
       } else {
-        alert('Error assigning students');
+        toast('Error assigning students');
       }
     } catch (err) {
       console.error('Error:', err);
-      alert('Failed to assign students');
+      toast('Failed to assign students');
     } finally {
       setLoading(false);
     }

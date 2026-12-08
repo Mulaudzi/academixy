@@ -25,9 +25,6 @@ export default function Opportunities(){
       {key:'closes_at',label:'Closes'},
       {key:'status',label:'Status'},
     ]}
-    createRoles={['developer','owner','master','admin']}
-    editRoles={['developer','owner','master','admin']}
-    deleteRoles={['developer','owner','master','admin']}
     actions={row=>row.is_open===true&&typeof row.application_url==='string'?<Button size="sm" asChild><a href={row.application_url} target="_blank" rel="noopener noreferrer">Apply / View details</a></Button>:null}
     headerExtra={<p className="text-sm text-muted-foreground">Published opportunities appear only to the selected roles while their application window is open. Archiving is permanent.</p>}
   />;

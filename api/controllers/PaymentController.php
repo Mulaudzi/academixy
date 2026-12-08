@@ -66,13 +66,13 @@ class PaymentController {
         $total = $countStmt->fetch(PDO::FETCH_ASSOC)['total'];
 
         // Get payments
-        $sql = "SELECT p.*, 
+        $sql = "SELECT p.*, p.payment_number AS receipt_number,
                 CONCAT(st.first_name, ' ', st.last_name) as student_name,
                 i.invoice_number,
                 u.first_name as processed_by_name
                 FROM payments p
-                LEFT JOIN students st ON p.student_id = st.id
-                LEFT JOIN invoices i ON p.invoice_id = i.id
+                LEFT JOIN students st ON p.student_id = st.id AND st.school_id = p.school_id
+                LEFT JOIN invoices i ON p.invoice_id = i.id AND i.school_id = p.school_id
                 LEFT JOIN users u ON p.processed_by = u.id
                 {$where}
                 ORDER BY p.payment_date DESC, p.created_at DESC
@@ -107,103 +107,157 @@ class PaymentController {
 
     public function show($id) {
         $payload = RBACMiddleware::requirePermission('payments.view');
+        $identity = ctype_digit((string)$id) ? 'p.id' : 'p.payment_code';
         
-        $sql = "SELECT p.*, 
+        $sql = "SELECT p.*, p.payment_number AS receipt_number,
                 CONCAT(st.first_name, ' ', st.last_name) as student_name,
                 st.student_id as student_code,
                 i.invoice_number, i.total_amount as invoice_total,
                 CONCAT(pr.first_name, ' ', pr.last_name) as parent_name,
-                u.first_name as processed_by_name
+                u.first_name as processed_by_name, s.name as school_name
                 FROM payments p
-                LEFT JOIN students st ON p.student_id = st.id
-                LEFT JOIN invoices i ON p.invoice_id = i.id
-                LEFT JOIN parents pr ON p.parent_id = pr.id
+                JOIN schools s ON s.id = p.school_id
+                LEFT JOIN students st ON p.student_id = st.id AND st.school_id = p.school_id
+                LEFT JOIN invoices i ON p.invoice_id = i.id AND i.school_id = p.school_id
+                LEFT JOIN parents pr ON p.parent_id = pr.id AND pr.school_id = p.school_id
                 LEFT JOIN users u ON p.processed_by = u.id
-                WHERE p.id = ? AND p.school_id = ?";
+                WHERE {$identity} = ? AND p.school_id = ?" . ($payload['role'] === ROLE_PARENT
+                    ? " AND EXISTS (SELECT 1 FROM student_parents sp JOIN parents par ON par.id=sp.parent_id WHERE sp.student_id=p.student_id AND par.school_id=p.school_id AND par.user_id=?)" : "");
         
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$id, $payload['school_id']]);
+        $stmt->execute($payload['role'] === ROLE_PARENT ? [$id,$payload['school_id'],$payload['user_id']] : [$id,$payload['school_id']]);
         $payment = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$payment) {
             return $this->error('Payment not found', 404);
         }
 
+        header('Cache-Control: private, no-store');
+        if (($_SERVER['HTTP_ACCEPT'] ?? '') === 'application/pdf') {
+            if ($payment['status'] !== 'completed' || trim((string)$payment['receipt_number']) === '') {
+                return $this->error('A receipt is available only for a completed payment with a receipt number', 409);
+            }
+            $this->sendReceipt($payment);
+        }
+
         return ApiResponse::wrap($payment, 'payments');
     }
 
+    private function sendReceipt(array $payment): never {
+        require_once __DIR__ . '/../vendor/tecnickcom/tcpdf/tcpdf.php';
+        $escape = static fn($value) => htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $fields = [
+            'Receipt number' => $payment['receipt_number'],
+            'Learner' => $payment['student_name'],
+            'Invoice' => $payment['invoice_number'],
+            'Payment date' => $payment['payment_date'],
+            'Payment method' => ucfirst(str_replace('_', ' ', $payment['payment_method'])),
+            'Reference' => $payment['reference'],
+            'Amount received' => 'ZAR ' . $payment['amount'],
+        ];
+        $html = '<h1>' . $escape($payment['school_name']) . '</h1><h2>Payment receipt</h2><table border="1" cellpadding="6">';
+        foreach ($fields as $label => $value) {
+            if ($value !== null && $value !== '') {
+                $html .= '<tr><th>' . $label . '</th><td>' . $escape($value) . '</td></tr>';
+            }
+        }
+        $pdf = new TCPDF();
+        $pdf->SetCreator('Academixy');
+        $pdf->SetTitle('Payment receipt');
+        $pdf->setPrintHeader(false);
+        $pdf->setPrintFooter(false);
+        $pdf->AddPage();
+        $pdf->SetFont('dejavusans', '', 10);
+        $pdf->writeHTML($html . '</table>');
+        $bytes = $pdf->Output('', 'S');
+
+        while (ob_get_level() > 0) ob_end_clean();
+        $number = preg_replace('/[^A-Za-z0-9_-]/', '_', $payment['receipt_number']);
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: attachment; filename="receipt-' . $number . '.pdf"');
+        header('Content-Length: ' . strlen($bytes));
+        header('X-Content-Type-Options: nosniff');
+        echo $bytes;
+        exit;
+    }
+
     public function store($data) {
-        RBACMiddleware::requirePermission('payments.create');
-        
-        $required = ['student_id', 'amount', 'payment_date', 'school_id'];
-        foreach ($required as $field) {
-            if (empty($data[$field])) {
-                return $this->error("Field '{$field}' is required", 400);
-            }
+        $actor = RBACMiddleware::requireSchoolPermission('payments.create', true);
+        $school = (int)$actor['school_id'];
+        if (isset($data['school_id']) && (int)$data['school_id'] !== $school) return $this->error('School access denied', 403);
+        $studentRef = $data['student_id'] ?? '';
+        $invoiceRef = $data['invoice_id'] ?? '';
+        $invoiceNumber = $data['invoice_number'] ?? '';
+        $validReference = static fn($value) => (is_string($value) || is_int($value))
+            && preg_match('/\A[A-Za-z0-9_-]{1,64}\z/', (string)$value);
+        $invoice = null;
+        $parent = filter_var($data['parent_id'] ?? null, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]);
+        $raw = $data['amount'] ?? null;
+        $amount = is_string($raw) || is_int($raw) || is_float($raw) ? (string)$raw : '';
+        $suppliedDate = $data['payment_date'] ?? date('Y-m-d');
+        $date = is_string($suppliedDate) ? $suppliedDate : '';
+        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        $method = $data['payment_method'] ?? 'cash';
+        if (($studentRef !== '' && !$validReference($studentRef)) || ($invoiceRef !== '' && !$validReference($invoiceRef))
+            || ($invoiceNumber !== '' && !$validReference($invoiceNumber)) || ($invoiceRef !== '' && $invoiceNumber !== '')
+            || ($studentRef === '' && $invoiceRef === '' && $invoiceNumber === '') || (!empty($data['parent_id']) && !$parent)
+            || !preg_match('/\A[0-9]{1,10}(?:\.[0-9]{1,2})?\z/', $amount) || (float)$amount <= 0
+            || !$parsed || $parsed->format('Y-m-d') !== $date
+            || !in_array($method,['cash','card','eft','debit_order','online','cheque'],true)
+            || ($data['status'] ?? 'completed') !== 'completed') {
+            return $this->error('Enter a valid completed payment, learner, amount and date', 422);
         }
-
-        if ($data['amount'] <= 0) {
-            return $this->error('Amount must be greater than zero', 400);
-        }
-
-        $user = AuthMiddleware::authenticate();
-        $paymentNumber = 'PAY' . date('Ymd') . str_pad(rand(1, 9999), 4, '0', STR_PAD_LEFT);
-        $paymentCode = $this->generateCode();
-
         $this->db->beginTransaction();
-
         try {
-            $sql = "INSERT INTO payments (payment_number, school_id, invoice_id, student_id, parent_id,
-                    amount, payment_date, payment_method, reference, gateway_reference, bank_name,
-                    payment_code, status, notes, processed_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-            
-            $stmt = $this->db->prepare($sql);
-            $stmt->execute([
-                $paymentNumber,
-                $data['school_id'],
-                $data['invoice_id'] ?? null,
-                $data['student_id'],
-                $data['parent_id'] ?? null,
-                $data['amount'],
-                $data['payment_date'],
-                $data['payment_method'] ?? 'cash',
-                $data['reference'] ?? null,
-                $data['gateway_reference'] ?? null,
-                $data['bank_name'] ?? null,
-                $paymentCode,
-                $data['status'] ?? 'completed',
-                $data['notes'] ?? null,
-                $user['user_id']
-            ]);
-
-            $paymentId = $this->db->lastInsertId();
-
-            // Update invoice if linked
-            if (!empty($data['invoice_id'])) {
-                $this->updateInvoicePayment($data['invoice_id'], $data['amount']);
+            $query = $this->db->prepare("SELECT id FROM schools WHERE id=? AND status='active' FOR UPDATE");
+            $query->execute([$school]);
+            if (!$query->fetchColumn()) { $this->db->rollBack(); return $this->error('School inaccessible',403); }
+            if ($invoiceNumber !== '' || $invoiceRef !== '') {
+                $invoiceColumn = $invoiceNumber !== '' ? 'invoice_number' : (ctype_digit((string)$invoiceRef) ? 'id' : 'invoice_code');
+                $query = $this->db->prepare("SELECT id,student_id,balance,status FROM invoices WHERE $invoiceColumn=? AND school_id=? FOR UPDATE");
+                $query->execute([$invoiceNumber !== '' ? $invoiceNumber : $invoiceRef,$school]);
+                $linked = $query->fetch(PDO::FETCH_ASSOC);
+                if (!$linked || !in_array($linked['status'],['issued','partial','overdue'],true) || (float)$amount > (float)$linked['balance']) {
+                    $this->db->rollBack();
+                    return $this->error('Payment cannot be applied to this invoice',422);
+                }
+                $invoice = $linked['id'];
+                if ($studentRef === '') $studentRef = $linked['student_id'];
             }
-
-            // Add to accounting ledger
-            $this->addToLedger(
-                $data['school_id'],
-                'income',
-                'Fee Payment',
-                "Payment #{$paymentNumber} received",
-                $data['amount'],
-                'payment',
-                $paymentId,
-                $user['user_id']
-            );
-
+            $studentColumn = ctype_digit((string)$studentRef) ? 'id' : 'student_code';
+            $query = $this->db->prepare("SELECT id FROM students WHERE $studentColumn=? AND school_id=? FOR UPDATE");
+            $query->execute([$studentRef,$school]);
+            $student = $query->fetchColumn();
+            if (!$student) { $this->db->rollBack(); return $this->error('Learner not found',404); }
+            if ($invoice && (int)$linked['student_id'] !== (int)$student) {
+                $this->db->rollBack();
+                return $this->error('Payment cannot be applied to this invoice',422);
+            }
+            if ($parent) {
+                $query = $this->db->prepare('SELECT p.id FROM parents p JOIN student_parents sp ON sp.parent_id=p.id WHERE p.id=? AND p.school_id=? AND sp.student_id=?');
+                $query->execute([$parent,$school,$student]);
+                if (!$query->fetchColumn()) { $this->db->rollBack(); return $this->error('Parent not linked to learner',422); }
+            }
+            $code = 'b'.bin2hex(random_bytes(6));
+            $number = 'PAY-'.date('Ymd').'-'.strtoupper($code);
+            $stmt = $this->db->prepare("INSERT INTO payments(payment_number,school_id,invoice_id,student_id,parent_id,amount,payment_date,payment_method,reference,bank_name,payment_code,status,notes,processed_by)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,'completed',?,?)");
+            $stmt->execute([$number,$school,$invoice ?: null,$student,$parent ?: null,$amount,$date,$method,
+                $data['reference'] ?? null,$data['bank_name'] ?? null,$code,$data['notes'] ?? null,$actor['user_id']]);
+            $paymentId = $this->db->lastInsertId();
+            if ($invoice) {
+                $stmt = $this->db->prepare("UPDATE invoices SET amount_paid=amount_paid+?, status=IF(balance-?=0,'paid','partial'),
+                    paid_at=IF(balance-?=0,NOW(),paid_at), balance=balance-? WHERE id=? AND school_id=?");
+                $stmt->execute([$amount,$amount,$amount,$amount,$invoice,$school]);
+            }
+            $this->addToLedger($school,'income','Fee Payment',"Payment #{$number} received",$amount,'payment',$paymentId,$actor['user_id']);
+            $this->logAudit('payment.created','payment',$paymentId);
             $this->db->commit();
-            $this->logAudit('payment.created', 'payment', $paymentId);
-
-            return $this->show($paymentId);
-
-        } catch (Exception $e) {
-            $this->db->rollBack();
-            return $this->error($e->getMessage(), 500);
+            return ApiResponse::wrap(['id'=>$code,'payment_number'=>$number,'amount'=>$amount,'status'=>'completed'],'Payment recorded successfully',201);
+        } catch (Throwable $error) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            error_log('Payment create failed: '.$error->getMessage());
+            return $this->error('Unable to record payment',500);
         }
     }
 
@@ -301,21 +355,6 @@ class PaymentController {
         }
     }
 
-    private function updateInvoicePayment($invoiceId, $amount) {
-        $stmt = $this->db->prepare("SELECT total_amount, amount_paid FROM invoices WHERE id = ?");
-        $stmt->execute([$invoiceId]);
-        $invoice = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if ($invoice) {
-            $newAmountPaid = $invoice['amount_paid'] + $amount;
-            $newBalance = $invoice['total_amount'] - $newAmountPaid;
-            $status = $newBalance <= 0 ? 'paid' : 'partial';
-
-            $stmt = $this->db->prepare("UPDATE invoices SET amount_paid = ?, balance = ?, status = ?, paid_at = CASE WHEN ? <= 0 THEN NOW() ELSE paid_at END WHERE id = ?");
-            $stmt->execute([$newAmountPaid, $newBalance, $status, $newBalance, $invoiceId]);
-        }
-    }
-
     private function addToLedger($schoolId, $type, $category, $description, $amount, $refType, $refId, $userId) {
         // Get current balance
         $stmt = $this->db->prepare("SELECT balance_after FROM accounting_ledger WHERE school_id = ? ORDER BY id DESC LIMIT 1");
@@ -342,15 +381,6 @@ class PaymentController {
         );
         $ip = $_SERVER['REMOTE_ADDR'] ?? null;
         $stmt->execute([$logCode, $userId, $action, $entityType, $entityId, $ip]);
-    }
-
-    private function generateCode() {
-        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-        $code = '';
-        for ($i = 0; $i < 13; $i++) {
-            $code .= $chars[rand(0, strlen($chars) - 1)];
-        }
-        return $code;
     }
 
     private function success($data, $message = 'Success', $code = 200) {

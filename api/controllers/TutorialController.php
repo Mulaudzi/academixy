@@ -5,7 +5,10 @@ require_once __DIR__.'/../services/ApiResponse.php';
 final class TutorialController {
     private const KEYS=[
         'getting-started','student-quick-start','admissions','attendance','grades',
-        'people-import','school-branding','user-management','communications','library'
+        'people-import','school-branding','user-management','communications','library',
+        'people-directory','academic-setup','assignment-workflow','family-guide','publish-opportunities',
+        'school-events','transport-workflow','driver-guide','wellbeing-records','reporting','message-drafts',
+        'roles-security','tasks-and-notices','student-day','alumni-directory'
     ];
 
     public function progress(): array {

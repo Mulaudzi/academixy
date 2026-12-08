@@ -61,6 +61,8 @@ class ProviderState:
     lock=threading.Lock(); profile_seen=threading.Event(); profile_release=threading.Event(); hold_profile=False; outage=False
     starts=[]; calls=[]; token='inv_token_'+('T'*43); connection='22222222-2222-4222-8222-222222222222'
 provider_state=ProviderState()
+fixture_identity={'iss':'https://auth.ieosuia.test','account_type':'customer','sub':'11111111-1111-4111-8111-111111111111'}
+pilot_start_fields={'redirect_uri','state','code_challenge','scopes','external_organization','protocol_version','expected_identity'}
 class ProviderHandler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
     def respond(self,status,payload):
@@ -71,6 +73,8 @@ class ProviderHandler(BaseHTTPRequestHandler):
         with provider_state.lock: provider_state.calls.append({'method':self.command,'path':path,'authorization':self.headers.get('Authorization','').split(' ',1)[0]})
         if self.headers.get('Authorization','') not in {'Basic '+__import__('base64').b64encode(('academixy-http-race:'+client_secret).encode()).decode(),'Bearer '+provider_state.token}: return self.respond(401,{'error':'unauthorized'})
         if path=='/api/external/v1/authorization-requests':
+            if set(body)!=pilot_start_fields or type(body.get('protocol_version')) is not int or body['protocol_version']!=3 or body.get('expected_identity')!=fixture_identity:
+                return self.respond(400,{'error':'invalid_pilot_identity_binding'})
             request_id=str(uuid.uuid4());
             with provider_state.lock: provider_state.starts.append({'request_id':request_id,'payload':body,'idempotency_key':self.headers.get('Idempotency-Key')})
             return self.respond(200,{'request_id':request_id,'authorization_url':f'http://127.0.0.1:{provider_port}/consent/{request_id}','expires_in':600})
@@ -78,7 +82,7 @@ class ProviderHandler(BaseHTTPRequestHandler):
         if path=='/api/external/v1/profile':
             provider_state.profile_seen.set()
             if provider_state.hold_profile and not provider_state.profile_release.wait(15): return self.respond(503,{'error':'gate_timeout'})
-            return self.respond(200,{'connection_id':provider_state.connection,'identity':{'iss':'https://auth.ieosuia.test','account_type':'customer','sub':'11111111-1111-4111-8111-111111111111'},'external_organization':'school_INVHTTP24001A','company':{'reference':'SYNTHETIC-COMPANY-001','name':'Synthetic Company','currency':'ZAR'},'expires_epoch':int(time.time())+300})
+            return self.respond(200,{'connection_id':provider_state.connection,'identity':fixture_identity,'external_organization':'school_INVHTTP24001A','company':{'reference':'SYNTHETIC-COMPANY-001','name':'Synthetic Company','currency':'ZAR'},'expires_epoch':int(time.time())+300})
         if path=='/api/external/v1/introspect':
             if provider_state.outage: return self.respond(503,{'error':'provider_unavailable'})
             return self.respond(200,{'active':True,'connection_id':provider_state.connection,'external_organization':'school_INVHTTP24001A','expires_epoch':int(time.time())+300,'scope':'invoices.profile.read invoices.documents.read'})
@@ -106,6 +110,8 @@ try:
         'JWT_SECRET='+secrets.token_hex(32),'APP_URL=http://127.0.0.1:'+str(api_a_port),'FRONTEND_URL=http://127.0.0.1:5173','INVOICES_INTEGRATION_ENABLED=true',
         'INVOICES_INTEGRATION_BASE_URL=http://127.0.0.1:'+str(provider_port)+'/api','INVOICES_INTEGRATION_CLIENT_ID=academixy-http-race','INVOICES_INTEGRATION_CLIENT_SECRET='+client_secret,
         'INVOICES_INTEGRATION_CALLBACK_URI=http://127.0.0.1:'+str(api_a_port)+'/api/integrations/invoices/callback','INVOICES_INTEGRATION_STATE_KEY='+state_key,
+        'INVOICES_INTEGRATION_SCHOOL_CODE=INVHTTP24001A',
+        'INVOICES_INTEGRATION_PROTOCOL_VERSION=3','AUTH_ISSUER='+fixture_identity['iss'],
     ])+'\n'; (api/'.env.local').write_text(env_text,encoding='utf-8')
     provider=ThreadingHTTPServer(('127.0.0.1',provider_port),ProviderHandler); provider_thread=threading.Thread(target=provider.serve_forever,daemon=True); provider_thread.start()
     for label,value in [('a',api_a_port),('b',api_b_port)]:
@@ -113,9 +119,24 @@ try:
     wait_port(provider_port,'synthetic provider'); wait_port(api_a_port,'API worker A'); wait_port(api_b_port,'API worker B')
     api_a=f'http://127.0.0.1:{api_a_port}'; api_b=f'http://127.0.0.1:{api_b_port}'
     status,login,_=http(api_a,'/api/auth/login','POST',{'email':fixture['email'],'password':fixture['password']}); check('synthetic administrator obtains a real API session',status==200 and isinstance(login.get('data',{}).get('token'),str),{'status':status}); token=login['data']['token']
+    run(cli+[database,'-e',"UPDATE schools SET school_code='invhttp24001a' WHERE code='IHR24'"])
+    status,_,_=http(api_a,'/api/integrations/invoices/start','POST',{'return_path':'/settings'},token,{'Idempotency-Key':'HttpWrongSchool0001'})
+    check('case-mismatched school is denied before any provider request',status==403 and not provider_state.starts,{'status':status})
+    run(cli+[database,'-e',"UPDATE schools SET school_code='INVHTTP24001A' WHERE code='IHR24'"])
+    run(cli+[database,'-e',"UPDATE users SET identity_issuer='https://wrong-issuer.example.invalid' WHERE user_code='INVHTTPUSR001'"])
+    status,_,_=http(api_a,'/api/integrations/invoices/start','POST',{},token,{'Idempotency-Key':'HttpWrongIssuer0001'})
+    check('unrelated issuer is denied before any provider request',status==403 and not provider_state.calls,{'status':status})
+    run(cli+[database,'-e',"UPDATE users SET identity_issuer='https://auth.ieosuia.test' WHERE user_code='INVHTTPUSR001'"])
     provider_state.hold_profile=True
-    status,started,_=http(api_a,'/api/integrations/invoices/start','POST',{'return_path':'/settings'},token,{'Idempotency-Key':'HttpRaceInitiation0001'}); check('real controller starts provider authorization over loopback HTTP',status==200 and started.get('success') is True,{'status':status})
+    status,started,_=http(api_a,'/api/integrations/invoices/start','POST',{'return_path':'/settings','protocol_version':1,'expected_identity':{'sub':'browser-supplied'}},token,{'Idempotency-Key':'HttpRaceInitiation0001'}); check('v3 start emits only the server-resolved expected identity',status==200 and started.get('success') is True and provider_state.starts[-1]['payload']['expected_identity']==fixture_identity,{'status':status})
     state=provider_state.starts[-1]['payload']['state']; callback_result={}
+    fingerprint=run(cli+[database,'--batch','--skip-column-names','-e','SELECT request_fingerprint FROM invoice_integration_pending']).strip()
+    if len(fingerprint)!=64 or any(c not in '0123456789abcdef' for c in fingerprint): raise RuntimeError('Unexpected fixture fingerprint')
+    run(cli+[database,'-e',"UPDATE invoice_integration_pending SET request_fingerprint=REPEAT('0',64)"])
+    rejected,_,headers=http(api_a,'/api/integrations/invoices/callback?state='+state+'&code=inv_code_'+('K'*43))
+    check('v3 callback rejects pending rows without a matching v3 fingerprint before token exchange',
+          rejected==302 and 'invoices=authority_changed' in headers.get('Location','') and not any(c['path'].endswith('/token') for c in provider_state.calls))
+    run(cli+[database,'-e',"UPDATE invoice_integration_pending SET request_fingerprint='"+fingerprint+"'"])
     def callback(): callback_result['response']=http(api_a,'/api/integrations/invoices/callback?state='+state+'&code=inv_code_'+('K'*43),timeout=25)
     callback_thread=threading.Thread(target=callback); callback_thread.start(); check('callback reached provider profile latency gate',provider_state.profile_seen.wait(10))
     status,revoked,_=http(api_b,'/api/integrations/invoices/revoke','POST',{},token); check('second PHP worker revokes processing first callback',status==200 and revoked.get('data',{}).get('provider_revocation')=='PENDING_CALLBACK_TERMINATION',{'status':status,'body':revoked})

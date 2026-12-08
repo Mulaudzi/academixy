@@ -2,6 +2,25 @@
     RewriteEngine On
     RewriteBase /
 
+    # Start IEOSUIA Auth for direct visits. Preserve error and onboarding returns.
+    RewriteCond %{HTTP_HOST} ^www\.academixy\.com(?::443)?$ [NC]
+    RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+    RewriteRule ^(?:login/?|register/?|auth/callback/?|api/auth/ieosuia/start/?)$ https://academixy.com%{REQUEST_URI} [R=302,L,NE]
+    RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+    RewriteCond %{QUERY_STRING} (^|&)signed_out=1(&|$)
+    RewriteRule ^login/?$ academixy-signed-out-v1.html [L]
+    RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+    RewriteCond %{QUERY_STRING} (^|&)sso(?:=|&|$)
+    RewriteRule ^login/?$ academixy-session-v2.html [L]
+    RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+    RewriteRule ^auth/callback/?$ academixy-session-v2.html [L]
+    RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+    RewriteCond %{QUERY_STRING} !(^|&)(sso|signed_out)(?:=|&|$)
+    RewriteRule ^login/?$ /api/auth/ieosuia/start [R=302,L,QSD]
+    RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+    RewriteCond %{QUERY_STRING} !(^|&)central=1(&|$)
+    RewriteRule ^register/?$ /api/auth/ieosuia/start?screen_hint=signup [R=302,L]
+
     # Compiled assets must never fall through to the SPA HTML shell. Returning
     # a real 404 makes incomplete deployments visible and prevents browsers
     # from rejecting HTML served under a CSS or JavaScript URL.

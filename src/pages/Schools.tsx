@@ -1,22 +1,21 @@
 import { ResourcePage, type Field } from '@/components/core/ResourcePage';
+import { schoolTypes } from '@/lib/schoolProfile';
 const config = {
   "title": "Schools",
   "endpoint": "/schools",
-  "createRoles": [
-    "master",
-    "developer"
-  ],
-  "editRoles": [
-    "master",
-    "developer"
-  ],
-  "deleteRoles": [
-    "developer"
-  ],
+
+
+
   "fields": [
     {
       "key": "name",
       "label": "Name",
+      "required": true
+    },
+    {
+      "key": "school_type",
+      "label": "School type",
+      "options": [...schoolTypes],
       "required": true
     },
     {

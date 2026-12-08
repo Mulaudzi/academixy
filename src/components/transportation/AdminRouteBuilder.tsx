@@ -1,8 +1,10 @@
+import { useConfirmAction } from "@/components/ui/confirm-action";
 interface TransportRoute { id: number; route_name: string; route_type: string; start_time: string; end_time: string; total_distance_km: number; }
 import React, { useState } from 'react';
 import { Plus, Edit, Trash2, MapPin } from 'lucide-react';
 
 export default function AdminRouteBuilder() {
+  const confirmAction = useConfirmAction();
   const [routes, setRoutes] = useState<TransportRoute[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [formData, setFormData] = useState({
@@ -45,7 +47,7 @@ export default function AdminRouteBuilder() {
   };
 
   const handleDeleteRoute = async (routeId: number) => {
-    if (window.confirm('Are you sure you want to delete this route?')) {
+    if (await confirmAction({ title: 'Delete transport route?', description: 'This removes the route from the transport schedule.', action: 'Delete route', destructive: true })) {
       try {
         const response = await fetch(`/api/transportation/routes/${routeId}`, {
           method: 'DELETE'

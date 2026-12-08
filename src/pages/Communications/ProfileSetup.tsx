@@ -20,7 +20,7 @@ const colour=(value:string|undefined)=>/^#[0-9a-f]{6}$/i.test(value??'');
 export default function ProfileSetup(){
  const{user,currentSchoolId}=useAuth(),navigate=useNavigate(),beginLoad=useRequestLease(String(currentSchoolId));
  const[settings,setSettings]=useState<Settings>({}),[readiness,setReadiness]=useState<Readiness>(),[loading,setLoading]=useState(true),[error,setError]=useState(''),[readinessError,setReadinessError]=useState('');
- const leadership=['admin','master','developer','owner'].includes(user?.role??'');
+ const leadership=!user?.school_test_role_active&&['admin','master','developer','owner'].includes(user?.role??'');
  const load=useCallback(async()=>{if(!leadership){setLoading(false);return;}const lease=beginLoad('profile-setup');setLoading(true);setError('');setReadinessError('');try{const[profileResult,readinessResult]=await Promise.allSettled([api.getSchoolSettings(currentSchoolId,lease.signal),api.getSchoolReadiness<Readiness>(currentSchoolId,lease.signal)]);if(profileResult.status==='rejected')throw profileResult.reason;if(lease.current()){setSettings(profileResult.value.data as Settings);if(readinessResult.status==='fulfilled')setReadiness(readinessResult.value.data);else{setReadiness(undefined);setReadinessError(readinessResult.reason instanceof Error?readinessResult.reason.message:'Live readiness counts are unavailable.');}}}catch(problem){if(lease.current())setError(problem instanceof Error?problem.message:'Unable to load school setup');}finally{if(lease.current())setLoading(false);lease.finish();}},[beginLoad,currentSchoolId,leadership]);
  useEffect(()=>{void load();},[load]);
  const items=useMemo<ChecklistItem[]>(()=>[
@@ -37,8 +37,9 @@ export default function ProfileSetup(){
  if(loading)return <PageLoadingFallback title="School setup"/>;
  return <PageErrorBoundary pageName="Profile Setup"><DashboardLayout><div className="space-y-6">
   <div><h1 className="text-3xl font-bold">School setup</h1><p className="mt-1 text-muted-foreground">A live checklist based on saved information for the active school.</p></div>
-  {!leadership&&<Card><CardContent className="p-6"><p role="alert">Only school leadership can review or change institutional setup.</p></CardContent></Card>}
+  {!leadership&&<Card><CardContent className="p-6"><p role="alert">{user?.school_test_role_active?'Exit the read-only school test role to open the real school profile.':'Only school leadership can review or change institutional setup.'}</p></CardContent></Card>}
   {leadership&&<>
+   {import.meta.env.VITE_ROSTER_IMPORT_ENABLED === '1' && user?.role !== 'developer' && <Button variant="outline" onClick={()=>navigate('/dashboard/roster-onboarding')}>Import learner roster</Button>}
    {error&&<div role="alert" className="flex items-center justify-between gap-4 rounded border border-destructive/40 p-4"><span>{error}</span><Button variant="outline" onClick={()=>void load()}><RefreshCw className="mr-2 h-4 w-4"/>Retry</Button></div>}
    <Card><CardContent className="space-y-3 p-6"><div className="flex items-end justify-between"><div><p className="text-sm text-muted-foreground">Launch preparation</p><p className="text-3xl font-bold">{progress}%</p></div><p className="text-sm text-muted-foreground">{completed} of {items.length} setup areas</p></div><Progress value={progress}/><p className="text-xs text-muted-foreground">This score uses saved tenant data. It never changes permissions and is not a production-readiness or provider-delivery claim.</p></CardContent></Card>
    {readinessError&&<div role="status" className="rounded border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">Profile progress is available, but live record counts could not be loaded: {readinessError}</div>}

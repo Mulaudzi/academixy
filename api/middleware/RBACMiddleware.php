@@ -248,49 +248,65 @@ class RBACMiddleware {
     
     public static function requireRole($requiredRoles) {
         $payload = AuthMiddleware::authenticate();
-        $userRole = $payload['role'] ?? '';
-        if($userRole==='owner')$userRole=ROLE_MASTER;
-        
-        if (!is_array($requiredRoles)) {
-            $requiredRoles = [$requiredRoles];
-        }
-        
-        // Developer can access everything
-        if ($userRole === ROLE_DEVELOPER) {
-            return $payload;
-        }
-        
-        if (!in_array($userRole, $requiredRoles)) {
+        if (!self::allowsRole($payload, (array)$requiredRoles)) {
             self::forbidden('Insufficient permissions');
         }
-        
         return $payload;
     }
-    
+
+    public static function allowsRole(array $actor, array $roles): bool
+    {
+        $role = $actor['role'] ?? '';
+        return $role === ROLE_DEVELOPER || in_array($role, $roles, true)
+            || ($role === 'owner' && in_array(ROLE_MASTER, $roles, true));
+    }
+
     public static function requirePermission($permission) {
         $payload = AuthMiddleware::authenticate();
-        $userRole = $payload['role'] ?? '';
-        if($userRole==='owner')$userRole=ROLE_MASTER;
-        
         if (!isset(self::$permissions[$permission])) {
             self::forbidden('Unknown permission');
         }
-        
-        if (!in_array($userRole, self::$permissions[$permission]) && !self::hasSchoolCustomPermission($payload, $permission)) {
+        if (!self::allowsPermission($payload, $permission)) {
             self::forbidden('Insufficient permissions for this action');
         }
-        
         return $payload;
     }
-    
-    public static function hasPermission($userRole, $permission) {
-        if ($userRole === 'owner') $userRole = ROLE_MASTER;
 
+    public static function allowsPermission(array $actor, string $permission, ?array $custom = null): bool
+    {
+        return isset(self::$permissions[$permission]) && (
+            self::hasPermission($actor['role'] ?? '', $permission)
+            || isset(($custom ?? self::schoolCustomPermissions($actor))[$permission])
+        );
+    }
+
+    public static function hasPermission($userRole, $permission) {
         if (!isset(self::$permissions[$permission])) {
             return false;
         }
         
-        return in_array($userRole, self::$permissions[$permission]);
+        if ($userRole === 'owner') {
+            return in_array(ROLE_MASTER,self::$permissions[$permission],true)
+                || (self::$permissions[$permission]!==[] && !str_starts_with($permission,'developer.')
+                    && !in_array($permission,['schools.delete','assignments.submit'],true));
+        }
+        return in_array($userRole, self::$permissions[$permission],true);
+    }
+
+    public static function requireSchoolPermission(string $permission, bool $write = false): array
+    {
+        $actor = AuthMiddleware::authenticate();
+        $school = (int)($actor['school_id'] ?? 0);
+        if (!$school) self::forbidden('No active school selected');
+
+        $authority = AuthMiddleware::schoolAuthority((int)$actor['user_id'],$school);
+        if (!$authority || $authority['role']!==$actor['role'] || ($write && $authority['access_level']==='view')) {
+            self::forbidden('School membership does not permit this operation');
+        }
+        if (!self::allowsPermission($actor, $permission)) {
+            self::forbidden('Insufficient permissions for this action');
+        }
+        return $actor;
     }
 
     /** Canonical permission keys exposed to the school-role editor. */
@@ -306,22 +322,23 @@ class RBACMiddleware {
         return $catalog;
     }
 
-    private static function hasSchoolCustomPermission(array $payload,string $permission): bool {
-        if(empty($payload['user_id'])||empty($payload['school_id']))return false;
-        try{
-            $q=getDB()->prepare("SELECT 1
+    /** Permission keys granted by active whole-school custom roles for the selected person type. */
+    public static function schoolCustomPermissions(array $actor): array
+    {
+        if (empty($actor['user_id']) || empty($actor['school_id'])) return [];
+        try {
+            $query = getDB()->prepare("SELECT DISTINCT rp.permission_key
                 FROM user_school_custom_roles ucr
                 JOIN school_custom_roles r ON r.id=ucr.role_id AND r.school_id=ucr.school_id AND r.status='active'
-                JOIN school_custom_role_permissions rp ON rp.role_id=r.id AND rp.permission_key=?
-                WHERE ucr.user_id=? AND ucr.school_id=? AND ucr.scope_type='school'
-                LIMIT 1");
-            $q->execute([$permission,$payload['user_id'],$payload['school_id']]);
-            return (bool)$q->fetchColumn();
-        }catch(PDOException $error){
-            // Before the additive role migration is installed, default roles
-            // remain authoritative and custom access fails closed.
+                JOIN school_custom_role_permissions rp ON rp.role_id=r.id
+                WHERE ucr.user_id=? AND ucr.school_id=? AND ucr.scope_type='school' AND ucr.scope_id=0
+                    AND (BINARY r.person_type=? OR (r.person_type='admin' AND ? IN ('admin','master','owner')))");
+            $role = $actor['role'] ?? '';
+            $query->execute([$actor['user_id'], $actor['school_id'], $role, $role]);
+            return array_fill_keys($query->fetchAll(PDO::FETCH_COLUMN), true);
+        } catch (PDOException $error) {
             error_log('Custom role lookup unavailable: '.$error->getCode());
-            return false;
+            return [];
         }
     }
     

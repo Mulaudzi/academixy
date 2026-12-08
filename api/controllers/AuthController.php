@@ -233,9 +233,10 @@ class AuthController {
             $q=$this->db->prepare("SELECT u.*,r.role_name AS role FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.id=? AND u.status='active' LIMIT 1");$q->execute([$payload['user_id']]);$user=$q->fetch();
             if(!$user||(int)$user['session_version']!==(int)($payload['session_version']??0))return $this->error('Session was invalidated',401);
             $school=$payload['school_id']??$user['school_id'];
-            if((int)$school!==(int)$user['school_id']){$q=$this->db->prepare('SELECT id FROM user_school_access WHERE user_id=? AND school_id=? AND (access_expires_at IS NULL OR access_expires_at>NOW())');$q->execute([$user['id'],$school]);if(!$q->fetch())return $this->error('School access denied',403);}
+            $authority=AuthMiddleware::schoolAuthority((int)$user['id'],(int)$school);
+            if(!$authority)return $this->error('School access denied',403);
             $this->db->prepare('DELETE FROM refresh_tokens WHERE token=?')->execute([hash('sha256',$token)]);
-            $access=AuthMiddleware::generateToken($user['id'],$user['email'],$user['role'],$school);$refresh=AuthMiddleware::generateRefreshToken($user['id'],$school);$this->db->commit();return ApiResponse::success(['token'=>$access,'refresh_token'=>$refresh]);
+            $access=AuthMiddleware::generateToken($user['id'],$user['email'],$authority['role'],$school);$refresh=AuthMiddleware::generateRefreshToken($user['id'],$school);$this->db->commit();return ApiResponse::success(['token'=>$access,'refresh_token'=>$refresh]);
         }finally{if($this->db->inTransaction())$this->db->rollBack();}
     }
 
@@ -248,6 +249,7 @@ class AuthController {
     }
 
     public function me() {
+        require_once __DIR__.'/../services/ProviderDisableGuard.php';
         $payload = AuthMiddleware::authenticate();
 
         $stmt = $this->db->prepare("
@@ -269,19 +271,84 @@ class AuthController {
 $user['school_id']=$payload['school_id'];
         $q=$this->db->prepare('SELECT name,school_type,logo,settings FROM schools WHERE id=?');$q->execute([$payload['school_id']]);$school=$q->fetch(PDO::FETCH_ASSOC);$user['school_name']=$school['name']??null;$user['school_type']=$school['school_type']??null;$settings=json_decode($school['settings']??'{}',true);$user['branding']=$settings['branding']??[];$user['branding']['logo']=$school['logo']??null;$user['capabilities']=$settings['capabilities']??[];unset($user['school_settings'],$user['school_logo']);
         $user['role']=$payload['role'];
+        $user['school_access_level']=$payload['school_access_level'];
+        $user['school_test_roles'] = SchoolRoleTest::roles($payload);
+        $user['school_test_role_active'] = isset($payload['school_role_test']);
+        if ($user['school_test_roles'] !== []) {
+            if ($user['school_test_role_active']) {
+                $original = AuthMiddleware::schoolAuthority(
+                    (int)$payload['school_role_test']['owner'], (int)$payload['school_id']
+                );
+                $user['school_test_source_role'] = $original['role'] ?? null;
+            } else {
+                $user['school_test_source_role'] = $payload['role'];
+            }
+        }
+        $user['finance_pilot']=!$user['school_test_role_active'] && ProviderDisableGuard::pilotFinanceAvailable($payload);
+        require_once __DIR__.'/../services/WorkspaceNavigation.php';
+        header('Cache-Control: no-store');
+        try {
+            $user['navigation'] = WorkspaceNavigation::forSession($this->db, $payload, $user);
+        } catch (Throwable $error) {
+            error_log('Workspace navigation unavailable ('.get_class($error).')');
+            $user['navigation'] = null;
+        }
         return ApiResponse::success($user, 'User profile retrieved');
+    }
+
+    public function startSchoolTestRole(array $data): array
+    {
+        $actor = AuthMiddleware::authenticate();
+        $headers = getallheaders();
+        $bearer = preg_replace('/^Bearer\s+/i', '', $headers['Authorization'] ?? $headers['authorization'] ?? '');
+        $role = $data['role'] ?? null;
+        $token = is_string($role) ? SchoolRoleTest::start($actor, $role, $bearer) : null;
+        if (!$token) return ApiResponse::error('This school test role is unavailable.', 403);
+        header('Cache-Control: no-store');
+        $this->logAudit($actor['user_id'], 'school_test_role', 'Entered school test role '.$role);
+        return ApiResponse::success(['token'=>$token]);
     }
 
     public function schools() {
         $user=AuthMiddleware::authenticate();
-        $q=$this->db->prepare("SELECT s.id,s.name,s.school_type FROM schools s WHERE s.status='active' AND (s.id IN (SELECT school_id FROM users WHERE id=?) OR s.id IN (SELECT school_id FROM user_school_access WHERE user_id=? AND (access_expires_at IS NULL OR access_expires_at>NOW()))) ORDER BY s.name");
+        $q=$this->db->prepare("SELECT s.id,s.name,s.school_type FROM schools s WHERE s.status='active' AND (s.id IN (SELECT school_id FROM users WHERE id=?) OR s.id IN (SELECT school_id FROM user_school_access WHERE user_id=? AND (access_expires_at IS NULL OR access_expires_at>NOW()))) ORDER BY s.name,s.id");
         $q->execute([$user['user_id'],$user['user_id']]);
-        return ApiResponse::success($q->fetchAll());
+        $schools=[];
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $school) {
+            $id=(int)$school['id'];
+            if (isset($user['school_role_test']) && $id!==(int)$user['school_id']) continue;
+            if (!AuthMiddleware::schoolAuthority((int)$user['user_id'],$id)) continue;
+            $school['id']=$id;
+            $schools[]=$school;
+        }
+        return ApiResponse::success($schools);
     }
+    public function defaultSchool(bool $save = false): array
+    {
+        $actor = AuthMiddleware::authenticate();
+        $userId = (int)$actor['user_id'];
+        if (!$save) {
+            $default = AuthMiddleware::defaultSchool($userId);
+            return ApiResponse::success(['school_id'=>$default && AuthMiddleware::schoolAuthority($userId, $default) ? $default : null]);
+        }
+        $school = (int)$actor['school_id'];
+        if (!AuthMiddleware::schoolAuthority($userId, $school)) return ApiResponse::error('School access denied', 403);
+        $this->db->prepare('INSERT INTO user_default_schools (user_id, school_id) VALUES (?,?) ON DUPLICATE KEY UPDATE school_id=VALUES(school_id)')
+            ->execute([$userId, $school]);
+        return ApiResponse::success(['school_id'=>$school]);
+    }
+
     public function switchSchool($data) {
-        $user=AuthMiddleware::authenticate();$id=(int)($data['school_id']??0);$list=$this->schools()['data'];
-        if(!in_array($id,array_map(fn($s)=>(int)$s['id'],$list),true))return $this->error('School access denied',403);
-        return ApiResponse::success(['token'=>AuthMiddleware::generateToken($user['user_id'],$user['email'],$user['role'],$id),'refresh_token'=>AuthMiddleware::generateRefreshToken($user['user_id'],$id),'school_id'=>$id]);
+        $user=AuthMiddleware::authenticate();
+        if (isset($user['school_role_test']) || isset($user['impersonated_by']) || isset($user['impersonation'])) {
+            return $this->error('Switch schools from your own session',403);
+        }
+        $id=filter_var($data['school_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        if (!$id) return $this->error('Choose a valid school',422);
+        $authority=AuthMiddleware::schoolAuthority((int)$user['user_id'],$id);
+        if(!$authority)return $this->error('School access denied',403);
+        $central = $user['central_login'] ?? null;
+        return ApiResponse::success(['token'=>AuthMiddleware::generateToken($user['user_id'],$user['email'],$authority['role'],$id,$central),'refresh_token'=>AuthMiddleware::generateRefreshToken($user['user_id'],$id),'school_id'=>$id]);
     }
     public function profileEntity($params) {
         $user=AuthMiddleware::authenticate();$type=$params['type']??'';$tables=['student'=>'students','teacher'=>'teachers','parent'=>'parents','staff'=>'staff','driver'=>'drivers'];

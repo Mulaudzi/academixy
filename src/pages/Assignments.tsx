@@ -5,20 +5,8 @@ import { schoolTerminology } from '@/lib/schoolProfile';
 const config = {
   "title": "Assignments",
   "endpoint": "/assignments",
-  "editRoles": [
-    "developer",
-    "owner",
-    "master",
-    "admin",
-    "teacher"
-  ],
-  "createRoles": [
-    "developer",
-    "owner",
-    "master",
-    "admin",
-    "teacher"
-  ],
+
+
   "fields": [
     {
       "key": "title",
@@ -46,6 +34,11 @@ const config = {
     {
       "key": "description",
       "label": "Instructions",
+      "type": "textarea"
+    },
+    {
+      "key": "rubric",
+      "label": "Marking rubric",
       "type": "textarea"
     },
     {

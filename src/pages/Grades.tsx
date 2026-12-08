@@ -2,7 +2,6 @@ import { useState, useEffect } from "react";
 import {
   Award,
   Search,
-  Filter,
   TrendingUp,
   TrendingDown,
   BarChart3,
@@ -10,8 +9,7 @@ import {
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { ExportDropdown } from "@/components/export/ExportDropdown";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -29,7 +27,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
 import api from "@/lib/api";
@@ -49,11 +46,17 @@ interface Grade {
   exam_name?: string;
   marks_obtained: number;
   grade_letter: string;
-  percentage: number;
+  percentage: number | string | null;
   remarks?: string;
   term: number;
   academic_year: number;
   exam_type?: string;
+}
+
+function numericPercentage(value: Grade['percentage']): number | null {
+  if (value === null || (typeof value === 'string' && value.trim() === '')) return null;
+  const percentage = Number(value);
+  return Number.isFinite(percentage) ? percentage : null;
 }
 
 const getGradeColor = (percentage: number) => {
@@ -122,19 +125,13 @@ const Grades = () => {
   const subjects = [...new Set(grades.map((g) => g.subject_name).filter(Boolean))];
   const academicTerms = [...new Set(grades.map((g) => g.term))].sort();
 
-  const averageGrade = filteredGrades.length
-    ? filteredGrades.reduce((acc, g) => acc + (g.percentage || 0), 0) / filteredGrades.length
-    : 0;
-
-  const passRate = filteredGrades.length
-    ? (
-        (filteredGrades.filter(
-          (g) => getGradeStatus(g.percentage || 0) === "pass"
-        ).length /
-          filteredGrades.length) *
-        100
-      ).toFixed(0)
-    : "0";
+  const percentages = filteredGrades.map((grade) => numericPercentage(grade.percentage))
+    .filter((percentage): percentage is number => percentage !== null);
+  const passed = percentages.filter((percentage) => getGradeStatus(percentage) === 'pass').length;
+  const averageGrade = percentages.length
+    ? (percentages.reduce((sum, percentage) => sum + percentage, 0) / percentages.length).toFixed(1) + '%'
+    : '—';
+  const passRate = percentages.length ? Math.round(passed / percentages.length * 100) + '%' : '—';
 
   return (
     <DashboardLayout>
@@ -146,20 +143,7 @@ const Grades = () => {
               View and manage {terminology.learnerSingular.toLowerCase()} {terminology.gradePlural.toLowerCase()}
             </p>
           </div>
-          <ExportDropdown 
-            module="grades" 
-            data={filteredGrades.map(g => ({
-              studentId: g.student_code,
-              studentName: g.student_name,
-              class: g.class_name,
-              subject: g.subject_name,
-              term: g.term,
-              finalGrade: g.percentage,
-              letterGrade: g.grade_letter,
-              status: getGradeStatus(g.percentage || 0),
-            }))} 
-            filename="grades_export" 
-          />
+          <ExportDropdown module="grades" filename="grades_export" />
         </div>
 
         {/* Stats */}
@@ -184,7 +168,7 @@ const Grades = () => {
                   <BarChart3 className="w-5 h-5 text-success" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">{averageGrade.toFixed(1)}%</p>
+                  <p className="text-2xl font-bold">{averageGrade}</p>
                   <p className="text-sm text-muted-foreground">Average {terminology.gradeSingular}</p>
                 </div>
               </div>
@@ -197,7 +181,7 @@ const Grades = () => {
                   <TrendingUp className="w-5 h-5 text-warning" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">{passRate}%</p>
+                  <p className="text-2xl font-bold">{passRate}</p>
                   <p className="text-sm text-muted-foreground">Pass Rate</p>
                 </div>
               </div>
@@ -211,7 +195,7 @@ const Grades = () => {
                 </div>
                 <div>
                   <p className="text-2xl font-bold">
-                    {filteredGrades.filter((g) => getGradeStatus(g.percentage || 0) === "fail").length}
+                    {percentages.length - passed}
                   </p>
                   <p className="text-sm text-muted-foreground">At Risk</p>
                 </div>
@@ -302,7 +286,10 @@ const Grades = () => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredGrades.map((grade) => (
+                  {filteredGrades.map((grade) => {
+                    const percentage = numericPercentage(grade.percentage);
+                    const status = percentage === null ? null : getGradeStatus(percentage);
+                    return (
                     <TableRow key={grade.id}>
                       <TableCell>
                         <div className="flex items-center gap-3">
@@ -322,10 +309,12 @@ const Grades = () => {
                       <TableCell>{grade.marks_obtained}</TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
-                          <span className={`text-lg font-bold ${getGradeColor(grade.percentage || 0)}`}>
-                            {grade.percentage}%
-                          </span>
-                          <Progress value={grade.percentage || 0} className="w-20 h-2" />
+                          {percentage === null ? '—' : <>
+                            <span className={`text-lg font-bold ${getGradeColor(percentage)}`}>
+                              {percentage.toFixed(2)}%
+                            </span>
+                            <Progress value={percentage} className="w-20 h-2" />
+                          </>}
                         </div>
                       </TableCell>
                       <TableCell>
@@ -334,13 +323,13 @@ const Grades = () => {
                         </Badge>
                       </TableCell>
                       <TableCell>
-                        <Badge variant={getGradeStatus(grade.percentage || 0) === "pass" ? "default" : "destructive"}>
-                          {getGradeStatus(grade.percentage || 0)}
-                        </Badge>
+                        {status === null ? '—' : <Badge variant={status === "pass" ? "default" : "destructive"}>
+                          {status}
+                        </Badge>}
                       </TableCell>
                       <TableCell>Term {grade.term}</TableCell>
                     </TableRow>
-                  ))}
+                  );})}
                 </TableBody>
               </Table>
             )}

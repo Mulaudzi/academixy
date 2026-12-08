@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const source = await readFile('src/pages/Register.tsx', 'utf8');
+const plan = await readFile('src/lib/ownerSetupPlan.ts', 'utf8');
 const accountStart = source.indexOf('{/* Account Information */}');
 const schoolStart = source.indexOf('{/* School Information (Individual) */}');
 assert.ok(accountStart >= 0 && schoolStart > accountStart, 'account onboarding source section exists');
@@ -17,5 +18,11 @@ assert.match(account, /\{!centralMode && <div>\s*<label[^]*?Confirm Password \*/
 for (const text of ['School Type *', 'School Name *', 'School Registration Number', 'Province *', 'School Phone *', 'Principal Name *', 'Expected Students *']) {
   assert.ok(source.includes(text), `Academixy school onboarding retains ${text}`);
 }
+for (const text of ['Choose your setup plan','Owner setup checklist']) {
+  assert.ok(source.includes(text), `Academixy owner setup planning retains ${text}`);
+}
+for (const text of ['Roles and permissions','Approval rules']) assert.ok(plan.includes(text), `Owner setup catalog retains ${text}`);
+assert.match(source, /setup_areas: formData\.setupAreas/, 'The selected setup plan is included in registration');
+assert.match(source, /does not grant hidden platform or developer access/, 'Setup choices are separated from privileged roles');
 
 console.log('central onboarding UI contract: PASS');

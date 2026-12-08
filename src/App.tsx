@@ -1,6 +1,7 @@
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ConfirmActionProvider } from "@/components/ui/confirm-action";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { lazy, Suspense } from "react";
@@ -12,6 +13,7 @@ import Login from "./pages/Login";
 import Register from "./pages/Register";
 import VerifyEmail from "./pages/VerifyEmail";
 import CentralAuthCallback from "./pages/CentralAuthCallback";
+import JoinSchool from "./pages/JoinSchool";
 import { TutorialProvider } from '@/contexts/TutorialContext';
 
 const Demo = lazy(() => import("./pages/Demo"));
@@ -24,6 +26,7 @@ const Parents = lazy(() => import("./pages/Parents"));
 const ParentProfile = lazy(() => import("./pages/ParentProfile"));
 const Staff = lazy(() => import("./pages/Staff"));
 const PeopleWorkbookImport = lazy(() => import("./pages/PeopleWorkbookImport"));
+const RosterOnboarding = lazy(() => import("./pages/RosterOnboarding"));
 const StaffProfile = lazy(() => import("./pages/StaffProfile"));
 const Drivers = lazy(() => import("./pages/Drivers"));
 const DriverProfile = lazy(() => import("./pages/DriverProfile"));
@@ -32,6 +35,7 @@ const Subjects = lazy(() => import("./pages/Subjects"));
 const Grades = lazy(() => import("./pages/Grades"));
 const Exams = lazy(() => import("./pages/Exams"));
 const Assignments = lazy(() => import("./pages/Assignments"));
+const ClassLearning = lazy(() => import("./pages/ClassLearning"));
 const Timetable = lazy(() => import("./pages/Timetable"));
 const Attendance = lazy(() => import("./pages/Attendance"));
 const FeeStructures = lazy(() => import("./pages/FeeStructures"));
@@ -46,10 +50,14 @@ const Transport = lazy(() => import("./pages/Transport"));
 const Health = lazy(() => import("./pages/Health"));
 const Discipline = lazy(() => import("./pages/Discipline"));
 const Events = lazy(() => import("./pages/Events"));
+const SchoolInbox = lazy(() => import("./pages/SchoolInbox"));
 const Opportunities = lazy(() => import("./pages/Opportunities"));
 const Alumni = lazy(() => import("./pages/Alumni"));
 const Reports = lazy(() => import("./pages/Reports"));
+const SchoolGroups = lazy(() => import("./pages/SchoolGroups"));
+const Subscriptions = lazy(() => import("./pages/Subscriptions"));
 const Analytics = lazy(() => import("./pages/Analytics"));
+const Customers = lazy(() => import("./pages/Customers"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Admissions = lazy(() => import("./pages/Admissions"));
 const Payroll = lazy(() => import("./pages/Payroll"));
@@ -92,6 +100,7 @@ const App = () => (
         <Toaster />
         <Sonner />
         <BrowserRouter basename={import.meta.env.BASE_URL === '/' ? undefined : import.meta.env.BASE_URL.replace(/\/$/, '')}>
+          <ConfirmActionProvider>
           <TutorialProvider>
           <RouteAccessBoundary>
           <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">Loading Academixy...</div>}>
@@ -101,6 +110,7 @@ const App = () => (
             <Route path="/register" element={<Register />} />
             <Route path="/verify-email" element={<VerifyEmail />} />
             <Route path="/auth/callback" element={<CentralAuthCallback />} />
+            <Route path="/join-school" element={<JoinSchool />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/demo" element={<Demo />} />
@@ -134,6 +144,7 @@ const App = () => (
             <Route path="/dashboard/parent-profile" element={<OwnProfileRedirect type="parent" />} />
             <Route path="/dashboard/staff" element={<Staff />} />
             <Route path="/dashboard/people-import" element={<PeopleWorkbookImport />} />
+            <Route path="/dashboard/roster-onboarding" element={<RosterOnboarding />} />
             <Route path="/dashboard/staff/:id" element={<StaffProfile />} />
             <Route path="/dashboard/staff-profile" element={<OwnProfileRedirect type="staff" />} />
             <Route path="/dashboard/drivers" element={<Drivers />} />
@@ -145,6 +156,7 @@ const App = () => (
             <Route path="/dashboard/grades" element={<Grades />} />
             <Route path="/dashboard/exams" element={<Exams />} />
             <Route path="/dashboard/assignments" element={<Assignments />} />
+            <Route path="/dashboard/classroom" element={<ClassLearning />} />
             <Route path="/dashboard/timetable" element={<Timetable />} />
             <Route path="/dashboard/attendance" element={<Attendance />} />
             {/* Finance */}
@@ -172,11 +184,16 @@ const App = () => (
             <Route path="/dashboard/health" element={<Health />} />
             <Route path="/dashboard/discipline" element={<Discipline />} />
             <Route path="/dashboard/events" element={<Events />} />
+            <Route path="/dashboard/school-inbox" element={<SchoolInbox />} />
             <Route path="/dashboard/opportunities" element={<Opportunities />} />
             {/* Advanced */}
             <Route path="/dashboard/alumni" element={<Alumni />} />
             <Route path="/dashboard/reports" element={<Reports />} />
+            <Route path="/dashboard/school-groups" element={<SchoolGroups />} />
+            <Route path="/dashboard/subscriptions" element={<Subscriptions />} />
             <Route path="/dashboard/analytics" element={<Analytics />} />
+            <Route path="/dashboard/analytics/:report" element={<Analytics />} />
+            <Route path="/dashboard/customers" element={<Customers />} />
             <Route path="/dashboard/settings" element={<Settings />} />
             <Route path="/dashboard/admissions" element={<Admissions />} />
             <Route path="/dashboard/tasks" element={<Tasks />} />
@@ -194,6 +211,7 @@ const App = () => (
           </Suspense>
           </RouteAccessBoundary>
           </TutorialProvider>
+          </ConfirmActionProvider>
         </BrowserRouter>
       </TooltipProvider>
     </AuthProvider>

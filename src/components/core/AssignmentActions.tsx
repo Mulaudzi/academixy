@@ -1,16 +1,27 @@
+import { canAct } from '@/config/navigationAccess';
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRequestLease } from '@/hooks/useRequestLease';
-import api from '@/lib/api';
+import api, { downloadLearningPdf } from '@/lib/api';
 import type { Row } from './resourceRows';
+
+const reviewFilters = [
+  { key: 'all', label: 'All submissions' },
+  { key: 'pending', label: 'Needs marking' },
+  { key: 'marked', label: 'Marked' },
+] as const;
+
+function isMarked(submission: Row) {
+  return submission.marks_obtained != null || submission.status === 'graded';
+}
 
 export function AssignmentActions({ assignment }: { assignment: Row }) {
   const { user, currentSchoolId } = useAuth();
   const school = currentSchoolId ?? user?.school_id;
   const token = api.getToken();
-  if (!user || !token || !['admin', 'master', 'owner', 'developer', 'teacher', 'student', 'parent'].includes(user.role) || (assignment.school_id != null && Number(assignment.school_id) !== school)) return null;
+  if (!user || !token || !canAct(user, 'assignment:details') || !['admin', 'master', 'owner', 'developer', 'teacher', 'student', 'parent'].includes(user.role) || (assignment.school_id != null && Number(assignment.school_id) !== school)) return null;
   const scope = JSON.stringify([user.id, school, user.role, token, assignment.id, assignment.status, assignment.updated_at, assignment.total_marks]);
   return <ScopedAssignment key={scope} assignment={assignment} scope={scope} token={token} role={user.role} />;
 }
@@ -22,12 +33,17 @@ function ScopedAssignment({ assignment, scope, token, role }: { assignment: Row;
   const [open, setOpen] = useState(false), [loading, setLoading] = useState(false), [failed, setFailed] = useState(false);
   const [details, setDetails] = useState<Row | null>(null), [submissions, setSubmissions] = useState<Row[]>([]);
   const [answer, setAnswer] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const canGrade = ['admin', 'master', 'owner', 'developer', 'teacher'].includes(role);
+  const [filter, setFilter] = useState<(typeof reviewFilters)[number]['key']>('all');
+  const [notice, setNotice] = useState('');
+  const { user } = useAuth();
+  const canSubmit = canAct(user, 'assignment:submit');
+  const canGrade = canAct(user, 'assignment:grade') && ['admin', 'master', 'owner', 'developer', 'teacher'].includes(role);
   const current = (lease: ReturnType<typeof begin>) => lease.current() && api.getToken() === token;
 
   function close() {
     session.current?.cancel(); session.current = null; ready.current = false;
     setOpen(false); setDetails(null); setSubmissions([]); setAnswer(''); setError(''); setFailed(false); setLoading(false);
+    setFilter('all'); setNotice('');
   }
   async function load(lease: ReturnType<typeof begin>) {
     if (!current(lease)) return;
@@ -52,16 +68,21 @@ function ScopedAssignment({ assignment, scope, token, role }: { assignment: Row;
     const lease = begin('modal'); if (!current(lease)) return;
     session.current = lease; setOpen(true); setAnswer(''); setError(''); await load(lease);
   }
-  async function submit(event: React.FormEvent) {
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); const modal = session.current;
-    if (!modal || !current(modal) || !ready.current || writing.current || role !== 'student' || details?.status !== 'published' || submissions.length) return;
-    const text = answer.trim(); if (!text) { setError('Enter your answer'); return; }
-    writing.current = true; setBusy(true); setError('');
+    if (!modal || !current(modal) || !ready.current || writing.current || !canSubmit || role !== 'student' || details?.status !== 'published' || submissions.length) return;
+    const form = new FormData(event.currentTarget);
+    const file = form.get('document');
+    if (!answer.trim() && !(file instanceof File && file.size)) { setError('Enter an answer or upload a PDF'); return; }
+    writing.current = true; setBusy(true); setError(''); setNotice('');
     try {
       const response = await api.get<{ id: number }>('/auth/profile-entity?type=student', { signal: modal.signal });
       if (!current(modal)) return;
-      await api.post(`/assignments/${assignment.id}/submit`, { student_id: response.data.id, submission_text: answer });
+      form.set('student_id', String(response.data.id));
+      form.set('submission_text', answer);
+      await api.post(`/assignments/${assignment.id}/submit`, form, { signal: modal.signal });
       if (!current(modal)) return;
+      setNotice('Assignment submitted.');
       setAnswer(''); await load(modal);
     } catch (e) { if (current(modal)) setError(e instanceof Error ? e.message : 'Unable to confirm submission. Refresh before retrying.'); }
     finally { writing.current = false; setBusy(false); }
@@ -71,26 +92,68 @@ function ScopedAssignment({ assignment, scope, token, role }: { assignment: Row;
     if (!modal || !current(modal) || !ready.current || writing.current || !canGrade || !details) return;
     const form = new FormData(event.currentTarget), text = String(form.get('marks') ?? '').trim(), marks = Number(text), total = Number(details.total_marks);
     if (!text || !Number.isFinite(marks) || marks < 0 || !Number.isFinite(total) || total <= 0 || marks > total) { setError('Enter marks within the current assignment total'); return; }
-    writing.current = true; setBusy(true); setError('');
+    writing.current = true; setBusy(true); setError(''); setNotice('');
     try {
-      await api.post(`/assignments/submissions/${submission.id}/grade`, { marks_obtained: marks, feedback: String(form.get('feedback') ?? '') });
-      if (current(modal)) await load(modal);
+      await api.post(`/assignments/submissions/${submission.id}/grade`, { marks_obtained: marks, feedback: String(form.get('feedback') ?? '') }, { signal: modal.signal });
+      if (current(modal)) {
+        setNotice(`Grade saved for ${String(submission.student_name)}.`);
+        await load(modal);
+      }
     } catch (e) { if (current(modal)) setError(e instanceof Error ? e.message : 'Unable to confirm grading. Refresh before retrying.'); }
     finally { writing.current = false; setBusy(false); }
   }
+  async function downloadDocument(submission: Row) {
+    const modal = session.current;
+    if (!modal || !current(modal)) return;
+    try {
+      await downloadLearningPdf(`/assignments/${assignment.id}/submission-document/${submission.id}`, 'assignment-submission.pdf', modal.signal);
+    } catch (e) {
+      if (current(modal)) setError(e instanceof Error ? e.message : 'Document download failed');
+    }
+  }
   const total = Number(details?.total_marks), gradeable = Number.isFinite(total) && total > 0;
-  return <><Button size="sm" variant="outline" disabled={busy} onClick={() => void show()}>Submissions</Button>{busy && <p role="status">Saving assignment changes…</p>}
-    <Dialog open={open} onOpenChange={next => { if (!next) close(); }}><DialogContent className="max-h-[85vh] overflow-auto"><DialogHeader><DialogTitle>{String(details?.title ?? assignment.title)}: submissions</DialogTitle></DialogHeader>
+  const marked = submissions.filter(isMarked).length;
+  const counts = { all: submissions.length, marked, pending: submissions.length - marked };
+  const visibleSubmissions = canGrade && filter !== 'all'
+    ? submissions.filter(submission => isMarked(submission) === (filter === 'marked'))
+    : submissions;
+  return <><Button size="sm" variant="outline" disabled={busy} onClick={() => void show()}>{canGrade ? 'Review submissions' : 'View assignment'}</Button>
+    <Dialog open={open} onOpenChange={next => { if (!next) close(); }}><DialogContent className="max-h-[85vh] overflow-auto">
+      <DialogHeader>
+        <DialogTitle>{String(details?.title ?? assignment.title)}</DialogTitle>
+        <DialogDescription>{canGrade ? 'Review submitted work and record marks and feedback.' : 'View the instructions, rubric and submitted work.'}</DialogDescription>
+      </DialogHeader>
       {error && <p role="alert" className="text-destructive">{error}</p>}
+      {(busy || notice) && <p role="status">{busy ? 'Saving assignment changes…' : notice}</p>}
       {loading && <p role="status">Loading submissions...</p>}
       {failed && <Button type="button" variant="outline" onClick={() => void show()}>Retry</Button>}
       {!loading && !failed && details && <>
         <p>Due: {String(details.due_date ?? '')}{details.due_time ? ' ' + String(details.due_time) : ''}</p>
         {Boolean(details.description) && <section><h2 className="font-semibold">Instructions</h2><p className="whitespace-pre-wrap">{String(details.description)}</p></section>}
-        {role === 'student' && !submissions.length && details.status === 'published' && <form onSubmit={submit} className="space-y-3"><label htmlFor="assignment-answer">Your answer</label><textarea id="assignment-answer" className="w-full border rounded p-2 bg-background" required value={answer} onChange={e => setAnswer(e.target.value)} /><Button type="submit" disabled={busy}>Submit assignment</Button></form>}
-        {submissions.map(s => <article key={JSON.stringify([s.id, s.marks_obtained, s.feedback, s.graded_at])} className="border rounded p-3 space-y-2"><p className="font-semibold">{String(s.student_name)} — {String(s.status)}</p><p className="whitespace-pre-wrap">{String(s.submission_text ?? '')}</p>{s.marks_obtained != null && <p>Marks: {String(s.marks_obtained)} / {String(details.total_marks)}</p>}{Boolean(s.feedback) && <p>Feedback: {String(s.feedback)}</p>}{canGrade && gradeable && <form onSubmit={e => void grade(e, s)} className="space-y-2"><label>Marks<input aria-label={'Marks for ' + s.student_name} className="w-full border rounded p-2 bg-background" name="marks" type="number" min={0} max={total} step="0.01" required defaultValue={String(s.marks_obtained ?? '')} /></label><label>Feedback<textarea className="w-full border rounded p-2 bg-background" name="feedback" defaultValue={String(s.feedback ?? '')} /></label><Button type="submit" disabled={busy}>Save grade</Button></form>}</article>)}
+        {Boolean(details.rubric) && <section><h2 className="font-semibold">Marking rubric</h2><p className="whitespace-pre-wrap">{String(details.rubric)}</p></section>}
+        {canSubmit && role === 'student' && !submissions.length && details.status === 'published' && <form onSubmit={submit} className="space-y-3"><label htmlFor="assignment-answer">Your answer</label><textarea id="assignment-answer" className="w-full border rounded p-2 bg-background" value={answer} onChange={e => setAnswer(e.target.value)} /><label className="block">PDF attachment (up to 5 MB)<input className="block max-w-full" name="document" type="file" accept="application/pdf" /></label><Button type="submit" disabled={busy}>Submit assignment</Button></form>}
+        {canGrade && submissions.length > 0 && <div role="group" aria-label="Filter submissions" className="flex flex-wrap gap-2">
+          {reviewFilters.map(option => <Button key={option.key} type="button" size="sm"
+            variant={filter === option.key ? 'default' : 'outline'} aria-pressed={filter === option.key}
+            onClick={() => setFilter(option.key)}>{option.label} ({counts[option.key]})</Button>)}
+        </div>}
+        {visibleSubmissions.map(s => <article key={JSON.stringify([s.id, s.marks_obtained, s.feedback, s.graded_at])} className="space-y-2 rounded border p-3">
+          <h2 className="font-semibold">{String(s.student_name)} <span className="font-normal text-muted-foreground">· {String(s.status)}</span></h2>
+          {Boolean(s.submission_text) && <p className="whitespace-pre-wrap">{String(s.submission_text)}</p>}
+          {Number(s.has_document) === 1 && <Button type="button" size="sm" variant="outline" onClick={() => void downloadDocument(s)}>
+            Download PDF for {String(s.student_name)}
+          </Button>}
+          {s.marks_obtained != null && <p>Marks: {String(s.marks_obtained)} / {String(details.total_marks)}</p>}
+          {Boolean(s.feedback) && <p>Feedback: {String(s.feedback)}</p>}
+          {canGrade && gradeable && <form onSubmit={e => void grade(e, s)} className="space-y-2">
+            <label>Marks<input aria-label={'Marks for ' + s.student_name} className="w-full rounded border bg-background p-2" name="marks" type="number" min={0} max={total} step="0.01" required defaultValue={String(s.marks_obtained ?? '')} /></label>
+            <label>Feedback<textarea className="w-full rounded border bg-background p-2" name="feedback" defaultValue={String(s.feedback ?? '')} /></label>
+            <Button type="submit" disabled={busy}>Save grade</Button>
+          </form>}
+        </article>)}
         {canGrade && !gradeable && <p>Current total marks are unavailable. Grading is disabled.</p>}
         {!submissions.length && <p>No submissions recorded.</p>}
+        {submissions.length > 0 && !visibleSubmissions.length && <p>{filter === 'pending' ? 'All submissions have been marked.' : 'No submissions have been marked yet.'}</p>}
       </>}
     </DialogContent></Dialog>
   </>;

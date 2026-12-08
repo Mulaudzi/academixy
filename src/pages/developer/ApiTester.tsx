@@ -1,3 +1,4 @@
+import api from "@/lib/api";
 import { API_BASE_URL } from "@/config/constants";
 import { useState } from "react";
 import { motion } from "framer-motion";
@@ -72,7 +73,7 @@ const ApiTester = () => {
         method,
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${localStorage.getItem("auth_token") || ""}`,
+          "Authorization": `Bearer ${api.getToken() || ""}`,
         },
       };
 

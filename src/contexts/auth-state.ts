@@ -2,6 +2,7 @@ import {createContext} from "react";
 import type {SchoolType} from "@/lib/schoolProfile";
 import type {SchoolBranding} from '@/lib/branding';
 import type {SchoolCapabilities} from '@/lib/schoolProfile';
+import type { NavigationAccess } from '@/config/navigationAccess';
 export type UserRole = "developer" | "owner" | "master" | "admin" | "teacher" | "student" | "parent" | "staff" | "driver";
 
 export interface User {
@@ -12,6 +13,12 @@ export interface User {
   role: UserRole;
   school_id?: number;
   school_name?: string;
+  finance_pilot?: boolean;
+  navigation?: NavigationAccess | null;
+  school_test_roles?: UserRole[];
+  school_test_role_active?: boolean;
+  school_test_source_role?: UserRole | null;
+  school_access_level?: "view" | "edit" | "full";
   school_type?: SchoolType | null;
   branding?: SchoolBranding;
   capabilities?: SchoolCapabilities;

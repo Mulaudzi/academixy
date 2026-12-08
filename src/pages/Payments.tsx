@@ -29,6 +29,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -50,25 +51,78 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import api from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
+import { useRequestLease } from "@/hooks/useRequestLease";
 
 interface Payment {
-  entity_code: string;
+  id?: number | string;
+  payment_code?: string;
+  entity_code?: string;
   receipt_number?: string;
+  payment_number?: string;
   invoice_number?: string;
   student_id?: string;
   student_name?: string;
-  amount: number;
-  payment_method: "eft" | "card" | "cash" | "debit_order" | "cheque";
+  amount: number | string;
+  payment_method: "eft" | "card" | "cash" | "debit_order" | "cheque" | "online";
   reference?: string;
   payment_date?: string;
   status: "completed" | "pending" | "failed" | "refunded";
   processed_by_name?: string;
 }
 
+type PaymentDetail = Payment & { school_name?: string; notes?: string };
+
 const formatCurrency = (amount: number | string) =>
   new Intl.NumberFormat('en-ZA', {style: 'currency', currency: 'ZAR'}).format(Number(amount));
 
-const Payments = () => {
+const paymentCode = (payment: Payment) =>
+  String(payment.payment_code || payment.entity_code || payment.id || "");
+const receiptNumber = (payment: Payment) => payment.receipt_number || payment.payment_number;
+const methodLabel = (method: Payment["payment_method"]) => method === "eft" ? "EFT" : method.replace("_", " ");
+
+function PaymentDetails({ code }: { code: string }) {
+  const [payment, setPayment] = useState<PaymentDetail | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const request = new AbortController();
+    const token = api.getToken();
+    const current = () => !request.signal.aborted && api.getToken() === token;
+    api.getPayment<PaymentDetail>(code, request.signal).then(response => {
+      if (!current()) return;
+      if (response.success && response.data) setPayment(response.data);
+      else setError(response.message || "Payment details are unavailable.");
+    }).catch((problem: unknown) => {
+      if (current()) setError(problem instanceof Error ? problem.message : "Payment details are unavailable.");
+    });
+    return () => request.abort();
+  }, [code]);
+
+  if (error) return <p role="alert" className="text-sm text-destructive">{error}</p>;
+  if (!payment) return <p role="status" className="text-sm text-muted-foreground">Loading payment details…</p>;
+  const fields = [
+    ["School", payment.school_name],
+    ["Receipt number", receiptNumber(payment)],
+    ["Learner", payment.student_name],
+    ["Linked invoice", payment.invoice_number],
+    ["Amount", formatCurrency(payment.amount)],
+    ["Status", payment.status],
+    ["Payment method", methodLabel(payment.payment_method)],
+    ["Payment date", payment.payment_date],
+    ["Reference", payment.reference],
+    ["Recorded by", payment.processed_by_name],
+    ["Notes", payment.notes],
+  ];
+  return <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+    {fields.map(([label, value]) => <div key={label} className="min-w-0">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="break-words whitespace-pre-wrap font-medium">{value || "—"}</dd>
+    </div>)}
+  </dl>;
+}
+
+function SchoolPayments({ scope }: { scope: string }) {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -76,6 +130,9 @@ const Payments = () => {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [isRecordOpen, setIsRecordOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [detailsCode, setDetailsCode] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const begin = useRequestLease(scope);
   const [newPayment, setNewPayment] = useState({ 
     invoice_number: "", 
     amount: 0, 
@@ -122,7 +179,7 @@ const Payments = () => {
 
   const filteredPayments = payments.filter(p => {
     const matchesSearch = (p.student_name?.toLowerCase() ?? "").includes(searchQuery.toLowerCase()) ||
-      (p.receipt_number?.toLowerCase() ?? "").includes(searchQuery.toLowerCase()) ||
+      (receiptNumber(p)?.toLowerCase() ?? "").includes(searchQuery.toLowerCase()) ||
       (p.invoice_number?.toLowerCase() ?? "").includes(searchQuery.toLowerCase());
     const matchesMethod = methodFilter === "all" || p.payment_method === methodFilter;
     const matchesStatus = statusFilter === "all" || p.status === statusFilter;
@@ -134,6 +191,34 @@ const Payments = () => {
       case "card": return <CreditCard className="w-4 h-4" />;
       case "eft": return <DollarSign className="w-4 h-4" />;
       default: return <DollarSign className="w-4 h-4" />;
+    }
+  };
+
+  const downloadReceipt = async (payment: Payment) => {
+    const code = paymentCode(payment);
+    if (!code || downloading) return;
+    const lease = begin("receipt");
+    const token = api.getToken();
+    const current = () => lease.current() && api.getToken() === token;
+    setDownloading(true);
+    try {
+      const pdf = await api.downloadPaymentReceipt(code, lease.signal);
+      if (!current()) return;
+      const url = URL.createObjectURL(pdf);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `receipt-${(receiptNumber(payment) || code).replace(/[^A-Za-z0-9_-]/g, "_")}.pdf`;
+      document.body.appendChild(link);
+      try { link.click(); }
+      finally {
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (problem: unknown) {
+      if (current()) toast.error(problem instanceof Error ? problem.message : "Receipt download failed.");
+    } finally {
+      if (lease.current()) setDownloading(false);
+      lease.finish();
     }
   };
 
@@ -341,11 +426,11 @@ const Payments = () => {
               </TableHeader>
               <TableBody>
                 {filteredPayments.map((payment, index) => (
-                  <motion.tr key={payment.entity_code} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }} className="group">
-                    <TableCell className="font-mono text-sm">{payment.receipt_number || "-"}</TableCell>
+                  <motion.tr key={paymentCode(payment) || receiptNumber(payment) || index} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * 0.03 }} className="group">
+                    <TableCell className="font-mono text-sm">{receiptNumber(payment) || "-"}</TableCell>
                     <TableCell className="font-medium">{payment.student_name || "Unknown"}</TableCell>
                     <TableCell className="hidden md:table-cell font-mono text-sm">{payment.invoice_number || "-"}</TableCell>
-                    <TableCell className="font-mono font-medium text-success">R {(payment.amount ?? 0).toLocaleString()}</TableCell>
+                    <TableCell className="font-mono font-medium text-success">{formatCurrency(payment.amount)}</TableCell>
                     <TableCell className="hidden sm:table-cell">
                       <div className="flex items-center gap-2">{getMethodIcon(payment.payment_method)}<span className="capitalize">{payment.payment_method.replace("_", " ")}</span></div>
                     </TableCell>
@@ -354,11 +439,11 @@ const Payments = () => {
                     <TableCell className="text-right">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon"><MoreVertical className="w-4 h-4" /></Button>
+                          <Button variant="ghost" size="icon" aria-label={`Actions for ${receiptNumber(payment) || "payment"}`}><MoreVertical className="w-4 h-4" /></Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem><Eye className="w-4 h-4 mr-2" />View Details</DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => toast.success("Receipt downloaded")}><Download className="w-4 h-4 mr-2" />Download Receipt</DropdownMenuItem>
+                          <DropdownMenuItem disabled={!paymentCode(payment)} onSelect={() => setDetailsCode(paymentCode(payment))}><Eye className="w-4 h-4 mr-2" />View Details</DropdownMenuItem>
+                          <DropdownMenuItem disabled={downloading || payment.status !== "completed" || !receiptNumber(payment) || !paymentCode(payment)} onSelect={() => void downloadReceipt(payment)}><Download className="w-4 h-4 mr-2" />Download Receipt</DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </TableCell>
@@ -378,8 +463,23 @@ const Payments = () => {
           </>
         )}
       </div>
+      <Dialog open={Boolean(detailsCode)} onOpenChange={open => { if (!open) setDetailsCode(""); }}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Payment details</DialogTitle>
+            <DialogDescription>Recorded payment and linked invoice information.</DialogDescription>
+          </DialogHeader>
+          {detailsCode && <PaymentDetails key={detailsCode} code={detailsCode} />}
+        </DialogContent>
+      </Dialog>
     </DashboardLayout>
   );
-};
+}
+
+function Payments() {
+  const { user, currentSchoolId } = useAuth();
+  const scope = `${currentSchoolId}:${user?.id ?? 0}`;
+  return <SchoolPayments key={scope} scope={scope} />;
+}
 
 export default Payments;

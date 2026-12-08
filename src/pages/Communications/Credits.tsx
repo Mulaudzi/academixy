@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import React, { useState, useEffect } from 'react';
 import { CreditCard, TrendingUp, History, Zap, Mail, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -76,7 +77,7 @@ export default function CreditsPage() {
   const handlePurchase = async (e: React.FormEvent) => {
     e.preventDefault();
     if (purchaseForm.sms_credits === 0 && purchaseForm.email_credits === 0) {
-      alert('Please select at least one credit type');
+      toast('Please select at least one credit type');
       return;
     }
 
@@ -91,14 +92,14 @@ export default function CreditsPage() {
         payment_reference: `MANUAL_${Date.now()}`,
       });
 
-      alert(`Purchase successful! Cost: R${totalCost.toFixed(2)}`);
+      toast(`Purchase successful! Cost: R${totalCost.toFixed(2)}`);
       setPurchaseForm({ sms_credits: 0, email_credits: 0, payment_method: 'paystack' });
       setShowPurchaseModal(false);
       fetchBalance();
       fetchTransactions();
     } catch (error) {
       console.error('Error purchasing credits:', error);
-      alert('Purchase failed. Please try again.');
+      toast('Purchase failed. Please try again.');
     }
   };
 

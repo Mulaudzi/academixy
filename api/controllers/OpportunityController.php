@@ -11,7 +11,7 @@ class OpportunityController {
     public function __construct(){ $this->db=getDB(); }
 
     public function index(array $params=[]): array {
-        $actor=RBACMiddleware::requirePermission('opportunities.view');
+        $actor=RBACMiddleware::requireSchoolPermission('opportunities.view');
         $manager=in_array($actor['role'],['admin','master','developer','owner'],true);
         $where='school_id=?';$values=[(int)$actor['school_id']];
         if(!$manager){$where.=" AND status='published' AND JSON_CONTAINS(audience_roles, JSON_QUOTE(?)) AND (opens_at IS NULL OR opens_at<=NOW()) AND (closes_at IS NULL OR closes_at>=NOW())";$values[]=$actor['role'];}
@@ -23,7 +23,7 @@ class OpportunityController {
     }
 
     public function store(array $data): array {
-        $actor=RBACMiddleware::requirePermission('opportunities.create');$clean=$this->validate($data);
+        $actor=RBACMiddleware::requireSchoolPermission('opportunities.create', true);$clean=$this->validate($data);
         $code=$this->code();$this->db->beginTransaction();
         try{
             $stmt=$this->db->prepare('INSERT INTO opportunities(opportunity_code,school_id,title,category,description,eligibility,audience_roles,opens_at,closes_at,application_url,status,created_by,published_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,IF(?=\'published\',NOW(),NULL))');
@@ -36,7 +36,7 @@ class OpportunityController {
     }
 
     public function update($id,array $data): array {
-        $actor=RBACMiddleware::requirePermission('opportunities.update');$existing=$this->find((string)$id,(int)$actor['school_id']);
+        $actor=RBACMiddleware::requireSchoolPermission('opportunities.update', true);$existing=$this->find((string)$id,(int)$actor['school_id']);
         if(!$existing)return $this->error('Opportunity not found',404);
         $clean=$this->validate(array_merge($existing,$data));$this->assertTransition((string)$existing['status'],$clean['status']);$this->db->beginTransaction();
         try{
@@ -51,7 +51,7 @@ class OpportunityController {
     }
 
     public function destroy($id): array {
-        $actor=RBACMiddleware::requirePermission('opportunities.delete');$existing=$this->find((string)$id,(int)$actor['school_id']);
+        $actor=RBACMiddleware::requireSchoolPermission('opportunities.delete', true);$existing=$this->find((string)$id,(int)$actor['school_id']);
         if(!$existing)return $this->error('Opportunity not found',404);
         if($existing['status']==='archived')return ApiResponse::wrap(null,'Opportunity already archived');
         $this->db->beginTransaction();

@@ -14,6 +14,10 @@ class CoreScope {
         if($resource==='export' && ($segments[1]??'')!=='invoices'){
             $user=RBACMiddleware::requireRole([ROLE_ADMIN,ROLE_MASTER,ROLE_DEVELOPER]);
             if(isset($params['school_id'])&&(int)$params['school_id']!==(int)$user['school_id'])self::deny('School access denied',403);
+            if (getenv('ROSTER_IMPORT_ENABLED') === '1' && in_array($segments[1] ?? '', ['students','parents'],true)) {
+                require_once __DIR__.'/../services/onboarding/RosterDirectoryAudit.php';
+                RosterDirectoryAudit::write(getDB(),$user,'directory.export_requested');
+            }
             $params['school_id']=$user['school_id'];$GLOBALS['CORE_AUTH']=$user;return;
         }
         if (!isset(self::RESOURCES[$resource]) && !in_array($resource,['library','transport','settings','reports','uploads','dashboard','analytics','grades'],true)) return;
@@ -37,9 +41,8 @@ class CoreScope {
             RBACMiddleware::requirePermission($permissionResource.'.'.$operation);
         }
         if (!$school) self::deny('No active school selected',403);
-        if($method!=='GET'){
-            $q=$db->prepare('SELECT school_id FROM users WHERE id=?');$q->execute([$user['user_id']]);$primary=(int)$q->fetchColumn();
-            if($primary!==$school){$q=$db->prepare('SELECT access_level FROM user_school_access WHERE user_id=? AND school_id=?');$q->execute([$user['user_id'],$school]);if($q->fetchColumn()==='view')self::deny('School membership is read only',403);}
+        if ($method!=='GET' && ($user['school_access_level']??'view')==='view') {
+            self::deny('School membership is read only',403);
         }
         // Explicit school selection must be authorized; never trust a request body's tenant.
         if (isset($params['school_id']) && (int)$params['school_id']!==$school) self::deny('School access denied',403);
@@ -118,6 +121,10 @@ class CoreScope {
             if(($segments[2]??'')==='schools'&&isset($segments[3])){$target=self::record($db,'schools','school_code',$segments[3]);if(!$target||(int)$target['id']!==$school)self::deny('School access denied',403);}
         }
         if($user['role']==='teacher'&&$method!=='GET'&&!empty($params['class_id'])){$q=$db->prepare('SELECT tc.class_id FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE tc.class_id=? AND t.user_id=?');$q->execute([$params['class_id'],$user['user_id']]);if(!$q->fetch())self::deny('Class access denied',403);}
+        if ($method !== 'GET' && getenv('ROSTER_IMPORT_ENABLED') === '1' && in_array($resource,['students','parents'],true)) {
+            require_once __DIR__.'/../services/onboarding/RosterDirectoryAudit.php';
+            RosterDirectoryAudit::write($db,$user,'directory.change_requested');
+        }
     }
     public static function record(PDO $db,string $table,string $code,$id) {
         if(in_array($table,['users','rooms'],true)&&strlen((string)$id)===13){$q=$db->prepare("SELECT * FROM `{$table}` WHERE `{$code}`=?");$q->execute([$id]);if($row=$q->fetch())return $row;}

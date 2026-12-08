@@ -1,5 +1,5 @@
 import { ResourcePage, type Field } from '@/components/core/ResourcePage';
-import { Link } from 'react-router-dom';
+import { WorkspaceLink } from '@/components/auth/WorkspaceLink';
 import {useAuth} from '@/contexts/AuthContext';
 import {schoolTerminology} from '@/lib/schoolProfile';
 const config = {
@@ -107,4 +107,4 @@ const config = {
     }
   ]
 };
-export default function Students(){const{user}=useAuth(),terms=schoolTerminology(user?.school_type);const fields=config.fields.map(field=>({...field,label:field.key==='class_id'?terms.classSingular:field.key==='parent_id'?terms.guardianPlural:field.label}));const columns=config.columns.map(column=>({...column,label:column.key==='class_name'?terms.classSingular:column.label}));return <ResourcePage {...config} title={terms.learnerPlural} importable fields={fields as Field[]} columns={columns} actions={row=><Link className="underline" to={"/dashboard/students/"+row.id}>Profile</Link>}/>;}
+export default function Students(){const{user}=useAuth(),terms=schoolTerminology(user?.school_type);const fields=config.fields.map(field=>({...field,label:field.key==='class_id'?terms.classSingular:field.key==='parent_id'?terms.guardianPlural:field.label}));const columns=config.columns.map(column=>({...column,label:column.key==='class_name'?terms.classSingular:column.label}));return <ResourcePage {...config} title={terms.learnerPlural} importable fields={fields as Field[]} columns={columns} actions={row=><WorkspaceLink className="underline" to={"/dashboard/students/"+row.id}>Profile</WorkspaceLink>}/>;}

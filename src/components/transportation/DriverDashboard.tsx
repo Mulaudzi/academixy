@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useAuth } from '@/contexts/AuthContext';
 import { useRequestLease } from '@/hooks/useRequestLease';
 import { useGPSWatch } from '@/hooks/useGPSWatch';
@@ -143,7 +144,7 @@ export default function DriverDashboard() {
 
       if (!response.ok) throw new Error(`Transport action failed (${response.status})`);
       if (lease.current()) {
-        alert('Trip ended successfully');
+        toast('Trip ended successfully');
         fetchDashboardData();
       }
     } catch (error) {

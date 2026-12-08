@@ -28,6 +28,16 @@ class ClassController {
 
         $where = ["c.school_id = ?"];
         $bindings = [$schoolId];
+        $scope = match ($payload['role']) {
+            ROLE_TEACHER => 'EXISTS (SELECT 1 FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE tc.class_id=c.id AND t.school_id=c.school_id AND t.user_id=?)',
+            ROLE_STUDENT => 'EXISTS (SELECT 1 FROM students s WHERE s.class_id=c.id AND s.school_id=c.school_id AND s.user_id=?)',
+            ROLE_PARENT => 'EXISTS (SELECT 1 FROM students s JOIN student_parents sp ON sp.student_id=s.id JOIN parents p ON p.id=sp.parent_id WHERE s.class_id=c.id AND s.school_id=c.school_id AND p.school_id=c.school_id AND p.user_id=?)',
+            default => null,
+        };
+        if ($scope !== null) {
+            $where[] = $scope;
+            $bindings[] = $payload['user_id'];
+        }
 
         if (!empty($search)) {
             $where[] = "(c.name LIKE ? OR c.section LIKE ?)";
@@ -92,15 +102,24 @@ class ClassController {
             return $this->error('Class not found', 404);
         }
 
-        // Get students
+        // Limit the roster to the same learner relationships used by the student directory.
+        $roster = "s.class_id = ? AND s.school_id = ? AND s.status != 'deleted'";
+        $rosterBindings = [$id, $payload['school_id']];
+        if ($payload['role'] === ROLE_STUDENT) {
+            $roster .= ' AND s.user_id=?';
+            $rosterBindings[] = $payload['user_id'];
+        } elseif ($payload['role'] === ROLE_PARENT) {
+            $roster .= ' AND EXISTS (SELECT 1 FROM student_parents sp JOIN parents p ON p.id=sp.parent_id WHERE sp.student_id=s.id AND p.school_id=s.school_id AND p.user_id=?)';
+            $rosterBindings[] = $payload['user_id'];
+        }
         $stmt = $this->db->prepare("
             SELECT s.id, s.student_id, s.first_name, s.last_name, s.status, u.email
             FROM students s
-            LEFT JOIN users u ON s.user_id = u.id
-            WHERE s.class_id = ? AND s.status != 'deleted'
+            LEFT JOIN users u ON s.user_id = u.id AND u.school_id = s.school_id
+            WHERE {$roster}
             ORDER BY s.last_name, s.first_name
         ");
-        $stmt->execute([$id]);
+        $stmt->execute($rosterBindings);
         $class['students'] = $stmt->fetchAll();
 
         // Get teachers
@@ -348,7 +367,7 @@ class ClassController {
     }
 
     public function getAssociations($id) {
-        $payload = RBACMiddleware::requirePermission('classes.view');
+        $payload = RBACMiddleware::requirePermission('classes.delete');
 
         $stmt = $this->db->prepare("SELECT * FROM classes WHERE id = ? AND school_id = ?");
         $stmt->execute([$id, $payload['school_id']]);

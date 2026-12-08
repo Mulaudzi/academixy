@@ -45,12 +45,6 @@ $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 if (in_array($origin, $allowedOrigins)) {
     header("Access-Control-Allow-Origin: $origin");
     header("Vary: Origin");
-} elseif ($applicationEnvironment === 'local' && (preg_match('/^https:\/\/.*\.lovable\.app$/', $origin) ||
-          preg_match('/^https:\/\/.*\.lovableproject\.com$/', $origin) ||
-          preg_match('/^https:\/\/.*lovable\.dev$/', $origin))) {
-    // Allow Lovable preview domains
-    header("Access-Control-Allow-Origin: $origin");
-    header("Vary: Origin");
 } elseif ($applicationEnvironment === 'local' && (strpos($origin, 'localhost') !== false || strpos($origin, '127.0.0.1') !== false)) {
     // Allow localhost for development
     header("Access-Control-Allow-Origin: $origin");
@@ -58,7 +52,7 @@ if (in_array($origin, $allowedOrigins)) {
 }
 
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, Idempotency-Key, X-Requested-With, X-School-ID, Accept, Origin');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, Idempotency-Key, X-Requested-With, X-School-ID, X-Roster-Mapping, Accept, Origin');
 header('Access-Control-Allow-Credentials: true');
 header('Access-Control-Max-Age: 86400');
 header('Content-Type: application/json; charset=UTF-8');
@@ -90,6 +84,18 @@ if ($uri === $apiMount) {
 }
 $method = $_SERVER['REQUEST_METHOD'];
 
+require_once __DIR__ . '/services/SchoolAuthorityInspection.php';
+if ($uri === SchoolAuthorityInspection::PATH) {
+    SchoolAuthorityInspection::respond($method);
+    exit;
+}
+
+if ($uri === '/v1/onboarding/import' || str_starts_with($uri, '/v1/onboarding/import/')) {
+    require_once __DIR__ . '/controllers/OnboardingImportController.php';
+    OnboardingImportController::respond($method, $uri);
+    exit;
+}
+
 // Parse request body - buffer it to prevent "stream already read" errors
 // The php://input stream can only be read once, so we buffer it here
 $GLOBALS['REQUEST_BODY'] = file_get_contents('php://input');
@@ -112,7 +118,16 @@ if ($schoolId && !isset($params['school_id'])) {
 // === ROUTE THE REQUEST WITH GLOBAL ERROR HANDLING ===
 $coreTransaction = null;
 try {
-    if(($method==='POST' && $uri==='/attendance') || (in_array($method,['PUT','DELETE'],true) && preg_match('#^/attendance/[^/]+$#',$uri)) || (in_array($method,['POST','PUT','DELETE'],true) && preg_match('#^/timetable(?:/|$)#',$uri)) || (in_array($method,['PUT','DELETE'],true) && preg_match('#^/(?:students|teachers|parents|staff|users)(?:/|$)#',$uri)) || ($method==='POST' && preg_match('#^/exams/[^/]+/marks$#',$uri))) {
+    if (preg_match('/^Bearer\s+(.+)$/i', $authHeader, $bearerMatch)
+        && isset(AuthMiddleware::verifyToken($bearerMatch[1])['school_role_test'])) {
+        AuthMiddleware::authenticate();
+        if (isset($params['school_id']) || isset($params['school_code'])) {
+            http_response_code(403);
+            echo json_encode(['success'=>false,'message'=>'School test roles cannot select another school.']);
+            exit;
+        }
+    }
+    if(($method==='POST' && $uri==='/attendance') || ($method==='PUT' && preg_match('#^/attendance/[^/]+$#',$uri)) || (in_array($method,['POST','PUT','DELETE'],true) && preg_match('#^/timetable(?:/|$)#',$uri)) || (in_array($method,['PUT','DELETE'],true) && preg_match('#^/(?:students|teachers|parents|staff|users)(?:/|$)#',$uri)) || ($method==='POST' && preg_match('#^/exams/[^/]+/marks$#',$uri))) {
         $coreTransaction=getDB();$coreTransaction->beginTransaction();
     }
     // === RATE LIMITING FOR SENSITIVE ENDPOINTS ===
@@ -123,6 +138,7 @@ try {
     if(getenv('APP_ENV')==='local'&&!empty($input['email']))$clientIp.=':'.hash('sha256',strtolower($input['email']));
     $sensitiveEndpoints = ['auth/login', 'auth/register', 'auth/forgot-password', 'auth/resend-verification'];
     $endpoint = ltrim($uri, '/');
+    if ($endpoint==='institutions/register') $endpoint='auth/register';
     
     foreach ($sensitiveEndpoints as $sensitive) {
         if (strpos($endpoint, $sensitive) !== false) {
@@ -145,6 +161,11 @@ try {
     
     // Pass only the 3 expected parameters to handleRoute
     $response = handleRoute($method, $uri, $params);
+    if ($method === 'GET' && getenv('ROSTER_IMPORT_ENABLED') === '1' && ($response['success'] ?? false) === true
+        && isset($GLOBALS['CORE_AUTH']) && preg_match('~^/(students|parents)(?:/|$)~D',$uri)) {
+        require_once __DIR__.'/services/onboarding/RosterDirectoryAudit.php';
+        RosterDirectoryAudit::write(getDB(),$GLOBALS['CORE_AUTH'],'directory.read');
+    }
     if(($response['success']??false)===true&&!empty($GLOBALS['CORE_DELETE_ACCOUNT']))getDB()->prepare("UPDATE users SET status='inactive' WHERE id=?")->execute([$GLOBALS['CORE_DELETE_ACCOUNT']]);
     if($coreTransaction && $coreTransaction->inTransaction()) {
         if(($response['success']??false)===true)$coreTransaction->commit();else $coreTransaction->rollBack();

@@ -19,10 +19,10 @@ final class InvoicesIntegrationController
         $idempotencyKey = $this->idempotencyKey();
         $returnPath = $this->returnPath((string)($params['return_path'] ?? '/settings'));
         $externalOrganization = 'school_'.$actor['school_code'];
-        $fingerprint = hash('sha256', json_encode([
-            'school'=>$actor['school_code'], 'user'=>$actor['user_code'], 'identity'=>[$actor['identity_issuer'],$actor['identity_subject']],
-            'scopes'=>self::SCOPES, 'return_path'=>$returnPath,
-        ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+        $pilotFields = $this->pilotFields($actor);
+        if ($pilotFields === null) return ApiResponse::error('A current IEOSUIA customer identity is required', 403);
+        $callback = $this->callbackUri();
+        $fingerprint = $this->startFingerprint($actor, $returnPath, $callback, $pilotFields);
         $db = getDB();
         $db->beginTransaction();
         try {
@@ -73,12 +73,12 @@ final class InvoicesIntegrationController
 
         try {
             $provider = (new InvoicesIntegrationClient())->start([
-                'redirect_uri'=>$this->callbackUri(),
+                'redirect_uri'=>$callback,
                 'state'=>$pending['state'],
                 'code_challenge'=>$this->challenge($pending['verifier']),
                 'scopes'=>self::SCOPES,
                 'external_organization'=>$externalOrganization,
-            ], $idempotencyKey);
+            ] + $pilotFields, $idempotencyKey);
             $this->assertStartResponse($provider);
             $update = $db->prepare('UPDATE invoice_integration_pending SET provider_request_id=?,provider_authorization_url=?,expires_at=LEAST(expires_at,DATE_ADD(NOW(),INTERVAL ? SECOND)),updated_at=NOW() WHERE id=? AND status=\'PENDING\'');
             $update->execute([$provider['request_id'],$provider['authorization_url'],max(1,min(600,(int)$provider['expires_in'])),$pending['id']]);
@@ -96,19 +96,28 @@ final class InvoicesIntegrationController
         $code = (string)($params['code'] ?? '');
         if (!preg_match('/^[A-Za-z0-9_-]{16,128}$/',$state)) $this->redirect('/settings','invalid_callback');
         if (isset($params['error'])) {
-            $q=getDB()->prepare('SELECT id,return_path,provider_request_id FROM invoice_integration_pending WHERE state_hash=? AND status=\'PENDING\' LIMIT 1');$q->execute([hash('sha256',$state)]);$rejected=$q->fetch(PDO::FETCH_ASSOC);
-            if($rejected){$this->failPending((int)$rejected['id']);$this->redirect((string)$rejected['return_path'],'provider_rejected',(string)$rejected['provider_request_id']);}
+            $q=getDB()->prepare("SELECT p.id,p.return_path,p.provider_request_id,s.school_code
+                FROM invoice_integration_pending p JOIN schools s ON s.id=p.school_id
+                WHERE p.state_hash=? AND p.status='PENDING' LIMIT 1");
+            $q->execute([hash('sha256',$state)]);$rejected=$q->fetch(PDO::FETCH_ASSOC);
+            if($rejected && $this->schoolAllowed((string)$rejected['school_code'])){$this->failPending((int)$rejected['id']);$this->redirect((string)$rejected['return_path'],'provider_rejected',(string)$rejected['provider_request_id']);}
             $this->redirect('/settings','provider_rejected');
         }
         if (!preg_match('/^inv_code_[A-Za-z0-9_-]{43}$/',$code)) $this->redirect('/settings','invalid_callback');
         $db = getDB();
         $db->beginTransaction();
         try {
-            $q=$db->prepare("SELECT p.*,UNIX_TIMESTAMP(p.expires_at) pending_expires_epoch,u.status user_status,u.school_id current_school_id,u.identity_issuer current_issuer,u.identity_subject current_subject,s.school_code,s.status school_status
+            $q=$db->prepare("SELECT p.*,UNIX_TIMESTAMP(p.expires_at) pending_expires_epoch,u.status user_status,u.school_id current_school_id,u.user_code,u.identity_issuer current_issuer,u.identity_subject current_subject,s.school_code,s.status school_status
                 FROM invoice_integration_pending p JOIN users u ON u.id=p.user_id JOIN schools s ON s.id=p.school_id
                 WHERE p.state_hash=? FOR UPDATE");
             $q->execute([hash('sha256',$state)]);$pending=$q->fetch(PDO::FETCH_ASSOC);
             if(!$pending || $pending['status']!=='PENDING' || (int)$pending['pending_expires_epoch']<=time())throw new DomainException('expired');
+            if(!$this->schoolAllowed((string)$pending['school_code']))throw new DomainException('authority_changed');
+            $pilotFields = $this->pilotFields($pending);
+            if ($pilotFields === null || ($pilotFields && !hash_equals((string)$pending['request_fingerprint'],
+                $this->startFingerprint($pending, (string)$pending['return_path'], $this->callbackUri(), $pilotFields)))) {
+                throw new DomainException('authority_changed');
+            }
             if($pending['user_status']!=='active' || $pending['school_status']!=='active' || !hash_equals((string)$pending['identity_issuer'],(string)$pending['current_issuer']) || !hash_equals((string)$pending['identity_subject'],(string)$pending['current_subject']) || $pending['external_organization']!=='school_'.$pending['school_code'])throw new DomainException('authority_changed');
             $role=$db->prepare("SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? AND r.role_name IN ('admin','master','owner') LIMIT 1");$role->execute([$pending['user_id']]);
             if(!$role->fetchColumn())throw new DomainException('authority_changed');
@@ -235,7 +244,46 @@ final class InvoicesIntegrationController
     }
 
     private function terminate(string $message): never {header('Content-Type: application/json');echo json_encode(ApiResponse::error($message,403));exit;}
-    private function enabled(): bool{return filter_var(getenv('INVOICES_INTEGRATION_ENABLED')?:'false',FILTER_VALIDATE_BOOLEAN);}
+    private function enabled(): bool
+    {
+        if (!filter_var(getenv('INVOICES_INTEGRATION_ENABLED') ?: 'false', FILTER_VALIDATE_BOOLEAN)) return false;
+        $version = (string)getenv('INVOICES_INTEGRATION_PROTOCOL_VERSION');
+        if ($version === '3') {
+            return preg_match('/\A[A-Za-z0-9]{13}\z/', (string)getenv('INVOICES_INTEGRATION_SCHOOL_CODE')) === 1;
+        }
+        return getenv('APP_ENV') !== 'production' && $version === '';
+    }
+
+    /** Only the server-resolved identity can be sent as the expected actor. Invoices proves it independently. */
+    private function pilotFields(array $actor): ?array
+    {
+        if (getenv('INVOICES_INTEGRATION_PROTOCOL_VERSION') !== '3') return [];
+        $issuer = getenv('APP_ENV') === 'production' ? 'https://auth.ieosuia.com' : (string)getenv('AUTH_ISSUER');
+        $subject = (string)$actor['identity_subject'];
+        if ($issuer === '' || !hash_equals($issuer, (string)$actor['identity_issuer'])
+            || (isset($actor['identity_account_type']) && $actor['identity_account_type'] !== 'customer')
+            || !preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/', $subject)) {
+            return null;
+        }
+        return ['protocol_version'=>3, 'expected_identity'=>['iss'=>$issuer,'account_type'=>'customer','sub'=>$subject]];
+    }
+
+    private function startFingerprint(array $actor, string $returnPath, string $callback, array $pilotFields): string
+    {
+        $binding = [
+            'school'=>$actor['school_code'], 'user'=>$actor['user_code'], 'identity'=>[$actor['identity_issuer'],$actor['identity_subject']],
+            'scopes'=>self::SCOPES, 'return_path'=>$returnPath,
+        ];
+        if ($pilotFields) $binding += $pilotFields + ['redirect_uri'=>$callback];
+        return hash('sha256', json_encode($binding, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+    }
+
+    private function schoolAllowed(string $schoolCode): bool
+    {
+        $configured = (string)getenv('INVOICES_INTEGRATION_SCHOOL_CODE');
+        if ($configured === '') return getenv('APP_ENV') !== 'production';
+        return preg_match('/\A[A-Za-z0-9]{13}\z/', $configured) === 1 && hash_equals($configured, $schoolCode);
+    }
     private function callbackUri(): string{$uri=(string)(getenv('INVOICES_INTEGRATION_CALLBACK_URI')?:APP_URL.'/api/integrations/invoices/callback');if(!preg_match('#^https://#',$uri)&&!(getenv('APP_ENV')==='local'&&preg_match('#^http://(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?/#',$uri)))throw new RuntimeException('Invalid Invoices callback URI');return$uri;}
     private function idempotencyKey(): string{$headers=getallheaders();$key=(string)($headers['Idempotency-Key']??$headers['idempotency-key']??'');if(!preg_match('/^[A-Za-z0-9_-]{16,128}$/',$key)){http_response_code(422);return$this->terminate('A valid Idempotency-Key is required');}return$key;}
     private function returnPath(string $path): string{if(!preg_match('#^/[A-Za-z0-9/_?=&.-]{0,240}$#',$path)||str_starts_with($path,'//')||str_contains($path,'\\'))return'/settings';return$path;}
@@ -245,14 +293,14 @@ final class InvoicesIntegrationController
     private function recoverState(array $pending): string{return(new IntegrationCipher())->decrypt((string)$pending['state_ciphertext'],'invoice-state:'.$pending['idempotency_key']);}
     private function assertCurrentPendingAuthority(PDO $db,array $pending,string $requiredStatus):void{
         $q=$db->prepare("SELECT p.status,u.status user_status,u.school_id current_school_id,u.identity_issuer,u.identity_subject,s.school_code,s.status school_status FROM invoice_integration_pending p JOIN users u ON u.id=p.user_id JOIN schools s ON s.id=p.school_id WHERE p.id=? FOR UPDATE");$q->execute([$pending['id']]);$current=$q->fetch(PDO::FETCH_ASSOC);
-        if(!$current||$current['status']!==$requiredStatus||$current['user_status']!=='active'||$current['school_status']!=='active'||!hash_equals((string)$pending['identity_issuer'],(string)$current['identity_issuer'])||!hash_equals((string)$pending['identity_subject'],(string)$current['identity_subject'])||$pending['external_organization']!=='school_'.$current['school_code'])throw new DomainException('authority_changed');
+        if(!$current||!$this->schoolAllowed((string)$current['school_code'])||$current['status']!==$requiredStatus||$current['user_status']!=='active'||$current['school_status']!=='active'||!hash_equals((string)$pending['identity_issuer'],(string)$current['identity_issuer'])||!hash_equals((string)$pending['identity_subject'],(string)$current['identity_subject'])||$pending['external_organization']!=='school_'.$current['school_code'])throw new DomainException('authority_changed');
         $role=$db->prepare("SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? AND r.role_name IN ('admin','master','owner') LIMIT 1 FOR UPDATE");$role->execute([$pending['user_id']]);if(!$role->fetchColumn())throw new DomainException('authority_changed');
         if((int)$current['current_school_id']!==(int)$pending['school_id']){$membership=$db->prepare("SELECT id FROM user_school_access WHERE user_id=? AND school_id=? AND role_in_school IN ('admin','master','owner') AND access_level<>'view' AND (access_expires_at IS NULL OR access_expires_at>NOW()) LIMIT 1 FOR UPDATE");$membership->execute([$pending['user_id'],$pending['school_id']]);if(!$membership->fetchColumn())throw new DomainException('authority_changed');}
     }
     private function sameConnection(PDO $db,array $row):bool{$q=$db->prepare("SELECT 1 FROM invoice_integrations WHERE id=? AND provider_connection_id=? AND access_token_hash=? AND status='ACTIVE'");$q->execute([$row['id'],$row['provider_connection_id'],$row['access_token_hash']]);return(bool)$q->fetchColumn();}
     private function assertCurrentActorAuthority(PDO $db,array $actor,bool $lock):void{
         $suffix=$lock?' FOR UPDATE':'';$q=$db->prepare('SELECT u.status,u.school_id primary_school_id,u.identity_issuer,u.identity_subject,s.school_code,s.status school_status FROM users u JOIN schools s ON s.id=? WHERE u.id=?'.$suffix);$q->execute([$actor['school_id'],$actor['user_id']]);$current=$q->fetch(PDO::FETCH_ASSOC);
-        if(!$current||$current['status']!=='active'||$current['school_status']!=='active'||!hash_equals((string)$actor['identity_issuer'],(string)$current['identity_issuer'])||!hash_equals((string)$actor['identity_subject'],(string)$current['identity_subject'])||!hash_equals((string)$actor['school_code'],(string)$current['school_code']))throw new DomainException('current_authority_changed');
+        if(!$current||!$this->schoolAllowed((string)$current['school_code'])||$current['status']!=='active'||$current['school_status']!=='active'||!hash_equals((string)$actor['identity_issuer'],(string)$current['identity_issuer'])||!hash_equals((string)$actor['identity_subject'],(string)$current['identity_subject'])||!hash_equals((string)$actor['school_code'],(string)$current['school_code']))throw new DomainException('current_authority_changed');
         $role=$db->prepare("SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? AND r.role_name IN ('admin','master','owner') LIMIT 1".$suffix);$role->execute([$actor['user_id']]);if(!$role->fetchColumn())throw new DomainException('current_authority_changed');
         if((int)$current['primary_school_id']!==(int)$actor['school_id']){$membership=$db->prepare("SELECT id FROM user_school_access WHERE user_id=? AND school_id=? AND role_in_school IN ('admin','master','owner') AND access_level<>'view' AND (access_expires_at IS NULL OR access_expires_at>NOW()) LIMIT 1".$suffix);$membership->execute([$actor['user_id'],$actor['school_id']]);if(!$membership->fetchColumn())throw new DomainException('current_authority_changed');}
     }

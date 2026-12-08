@@ -21,6 +21,7 @@ final class CentralIdentityService
             strtolower((string) $profile['email']),
             trim((string) ($profile['name'] ?? $profile['email'])),
         ]);
+        setcookie(self::SIGNUP_COOKIE, '', ['path'=>'/api/auth'] + self::cookieOptions(1));
         setcookie(self::SIGNUP_COOKIE, $token, self::cookieOptions(time() + 1800));
     }
 
@@ -87,11 +88,12 @@ final class CentralIdentityService
     public static function clearSignupCookie(): void
     {
         setcookie(self::SIGNUP_COOKIE, '', self::cookieOptions(1));
+        setcookie(self::SIGNUP_COOKIE, '', ['path'=>'/api/auth'] + self::cookieOptions(1));
     }
 
     private static function cookieOptions(int $expires): array
     {
-        return ['expires'=>$expires,'path'=>'/api/auth','secure'=>self::isHttps(),'httponly'=>true,'samesite'=>'Lax'];
+        return ['expires'=>$expires,'path'=>'/api','secure'=>self::isHttps(),'httponly'=>true,'samesite'=>'Lax'];
     }
 
     private static function isHttps(): bool

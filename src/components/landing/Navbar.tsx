@@ -72,16 +72,12 @@ export function Navbar() {
 
           {/* Desktop CTA */}
           <div className="hidden lg:flex items-center gap-4">
-            <Link to="/login">
-              <Button variant="ghost" size="default">
-                Sign In
-              </Button>
-            </Link>
-            <a href="/api/auth/ieosuia/start?screen_hint=signup">
-              <Button variant="gold" size="default">
-                Sign Up
-              </Button>
-            </a>
+            <Button asChild variant="ghost" size="default">
+              <a href="/api/auth/ieosuia/start">Sign In</a>
+            </Button>
+            <Button asChild variant="gold" size="default">
+              <a href="/api/auth/ieosuia/start?screen_hint=signup">Sign Up</a>
+            </Button>
           </div>
 
           {/* Mobile Menu Button */}
@@ -115,16 +111,12 @@ export function Navbar() {
                 </a>
               ))}
               <div className="pt-4 space-y-3 border-t border-border">
-                <Link to="/login" className="block">
-                  <Button variant="outline" className="w-full">
-                    Sign In
-                  </Button>
-                </Link>
-                <a href="/api/auth/ieosuia/start?screen_hint=signup" className="block">
-                  <Button variant="gold" className="w-full">
-                    Sign Up
-                  </Button>
-                </a>
+                <Button asChild variant="outline" className="w-full">
+                  <a href="/api/auth/ieosuia/start">Sign In</a>
+                </Button>
+                <Button asChild variant="gold" className="w-full">
+                  <a href="/api/auth/ieosuia/start?screen_hint=signup">Sign Up</a>
+                </Button>
               </div>
             </div>
           </motion.div>

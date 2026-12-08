@@ -1,3 +1,8 @@
+import { DashboardLayout } from '@/components/dashboard/DashboardLayout';
+import { useAuth } from '@/contexts/AuthContext';
+import { canAct } from '@/config/navigationAccess';
+import { toast } from "sonner";
+import { useConfirmAction } from "@/components/ui/confirm-action";
 import React, { useState, useRef, useEffect } from 'react';
 import { Upload, File as FileIcon, Trash2, Download, Check, AlertCircle, Loader, FolderOpen, Folder } from 'lucide-react';
 import api from '@/lib/api';
@@ -73,6 +78,10 @@ const ACCESS_LEVELS = [
 ];
 
 export default function FileUpload() {
+  const { user } = useAuth();
+  const canUpload = canAct(user, 'uploads.create');
+  const canDelete = canAct(user, 'uploads.delete');
+  const confirmAction = useConfirmAction();
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<UploadProgress[]>([]);
@@ -136,7 +145,7 @@ export default function FileUpload() {
 
   const handleUpload = async () => {
     if (selectedFiles.length === 0 || !entityId) {
-      alert('Please select files and provide entity ID');
+      toast('Please select files and provide entity ID');
       return;
     }
 
@@ -197,7 +206,7 @@ export default function FileUpload() {
   };
 
   const deleteFile = async (fileId: number) => {
-    if (!confirm('Are you sure you want to delete this file?')) return;
+    if (!await confirmAction({ title: 'Delete uploaded file?', description: 'This permanently removes the file.', action: 'Delete file', destructive: true })) return;
     
     try {
       const response = await api.deleteUploadedFile(fileId);
@@ -220,7 +229,7 @@ export default function FileUpload() {
   };
 
   return (
-    <div className="space-y-6">
+    <DashboardLayout><div className="space-y-6">
       {error && <div role="alert">{error}</div>}
       {/* Header */}
       <div className="flex justify-between items-center">
@@ -272,7 +281,7 @@ export default function FileUpload() {
       )}
 
       {/* Upload Zone */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {canUpload && <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Upload Area */}
         <div className="lg:col-span-2">
           <div
@@ -422,7 +431,7 @@ export default function FileUpload() {
             </button>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Uploaded Files List */}
       <div>
@@ -462,19 +471,19 @@ export default function FileUpload() {
                   >
                     <Download size={20} />
                   </button>
-                  <button
+                  {canDelete && <button
                     onClick={() => deleteFile(file.id)}
                     className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition"
                     title="Delete"
                   >
                     <Trash2 size={20} />
-                  </button>
+                  </button>}
                 </div>
               </div>
             ))}
           </div>
         )}
       </div>
-    </div>
+    </div></DashboardLayout>
   );
 }

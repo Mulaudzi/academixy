@@ -12,6 +12,7 @@ require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/MultiSchoolUserService.php';
 require_once __DIR__ . '/../services/PasswordPolicy.php';
 require_once __DIR__ . '/../services/DomainEventService.php';
+require_once __DIR__ . '/../services/SchoolGovernance.php';
 
 class UserManagementController {
     private $db;
@@ -146,7 +147,7 @@ class UserManagementController {
         if($password!==''&&(!PasswordPolicy::valid($this->db,$schoolId,$password)||strlen($password)>128))$fields['password']='Password must meet the school length policy and be at most 128 characters';
         $role=$params['role']??'';
         if(!is_string($role)||!in_array($role,['student','parent','teacher','staff','driver','admin'],true))$fields['role']='Select a supported role';
-        if($role==='admin'&&!in_array($actor['role'],[ROLE_MASTER,ROLE_DEVELOPER],true))$fields['role']='Only platform leadership may create administrator accounts';
+        if($role==='admin'&&!in_array($actor['role'],['owner',ROLE_MASTER,ROLE_DEVELOPER],true))$fields['role']='School owners and authorized leadership can create administrator accounts';
         if($fields)return ApiResponse::error('Correct the highlighted fields',422,['fields'=>$fields]);
         try {
             $this->db->beginTransaction();
@@ -263,8 +264,7 @@ class UserManagementController {
      * Add user to school
      */
     public function addToSchool($userCode, $params) {
-        RBACMiddleware::requirePermission('users.edit');
-        RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_MASTER]);
+        $actor = RBACMiddleware::requireSchoolPermission('users.edit', true);
 
         $userId = $this->identifierService->getUserIdByCode($userCode);
         if (!$userId) {
@@ -274,20 +274,31 @@ class UserManagementController {
         if (empty($params['school_id'])) {
             return $this->apiResponse->error('school_id is required');
         }
+        $schoolId = (int)$params['school_id'];
+        $role = $params['role_in_school'] ?? 'staff';
+        $accessLevel = $params['access_level'] ?? 'view';
+        if ($schoolId !== (int)$actor['school_id'] || (int)$userId === (int)$actor['user_id']) {
+            return $this->apiResponse->error('School membership assignment denied', 403);
+        }
+        if (!in_array($role, ['owner','master','admin','developer','teacher','staff','driver','student','parent'], true)
+            || !in_array($accessLevel, ['view','edit','full'], true)) {
+            return $this->apiResponse->error('Invalid school role or access level', 422);
+        }
+        $target=AuthMiddleware::schoolAuthority((int)$userId,$schoolId);
+        if (!$this->canManageRole($actor['role'],$role) || ($target && !$this->canManageRole($actor['role'],$target['role']))) {
+            return $this->apiResponse->error('School role assignment denied',403);
+        }
+        if (!empty($params['is_primary'])) return $this->apiResponse->error('The member chooses their default school in account settings',422);
 
         try {
-            $schoolId = $params['school_id'];
-            if (is_string($params['school_id'])) {
-                $schoolId = $this->identifierService->getSchoolIdByCode($params['school_id']);
-            }
-
-            $this->multiSchoolService->addUserToSchool(
+            $result = $this->multiSchoolService->addUserToSchool(
                 $userId,
                 $schoolId,
-                $params['role_in_school'] ?? 'staff',
+                $role,
                 $params['is_primary'] ?? false,
-                $params['access_level'] ?? 'view'
+                $accessLevel
             );
+            if (!$result['success']) return $this->apiResponse->error('Unable to save school membership', 409);
 
             $schools = $this->multiSchoolService->getUserSchools($userId);
             return $this->apiResponse->success($schools, 'User added to school');
@@ -300,7 +311,7 @@ class UserManagementController {
      * Remove user from school
      */
     public function removeFromSchool($userCode, $schoolCode) {
-        RBACMiddleware::requirePermission('users.edit');
+        $actor=RBACMiddleware::requireSchoolPermission('users.edit',true);
         RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_MASTER]);
 
         $userId = $this->identifierService->getUserIdByCode($userCode);
@@ -308,6 +319,12 @@ class UserManagementController {
 
         if (!$userId || !$schoolId) {
             return $this->apiResponse->error('User or school not found', 'NOT_FOUND');
+        }
+
+        $target=AuthMiddleware::schoolAuthority((int)$userId,(int)$schoolId);
+        if ((int)$schoolId!==(int)$actor['school_id'] || (int)$userId===(int)$actor['user_id']
+            || !$target || !$this->canManageRole($actor['role'],$target['role'])) {
+            return $this->apiResponse->error('School membership removal denied',403);
         }
 
         try {
@@ -323,7 +340,7 @@ class UserManagementController {
      * Assign role to user
      */
     public function assignRole($userCode, $params) {
-        RBACMiddleware::requirePermission('users.edit');
+        $actor=RBACMiddleware::requireSchoolPermission('users.edit',true);
         RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_MASTER]);
 
         $userId = $this->identifierService->getUserIdByCode($userCode);
@@ -338,7 +355,16 @@ class UserManagementController {
         $ownsTransaction = !$this->db->inTransaction();
         if ($ownsTransaction) $this->db->beginTransaction();
         try {
-            $lock=$this->db->prepare('SELECT id FROM users WHERE id=? FOR UPDATE');$lock->execute([$userId]);
+            $lock=$this->db->prepare('SELECT school_id FROM users WHERE id=? FOR UPDATE');$lock->execute([$userId]);
+            $primary=(int)$lock->fetchColumn();
+            $role=$this->db->prepare('SELECT role_name FROM roles WHERE id=?');$role->execute([$params['role_id']]);
+            $assigned=(string)$role->fetchColumn();
+            $target=AuthMiddleware::schoolAuthority((int)$userId,(int)$actor['school_id'],true);
+            if ($primary!==(int)$actor['school_id'] || (int)$userId===(int)$actor['user_id']
+                || !$target || !$this->canManageRole($actor['role'],$target['role']) || !$this->canManageRole($actor['role'],$assigned)) {
+                if ($ownsTransaction) $this->db->rollBack();
+                return $this->apiResponse->error('School role change denied',403);
+            }
             // Check if already has role
             $check = $this->db->prepare("
                 SELECT id FROM user_roles 
@@ -372,7 +398,7 @@ class UserManagementController {
      * Remove role from user
      */
     public function removeRole($userCode, $roleId) {
-        RBACMiddleware::requirePermission('users.edit');
+        $actor=RBACMiddleware::requireSchoolPermission('users.edit',true);
         RBACMiddleware::requireRole([ROLE_ADMIN, ROLE_MASTER]);
 
         $userId = $this->identifierService->getUserIdByCode($userCode);
@@ -383,7 +409,16 @@ class UserManagementController {
         $ownsTransaction = !$this->db->inTransaction();
         if ($ownsTransaction) $this->db->beginTransaction();
         try {
-            $lock=$this->db->prepare('SELECT id FROM users WHERE id=? FOR UPDATE');$lock->execute([$userId]);
+            $lock=$this->db->prepare('SELECT school_id FROM users WHERE id=? FOR UPDATE');$lock->execute([$userId]);
+            $primary=(int)$lock->fetchColumn();
+            $role=$this->db->prepare('SELECT role_name FROM roles WHERE id=?');$role->execute([$roleId]);
+            $assigned=(string)$role->fetchColumn();
+            $target=AuthMiddleware::schoolAuthority((int)$userId,(int)$actor['school_id'],true);
+            if ($primary!==(int)$actor['school_id'] || (int)$userId===(int)$actor['user_id']
+                || !$target || !$this->canManageRole($actor['role'],$target['role']) || !$this->canManageRole($actor['role'],$assigned)) {
+                if ($ownsTransaction) $this->db->rollBack();
+                return $this->apiResponse->error('School role change denied',403);
+            }
             $stmt = $this->db->prepare("
                 DELETE FROM user_roles 
                 WHERE user_id = ? AND role_id = ?
@@ -400,6 +435,12 @@ class UserManagementController {
             if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
             return $this->apiResponse->error('Failed to remove role: ' . $e->getMessage());
         }
+    }
+
+    private function canManageRole(string $actor,string $target): bool
+    {
+        if (!isset(SchoolGovernance::LEVEL[$target]) || $target==='owner') return false;
+        return $actor==='developer' || (SchoolGovernance::LEVEL[$actor]??0)>SchoolGovernance::LEVEL[$target];
     }
 
     /**
@@ -421,7 +462,7 @@ class UserManagementController {
 
     private function profileActor($userId):array|false {
         $actor=AuthMiddleware::authenticate();
-        if((int)$actor['user_id']===(int)$userId||in_array($actor['role'],[ROLE_ADMIN,ROLE_MASTER,ROLE_DEVELOPER],true))return $actor;
+        if((int)$actor['user_id']===(int)$userId||in_array($actor['role'],['owner',ROLE_ADMIN,ROLE_MASTER,ROLE_DEVELOPER],true))return $actor;
         return false;
     }
     /**

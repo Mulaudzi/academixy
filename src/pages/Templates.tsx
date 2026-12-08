@@ -1,3 +1,4 @@
+import { canAct } from '@/config/navigationAccess';
 import { useState, useEffect, useCallback } from "react";
 import { motion } from "framer-motion";
 import {
@@ -68,6 +69,10 @@ interface Template {
 type Placeholder={name:string;token:string};
 
 const ScopedTemplates = () => {
+  const { user } = useAuth();
+  const canCreate = canAct(user, 'templates.create');
+  const canEdit = canAct(user, 'templates.update');
+  const canDelete = canAct(user, 'templates.delete');
   const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -196,7 +201,7 @@ const ScopedTemplates = () => {
                 <h1 className="font-display text-3xl font-bold text-foreground">Message Templates</h1>
                 <p className="text-muted-foreground font-body mt-1">Create and manage SMS & email templates</p>
               </div>
-              <Dialog open={isAddOpen} onOpenChange={open=>{if(open)setIsAddOpen(true);else if(!isSubmitting)setIsAddOpen(false);}}>
+              {canCreate && <Dialog open={isAddOpen} onOpenChange={open=>{if(open)setIsAddOpen(true);else if(!isSubmitting)setIsAddOpen(false);}}>
                 <DialogTrigger asChild>
                   <Button variant="gold"><Plus className="w-4 h-4 mr-2" />Create Template</Button>
                 </DialogTrigger>
@@ -255,7 +260,7 @@ const ScopedTemplates = () => {
                     </Button>
                   </div>
                 </DialogContent>
-              </Dialog>
+              </Dialog>}
             </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -346,9 +351,9 @@ const ScopedTemplates = () => {
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem onClick={() => setPreviewTemplate(template)}><Eye className="w-4 h-4 mr-2" />Preview</DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => setEditingTemplate(template)}><Edit className="w-4 h-4 mr-2" />Edit</DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => duplicateTemplate(template)}><Copy className="w-4 h-4 mr-2" />Duplicate</DropdownMenuItem>
-                          <DropdownMenuItem className="text-destructive" onClick={() => handleDeleteTemplate(template.id)}><Trash2 className="w-4 h-4 mr-2" />Delete</DropdownMenuItem>
+                          {canEdit && <DropdownMenuItem onClick={() => setEditingTemplate(template)}><Edit className="w-4 h-4 mr-2" />Edit</DropdownMenuItem>}
+                          {canCreate && <DropdownMenuItem onClick={() => duplicateTemplate(template)}><Copy className="w-4 h-4 mr-2" />Duplicate</DropdownMenuItem>}
+                          {canDelete && <DropdownMenuItem className="text-destructive" onClick={() => handleDeleteTemplate(template.id)}><Trash2 className="w-4 h-4 mr-2" />Delete</DropdownMenuItem>}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </TableCell>

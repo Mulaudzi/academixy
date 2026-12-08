@@ -55,7 +55,7 @@ define('TIER_ESSENTIAL', 'essential');
 define('TIER_PRESTIGE', 'prestige');
 define('TIER_LEGACY', 'legacy');
 
-// CORS Settings - Include Lovable preview URLs
+// CORS Settings
 define('ALLOWED_ORIGINS', getenv('APP_ENV') === 'staging'
     ? ['https://staging.academixy.com']
     : [
@@ -64,10 +64,7 @@ define('ALLOWED_ORIGINS', getenv('APP_ENV') === 'staging'
         'http://localhost:8090',
         'https://academixy.com',
         'https://www.academixy.com',
-        'https://app.academixy.com',
-        // Lovable preview domains
-        'https://lovable.dev',
-        'https://id-preview--*.lovable.app'
+        'https://app.academixy.com'
     ]);
 
 // Error Reporting (disable in production)

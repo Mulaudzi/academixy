@@ -1,3 +1,4 @@
+import api from "@/lib/api";
 /**
  * Automated Test Runner - ENHANCED
  * Comprehensive testing framework for Academixy with role-based coverage
@@ -66,7 +67,7 @@ const fetchWithTimeout = async (
 };
 
 const getAuthToken = (): string | null => {
-  return localStorage.getItem("auth_token");
+  return api.getToken();
 };
 
 const makeAuthHeaders = (): HeadersInit => {
@@ -270,7 +271,7 @@ const authTests: TestDefinition[] = [
     description: "Check if auth token exists",
     priority: "P1",
     run: async () => {
-      const token = localStorage.getItem("auth_token");
+      const token = api.getToken();
       if (token) {
         return {
           name: "Token Present in LocalStorage",

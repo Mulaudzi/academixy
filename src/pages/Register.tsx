@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { 
@@ -14,10 +14,13 @@ import { useToast } from "@/hooks/use-toast";
 import { api, ApiError } from "@/lib/api";
 import { schoolTypeLabels, schoolTypes, type SchoolType } from "@/lib/schoolProfile";
 import { REGISTRATION_PASSWORD_MIN_LENGTH, validateRegistrationField, validateRegistrationPassword } from "@/lib/registrationValidation";
+import { defaultOwnerSetupAreaIds, normalizeOwnerSetupAreaIds, ownerSetupAreas, requiredOwnerSetupAreaIds, type OwnerSetupAreaId } from "@/lib/ownerSetupPlan";
 import { AcademixyIcon } from "@/components/brand/AcademixyBrand";
+import { SchoolLookup, provinceForEmis, type DbeSchool } from "@/components/registration/SchoolLookup";
+import "./Register.css";
 
 type RegistrationType = "individual" | "group" | null;
-type Step = "type-select" | "account" | "school" | "group-schools" | "review" | "success";
+type Step = "type-select" | "account" | "school" | "group-schools" | "setup-plan" | "review" | "success";
 
 interface FormData {
   // Account
@@ -54,12 +57,66 @@ interface FormData {
   // Pricing
   subscriptionTier: "essential" | "prestige" | "legacy";
   billingEmail: string;
+  setupAreas: OwnerSetupAreaId[];
 }
 
 const provinces = [
   "Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal",
   "Limpopo", "Mpumalanga", "Northern Cape", "North West", "Western Cape"
 ];
+
+const emptyForm: FormData = {
+  email: "", password: "", confirmPassword: "", firstName: "", lastName: "", phone: "",
+  schoolName: "", schoolType: "", schoolRegistration: "", province: "", city: "", address: "",
+  schoolPhone: "", schoolEmail: "", principalName: "", studentCount: "", yearFounded: "", website: "",
+  organizationName: "", numberOfSchools: "1", groupEmail: "", groupPhone: "", groupAddress: "",
+  groupCity: "", groupProvince: "", subscriptionTier: "prestige", billingEmail: "",
+  setupAreas: [...defaultOwnerSetupAreaIds],
+};
+const emptyDbeDetails = { district: "", sector: "", phase: "", postal_code: "" };
+const draftKey = "academixy_school_signup_v1";
+const draftLifetime = 30 * 60 * 1000;
+
+type SignupProfile = { email: string; first_name: string; last_name: string };
+type RegistrationDraft = {
+  ownerEmail: string;
+  savedAt: number;
+  step: Exclude<Step, "success">;
+  registrationType: RegistrationType;
+  fields: Omit<FormData, "email" | "password" | "confirmPassword">;
+  dbeSchool?: DbeSchool;
+  manualSchool: boolean;
+  emisNumber: string;
+  dbeDetails: typeof emptyDbeDetails;
+  reattachDocuments: boolean;
+};
+
+function clearRegistrationDraft() {
+  try { sessionStorage.removeItem(draftKey); } catch { /* The browser may deny storage. */ }
+}
+
+function readRegistrationDraft(email: string): RegistrationDraft | undefined {
+  try {
+    const stored = sessionStorage.getItem(draftKey);
+    if (!stored) return;
+    const draft = JSON.parse(stored) as RegistrationDraft;
+    const age = Date.now() - draft?.savedAt;
+    if (draft?.ownerEmail !== email || !Number.isFinite(age) || age < 0 || age >= draftLifetime
+      || !["type-select", "account", "school", "group-schools", "setup-plan", "review"].includes(draft.step)
+      || ![null, "individual", "group"].includes(draft.registrationType)
+      || (draft.step !== "type-select" && !draft.registrationType)
+      || (draft.step === "school" && draft.registrationType !== "individual")
+      || (draft.step === "group-schools" && draft.registrationType !== "group")
+      || !draft.fields || !draft.dbeDetails || typeof draft.emisNumber !== "string") {
+      clearRegistrationDraft();
+      return;
+    }
+    draft.fields.setupAreas = normalizeOwnerSetupAreaIds(draft.fields.setupAreas);
+    return draft;
+  } catch {
+    clearRegistrationDraft();
+  }
+}
 
 const Register = () => {
   const [searchParams] = useSearchParams();
@@ -71,50 +128,90 @@ const Register = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [signupState, setSignupState] = useState<"loading" | "ready" | "expired" | "unavailable">("loading");
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [dbeSchool, setDbeSchool] = useState<DbeSchool>();
+  const [manualSchool, setManualSchool] = useState(false);
+  const [emisNumber, setEmisNumber] = useState("");
+  const [dbeDetails, setDbeDetails] = useState(emptyDbeDetails);
+  const [emisProof, setEmisProof] = useState<File>();
+  const [supporting, setSupporting] = useState<File>();
+  const [reattachDocuments, setReattachDocuments] = useState(false);
+  const [pendingReview, setPendingReview] = useState(false);
+  const officialLocked = !!dbeSchool || !manualSchool;
+  const selectSchool = useCallback((school: DbeSchool) => {
+    setDbeSchool(school);
+    setEmisNumber(school.nat_emis);
+    setDbeDetails({district:school.district??"",sector:school.sector??"",phase:school.phase??"",postal_code:school.postal_code??""});
+    setFormData(current => ({...current, schoolName:school.official_name, province:school.province,
+      city:school.town_city??"", address:school.street_address??"", schoolPhone:school.telephone??""}));
+    setErrors({});
+  }, []);
+  function chooseManual(manual: boolean) {
+    setManualSchool(manual);
+    setDbeSchool(undefined);
+    setEmisNumber("");
+    setDbeDetails(emptyDbeDetails);
+    setEmisProof(undefined);
+    setSupporting(undefined);
+    setReattachDocuments(false);
+    setFormData(current => ({...current,schoolName:"",schoolRegistration:"",province:"",city:"",address:"",schoolPhone:""}));
+    setErrors({});
+  }
   
-  const [formData, setFormData] = useState<FormData>({
-    email: "",
-    password: "",
-    confirmPassword: "",
-    firstName: "",
-    lastName: "",
-    phone: "",
-    schoolName: "",
-    schoolType: "",
-    schoolRegistration: "",
-    province: "",
-    city: "",
-    address: "",
-    schoolPhone: "",
-    schoolEmail: "",
-    principalName: "",
-    studentCount: "",
-    yearFounded: "",
-    website: "",
-    organizationName: "",
-    numberOfSchools: "1",
-    groupEmail: "",
-    groupPhone: "",
-    groupAddress: "",
-    groupCity: "",
-    groupProvince: "",
-    subscriptionTier: "prestige",
-    billingEmail: "",
-  });
+  const [formData, setFormData] = useState<FormData>(emptyForm);
 
   useEffect(() => {
     if (!centralMode) return;
     const controller = new AbortController();
-    api.get<{email:string;first_name:string;last_name:string}>("/auth/ieosuia/signup-profile", {signal: controller.signal})
-      .then(response => setFormData(current => ({...current,email:response.data.email,firstName:response.data.first_name,lastName:response.data.last_name})))
-      .catch(error => { if (!controller.signal.aborted) toast({title:"Central signup expired",description:error instanceof Error?error.message:"Start signup again.",variant:"destructive"}); });
+    api.get<SignupProfile>("/auth/ieosuia/signup-profile", { signal: controller.signal })
+      .then(({ data: profile }) => {
+        if (controller.signal.aborted) return;
+        const draft = readRegistrationDraft(profile.email);
+        setFormData({
+          ...emptyForm, firstName: profile.first_name, lastName: profile.last_name,
+          ...draft?.fields, email: profile.email, password: "", confirmPassword: "",
+        });
+        if (draft) {
+          setRegistrationType(draft.registrationType);
+          setDbeSchool(draft.dbeSchool);
+          setManualSchool(draft.manualSchool);
+          setEmisNumber(draft.emisNumber);
+          setDbeDetails(draft.dbeDetails);
+          setReattachDocuments(draft.reattachDocuments);
+          setStep(["setup-plan", "review"].includes(draft.step) && draft.manualSchool && draft.registrationType === "individual"
+            ? "school" : draft.step);
+        }
+        setSignupState("ready");
+      })
+      .catch(error => {
+        if (controller.signal.aborted) return;
+        const expired = error instanceof ApiError && error.status === 404;
+        if (expired) clearRegistrationDraft();
+        setSignupState(expired ? "expired" : "unavailable");
+      });
     return () => controller.abort();
-  }, [centralMode, toast]);
+  }, [centralMode]);
+
+  useLayoutEffect(() => {
+    if (!centralMode || signupState !== "ready" || step === "success") return;
+    const { email, password, confirmPassword, ...fields } = formData;
+    const draft: RegistrationDraft = {
+      ownerEmail: email, savedAt: Date.now(), step, registrationType, fields, dbeSchool,
+      manualSchool, emisNumber, dbeDetails,
+      reattachDocuments: manualSchool && (reattachDocuments || !!emisProof || !!supporting),
+    };
+    try { sessionStorage.setItem(draftKey, JSON.stringify(draft)); } catch { /* Allow signup without draft storage. */ }
+  }, [centralMode, signupState, step, registrationType, formData, dbeSchool, manualSchool, emisNumber,
+    dbeDetails, reattachDocuments, emisProof, supporting]);
 
   useEffect(() => {
     if (!centralMode) window.location.replace('/api/auth/ieosuia/start?screen_hint=signup');
   }, [centralMode]);
+
+  useLayoutEffect(() => {
+    if (centralMode) window.scrollTo({ top: 0, behavior: "instant" });
+  }, [centralMode, step]);
 
   const handleInputChange = (field: keyof FormData, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -144,16 +241,30 @@ const Register = () => {
     }
 
     if (step === "school") {
+      if (!manualSchool && !dbeSchool) newErrors.emisNumber = "Select a DBE school or choose School not listed.";
+      if (manualSchool) {
+        const province = provinceForEmis(emisNumber);
+        if (!province) newErrors.emisNumber = "Enter a valid 9-digit National EMIS number.";
+        else if (formData.province && province !== formData.province) newErrors.emisNumber = "The EMIS prefix and province do not match.";
+        if (!emisProof) newErrors.emisNumber = newErrors.emisNumber || "Attach the school’s EMIS proof as a PDF.";
+        else if ([emisProof, supporting].some(file => file && (!/\.pdf$/i.test(file.name) || file.size < 1 || file.size > 2 * 1024 * 1024))) {
+          newErrors.emisNumber = "Each document must be a PDF no larger than 2 MB.";
+        }
+      }
       if (!formData.schoolName.trim()) newErrors.schoolName = "School name is required";
       else if (validateRegistrationField("schoolName", formData.schoolName)) newErrors.schoolName = validateRegistrationField("schoolName", formData.schoolName)!;
       if (!formData.schoolType) newErrors.schoolType = "School type is required";
       if (!formData.province) newErrors.province = "Province is required";
-      if (!formData.city.trim()) newErrors.city = "City is required";
-      else if (validateRegistrationField("city", formData.city)) newErrors.city = validateRegistrationField("city", formData.city)!;
-      if (!formData.address.trim()) newErrors.address = "Address is required";
-      else if (validateRegistrationField("address", formData.address)) newErrors.address = validateRegistrationField("address", formData.address)!;
-      if (!formData.schoolPhone.trim()) newErrors.schoolPhone = "School phone is required";
-      else if (validateRegistrationField("schoolPhone", formData.schoolPhone)) newErrors.schoolPhone = validateRegistrationField("schoolPhone", formData.schoolPhone)!;
+      const postalCode = dbeDetails.postal_code.trim();
+      if (postalCode && postalCode !== dbeSchool?.postal_code?.trim() && !/^[0-9]{4}$/.test(postalCode)) {
+        newErrors.postalCode = "Enter a 4-digit postal code.";
+      }
+      if (!dbeSchool && !formData.city.trim()) newErrors.city = "City is required";
+      else if (!dbeSchool && validateRegistrationField("city", formData.city)) newErrors.city = validateRegistrationField("city", formData.city)!;
+      if (!dbeSchool && !formData.address.trim()) newErrors.address = "Address is required";
+      else if (!dbeSchool && validateRegistrationField("address", formData.address)) newErrors.address = validateRegistrationField("address", formData.address)!;
+      if (!dbeSchool && !formData.schoolPhone.trim()) newErrors.schoolPhone = "School phone is required";
+      else if (!dbeSchool && validateRegistrationField("schoolPhone", formData.schoolPhone)) newErrors.schoolPhone = validateRegistrationField("schoolPhone", formData.schoolPhone)!;
       if (formData.schoolEmail && validateRegistrationField("schoolEmail", formData.schoolEmail)) newErrors.schoolEmail = validateRegistrationField("schoolEmail", formData.schoolEmail)!;
       if (!formData.principalName.trim()) newErrors.principalName = "Principal name is required";
       else if (validateRegistrationField("principalName", formData.principalName)) newErrors.principalName = validateRegistrationField("principalName", formData.principalName)!;
@@ -180,6 +291,10 @@ const Register = () => {
       if (!formData.principalName.trim()) newErrors.principalName = "Primary campus principal is required";
       else if (validateRegistrationField("principalName", formData.principalName)) newErrors.principalName = validateRegistrationField("principalName", formData.principalName)!;
       if (!formData.studentCount) newErrors.studentCount = "Expected student count is required";
+    }
+
+    if (step === "setup-plan" && requiredOwnerSetupAreaIds.some(id => !formData.setupAreas.includes(id))) {
+      newErrors.setupAreas = "The school profile, people, permissions and approval rules are required.";
     }
 
     if (formData.yearFounded && validateRegistrationField("yearFounded", formData.yearFounded)) newErrors.yearFounded = validateRegistrationField("yearFounded", formData.yearFounded)!;
@@ -213,8 +328,10 @@ const Register = () => {
         setStep("group-schools");
       }
     } else if (step === "school") {
-      setStep("review");
+      setStep("setup-plan");
     } else if (step === "group-schools") {
+      setStep("setup-plan");
+    } else if (step === "setup-plan") {
       setStep("review");
     } else if (step === "review") {
       handleSubmit();
@@ -231,12 +348,10 @@ const Register = () => {
       setStep("account");
     } else if (step === "group-schools") {
       setStep("account");
+    } else if (step === "setup-plan") {
+      setStep(registrationType === "individual" ? "school" : "group-schools");
     } else if (step === "review") {
-      if (registrationType === "individual") {
-        setStep("school");
-      } else {
-        setStep("group-schools");
-      }
+      setStep("setup-plan");
     }
   };
 
@@ -263,6 +378,11 @@ const Register = () => {
         student_count: formData.studentCount,
         year_founded: formData.yearFounded,
         website: formData.website,
+        setup_areas: formData.setupAreas,
+        ...(registrationType === "individual" && {
+          emis_number: emisNumber, is_manual_override: manualSchool, ...dbeDetails,
+          postal_code: dbeDetails.postal_code.trim(),
+        }),
         ...(registrationType === "group" && {
           organization_name: formData.organizationName,
           number_of_schools: parseInt(formData.numberOfSchools),
@@ -274,16 +394,26 @@ const Register = () => {
         }),
       };
 
-      const response = await api.post("/auth/register", payload);
+      let body: typeof payload | globalThis.FormData = payload;
+      if (registrationType === "individual" && manualSchool && emisProof) {
+        body = new globalThis.FormData();
+        body.append("registration", JSON.stringify(payload));
+        body.append("emis_proof", emisProof);
+        if (supporting) body.append("supporting", supporting);
+      }
+      const endpoint = registrationType === "individual" ? "/institutions/register" : "/auth/register";
+      const response = await api.post<{dbe_validation_status?: string}>(endpoint, body);
 
       if (response.success) {
+        clearRegistrationDraft();
+        setPendingReview(response.data.dbe_validation_status === "pending_review");
         setStep("success");
       }
     } catch (error) {
       if(error instanceof ApiError&&error.data&&typeof error.data==='object'&&'fields'in error.data){
-        const names:Record<string,keyof FormData>={first_name:'firstName',last_name:'lastName',school_name:'schoolName',school_type:'schoolType',school_registration:'schoolRegistration',school_phone:'schoolPhone',school_email:'schoolEmail',principal_name:'principalName',student_count:'studentCount',year_founded:'yearFounded',organization_name:'organizationName',number_of_schools:'numberOfSchools',group_email:'groupEmail',group_phone:'groupPhone',group_address:'groupAddress',group_city:'groupCity',group_province:'groupProvince',billing_email:'billingEmail'};
-        const fields=(error.data as {fields:Record<string,string>}).fields,next:Record<string,string>={};for(const[key,value]of Object.entries(fields))next[names[key]??key]=value;setErrors(next);
-        const accountFields=['email','password','firstName','lastName','phone'];setStep(Object.keys(next).some(key=>accountFields.includes(key))?'account':registrationType==='group'?'group-schools':'school');
+        const names:Record<string,keyof FormData>={first_name:'firstName',last_name:'lastName',school_name:'schoolName',school_type:'schoolType',school_registration:'schoolRegistration',school_phone:'schoolPhone',school_email:'schoolEmail',principal_name:'principalName',student_count:'studentCount',year_founded:'yearFounded',organization_name:'organizationName',number_of_schools:'numberOfSchools',group_email:'groupEmail',group_phone:'groupPhone',group_address:'groupAddress',group_city:'groupCity',group_province:'groupProvince',billing_email:'billingEmail',setup_areas:'setupAreas'};
+        const fields=(error.data as {fields:Record<string,string>}).fields,next:Record<string,string>={};for(const[key,value]of Object.entries(fields))next[key === "emis_number" ? "emisNumber" : names[key]??key]=value;setErrors(next);
+        const accountFields=['email','password','firstName','lastName','phone'];setStep(Object.keys(next).some(key=>accountFields.includes(key))?'account':next.setupAreas?'setup-plan':registrationType==='group'?'group-schools':'school');
       }
       toast({
         title: "Registration Failed",
@@ -294,6 +424,15 @@ const Register = () => {
       setIsLoading(false);
     }
   };
+
+  const progressSteps: { step: Step; label: string }[] = [
+    { step: "type-select", label: "Choose Type" },
+    { step: "account", label: "Your Account" },
+    { step: registrationType === "group" ? "group-schools" : "school", label: registrationType === "group" ? "Organization" : "School Info" },
+    { step: "setup-plan", label: "Setup Plan" },
+    { step: "review", label: "Review" },
+  ];
+  const progressIndex = progressSteps.findIndex(item => item.step === step);
 
   if (!centralMode) return (
     <main className="min-h-screen grid place-items-center bg-gradient-to-b from-stone-50 via-white to-stone-50/80 p-6">
@@ -307,17 +446,11 @@ const Register = () => {
   );
 
   return (
-    <div className="min-h-screen flex bg-gradient-to-b from-stone-50 via-white to-stone-50/80">
+    <div className="register-page bg-gradient-to-b from-stone-50 via-white to-stone-50/80">
       {/* Left Side - Brand & Progress */}
-      <div className="hidden lg:flex flex-1 bg-gradient-dark items-center justify-center p-8 relative overflow-hidden flex-col">
-        <motion.div
-          animate={{ scale: [1, 1.1, 1], opacity: [0.2, 0.3, 0.2] }}
-          transition={{ duration: 8, repeat: Infinity }}
-          className="absolute top-1/3 left-1/3 w-80 h-80 bg-primary/30 rounded-full blur-3xl"
-        />
-
-        <div className="relative z-10 text-center max-w-md">
-          <Link to="/" className="flex items-center gap-3 mb-12 justify-center">
+      <aside className="register-brand">
+        <div className="w-full max-w-md text-center">
+          <Link to="/" className="mb-8 flex items-center justify-center gap-3">
             <div className="w-16 h-16 rounded-xl bg-secondary flex items-center justify-center p-2 shadow-lg">
               <AcademixyIcon className="w-full h-full" decorative />
             </div>
@@ -333,27 +466,18 @@ const Register = () => {
 
           {/* Progress Steps */}
           <div className="space-y-3">
-            {[
-              { step: "type-select", label: "Choose Type" },
-              { step: "account", label: "Your Account" },
-              { step: "school", label: registrationType === "group" ? "Organization" : "School Info" },
-              { step: "group-schools", label: "School Details" },
-              { step: "review", label: "Review" },
-            ].map((item, idx) => (
+            {progressSteps.map((item, idx) => (
               <div key={item.step} className="flex items-center gap-3">
                 <div
                   className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
                     step === item.step
                       ? "bg-accent text-foreground"
-                      : ["type-select", "account", "school", registrationType === "group" ? "group-schools" : ""].includes(step) &&
-                        ["type-select", "account", "school", "group-schools"].indexOf(item.step) <=
-                          ["type-select", "account", "school", "group-schools"].indexOf(step)
+                      : idx < progressIndex
                       ? "bg-success text-success-foreground"
                       : "bg-primary/30 text-primary-foreground/60"
                   }`}
                 >
-                  {["type-select", "account", "school", "group-schools"].indexOf(item.step) <
-                  ["type-select", "account", "school", "group-schools"].indexOf(step) ? (
+                  {idx < progressIndex ? (
                     <CheckCircle2 className="w-4 h-4" />
                   ) : (
                     idx + 1
@@ -364,17 +488,32 @@ const Register = () => {
             ))}
           </div>
         </div>
-      </div>
+      </aside>
 
       {/* Right Side - Form */}
-      <div className="flex-1 flex items-center justify-center p-8">
+      <main className="register-form">
         <motion.div
           key={step}
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
           transition={{ duration: 0.5 }}
           className="w-full max-w-md"
         >
+          {signupState !== "ready" ? (
+            <div className="space-y-4">
+              <h1 className="font-display text-3xl font-bold">
+                {signupState === "loading" ? "Loading your registration" : "Resume your registration"}
+              </h1>
+              {signupState === "loading" ? <p role="status">Checking your IEOSUIA signup session…</p>
+                : signupState === "expired" ? <>
+                  <p>Your signup session expired. Continue with IEOSUIA to start again.</p>
+                  <Button asChild><a href="/api/auth/ieosuia/start?screen_hint=signup">Continue with IEOSUIA</a></Button>
+                </> : <>
+                  <p>We couldn’t check your signup session. Refresh this page to try again.</p>
+                  <Button onClick={() => window.location.reload()}>Refresh page</Button>
+                </>}
+            </div>
+          ) : <>
           {/* Mobile Logo */}
           <Link to="/" className="flex lg:hidden items-center gap-2 mb-6">
             <div className="w-10 h-10 rounded-lg bg-secondary flex items-center justify-center p-1">
@@ -383,7 +522,7 @@ const Register = () => {
             <span className="font-display text-xl font-bold text-foreground">Academixy</span>
           </Link>
 
-          {centralMode && <div className="mb-6 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900">Your verified IEOSUIA identity is connected. Complete only the school details below; Academixy will not ask for another password.</div>}
+          {step !== "success" && <div className="mb-6 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900">Your verified IEOSUIA identity is connected. Complete only the school details below; Academixy will not ask for another password.</div>}
 
           {/* Type Selection */}
           {step === "type-select" && (
@@ -608,7 +747,55 @@ const Register = () => {
                 Tell us about your school
               </p>
 
-              <form className="space-y-5 max-h-96 overflow-y-auto pr-2">
+              <form className="space-y-5" onSubmit={event => event.preventDefault()}>
+                <section className="space-y-3 rounded-xl border bg-card p-4" aria-labelledby="dbe-school-heading">
+                  <h2 id="dbe-school-heading" className="font-semibold">Find your school in the DBE masterlist</h2>
+                  {!manualSchool && !dbeSchool && <SchoolLookup onSelect={selectSchool} />}
+                  {dbeSchool && <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-sm"><strong>{dbeSchool.official_name}</strong> · Matched to the DBE masterlist</p>
+                    <Button type="button" variant="outline" onClick={() => chooseManual(false)}>Change school</Button>
+                  </div>}
+                  {!dbeSchool && <Button type="button" variant="outline" onClick={() => chooseManual(!manualSchool)}>
+                    {manualSchool ? "Back to school search" : "School not listed?"}
+                  </Button>}
+                  {(manualSchool || dbeSchool) && <label className="block space-y-1 text-sm font-medium">
+                    National EMIS number<Input inputMode="numeric" maxLength={9} value={emisNumber} readOnly={!!dbeSchool}
+                      onChange={event => setEmisNumber(event.target.value.replace(/[^0-9]/g, ""))} />
+                  </label>}
+                  {errors.emisNumber && <p role="alert" className="text-sm text-destructive">{errors.emisNumber}</p>}
+                  {manualSchool && <div className="space-y-3">
+                    <p className="text-sm text-muted-foreground">Upload the school’s EMIS allocation certificate or provincial registration letter. Academixy will record these details as pending review.</p>
+                    {reattachDocuments && <p role="status" className="text-sm">Reattach your PDFs after refreshing to continue.</p>}
+                    <label className="block space-y-1 text-sm font-medium">EMIS proof PDF (required)
+                      <Input type="file" accept=".pdf,application/pdf" onChange={event => setEmisProof(event.target.files?.[0])} />
+                    </label>
+                    {emisProof && <p className="text-xs text-muted-foreground">{emisProof.name}</p>}
+                    <label className="block space-y-1 text-sm font-medium">Additional supporting PDF (optional)
+                      <Input type="file" accept=".pdf,application/pdf" onChange={event => setSupporting(event.target.files?.[0])} />
+                    </label>
+                    {supporting && <p className="text-xs text-muted-foreground">{supporting.name}</p>}
+                    <p className="text-xs text-muted-foreground">Maximum 2 MB per PDF.</p>
+                  </div>}
+                </section>
+                {(manualSchool || dbeSchool) && <div className="grid gap-3 sm:grid-cols-2">
+                  {([["district","District",160],["sector","Sector",80],["phase","Phase",100]] as const).map(([name,label,maxLength]) =>
+                    <label key={name} className="space-y-1 text-sm font-medium">{label}
+                      <Input value={dbeDetails[name]} readOnly={!!dbeSchool} maxLength={maxLength}
+                        onChange={event => setDbeDetails(current => ({...current,[name]:event.target.value}))} />
+                    </label>)}
+                  <div className="space-y-1">
+                    <label htmlFor="registration-postal-code" className="text-sm font-medium">Postal code</label>
+                    <Input id="registration-postal-code" name="postal_code" inputMode="numeric" autoComplete="postal-code"
+                      value={dbeDetails.postal_code} maxLength={10} aria-invalid={!!errors.postalCode}
+                      aria-describedby={errors.postalCode ? "registration-postal-error" : undefined}
+                      onChange={event => {
+                        const postalCode = event.target.value;
+                        setDbeDetails(current => ({ ...current, postal_code: postalCode }));
+                        if (errors.postalCode) setErrors(current => ({ ...current, postalCode: "" }));
+                      }} />
+                    {errors.postalCode && <p id="registration-postal-error" role="alert" className="text-destructive">{errors.postalCode}</p>}
+                  </div>
+                </div>}
                 <div>
                   <label className="block text-sm font-medium text-foreground font-body mb-2">School Type *</label>
                   <Select value={formData.schoolType} onValueChange={(value) => handleInputChange("schoolType", value)}>
@@ -625,6 +812,7 @@ const Register = () => {
                     <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                     <Input
                       value={formData.schoolName}
+                      disabled={officialLocked && !dbeSchool} readOnly={!!dbeSchool}
                       onChange={(e) => handleInputChange("schoolName", e.target.value)}
                       placeholder="e.g., Stellenbosch Academy"
                       className={`pl-10 ${errors.schoolName ? "border-destructive" : ""}`}
@@ -651,7 +839,7 @@ const Register = () => {
                     <label className="block text-sm font-medium text-foreground font-body mb-2">
                       Province *
                     </label>
-                    <Select value={formData.province} onValueChange={(v) => handleInputChange("province", v)}>
+                    <Select disabled={officialLocked} value={formData.province} onValueChange={(v) => handleInputChange("province", v)}>
                       <SelectTrigger className={errors.province ? "border-destructive" : ""}>
                         <SelectValue placeholder="Select province" />
                       </SelectTrigger>
@@ -667,6 +855,7 @@ const Register = () => {
                     </label>
                     <Input
                       value={formData.city}
+                      disabled={officialLocked && !dbeSchool} readOnly={!!dbeSchool}
                       onChange={(e) => handleInputChange("city", e.target.value)}
                       placeholder="e.g., Stellenbosch"
                       className={errors.city ? "border-destructive" : ""}
@@ -681,6 +870,7 @@ const Register = () => {
                   </label>
                   <Textarea
                     value={formData.address}
+                      disabled={officialLocked && !dbeSchool} readOnly={!!dbeSchool}
                     onChange={(e) => handleInputChange("address", e.target.value)}
                     placeholder="Enter full school address"
                     className={`min-h-20 ${errors.address ? "border-destructive" : ""}`}
@@ -696,6 +886,7 @@ const Register = () => {
                     <Input
                       type="tel"
                       value={formData.schoolPhone}
+                      disabled={officialLocked && !dbeSchool} readOnly={!!dbeSchool}
                       onChange={(e) => handleInputChange("schoolPhone", e.target.value)}
                       placeholder="+27 21 555 0100"
                       className={errors.schoolPhone ? "border-destructive" : ""}
@@ -802,7 +993,7 @@ const Register = () => {
                 Information about your multi-campus organization
               </p>
 
-              <form className="space-y-5 max-h-96 overflow-y-auto pr-2">
+              <form className="space-y-5">
                 <div>
                   <label className="block text-sm font-medium text-foreground font-body mb-2">Primary Campus Type *</label>
                   <Select value={formData.schoolType} onValueChange={(value) => handleInputChange("schoolType", value)}>
@@ -963,6 +1154,53 @@ const Register = () => {
             </>
           )}
 
+          {step === "setup-plan" && (
+            <>
+              <h1 className="font-display text-3xl font-bold text-foreground mb-2">Choose your setup plan</h1>
+              <p className="text-muted-foreground font-body mb-2">
+                Select what your school will use. These choices become the Owner’s checklist of what still needs to be configured before the system is fully ready.
+              </p>
+              <p className="text-xs text-muted-foreground mb-6">
+                This plans the setup work; it does not grant hidden platform or developer access. You will review and assign staff permissions securely after enrolment.
+              </p>
+
+              <fieldset className="space-y-3">
+                <legend className="sr-only">Owner setup areas</legend>
+                {ownerSetupAreas.map(area => {
+                  const selected = formData.setupAreas.includes(area.id);
+                  return <label key={area.id} className={`flex cursor-pointer gap-3 rounded-xl border p-4 transition-colors ${selected ? "border-primary bg-primary/5" : "border-border hover:border-primary/50"}`}>
+                    <input
+                      type="checkbox"
+                      className="mt-1 h-4 w-4 rounded border-border accent-primary"
+                      checked={selected}
+                      disabled={area.required}
+                      onChange={event => {
+                        const setupAreas = event.target.checked
+                          ? [...formData.setupAreas, area.id]
+                          : formData.setupAreas.filter(id => id !== area.id);
+                        setFormData(current => ({ ...current, setupAreas }));
+                        setErrors(current => ({ ...current, setupAreas: "" }));
+                      }}
+                    />
+                    <span>
+                      <span className="flex items-center gap-2 font-medium text-foreground">
+                        {area.label}
+                        {area.required && <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Required</span>}
+                      </span>
+                      <span className="mt-1 block text-sm text-muted-foreground">{area.description}</span>
+                    </span>
+                  </label>;
+                })}
+              </fieldset>
+              {errors.setupAreas && <p className="mt-2 text-xs text-destructive">{errors.setupAreas}</p>}
+
+              <div className="flex gap-3 mt-8">
+                <Button variant="outline" className="flex-1" onClick={handleBack}><ArrowLeft className="w-4 h-4 mr-2" />Back</Button>
+                <Button className="flex-1 bg-primary" onClick={handleNext}>Continue<ArrowRight className="w-4 h-4 ml-2" /></Button>
+              </div>
+            </>
+          )}
+
           {/* Review & Subscribe */}
           {step === "review" && (
             <>
@@ -971,7 +1209,7 @@ const Register = () => {
                 Verify your information before creating your account
               </p>
 
-              <div className="space-y-4 max-h-96 overflow-y-auto pr-2 mb-8">
+              <div className="mb-8 space-y-4">
                 <div className="p-4 rounded-lg bg-muted/50 border border-border space-y-3">
                   <div>
                     <p className="text-xs text-muted-foreground font-body">Account Owner</p>
@@ -989,6 +1227,7 @@ const Register = () => {
                         <p className="text-xs text-muted-foreground font-body">School</p>
                         <p className="font-medium text-foreground">{formData.schoolName}</p>
                         <p className="text-sm text-muted-foreground">{formData.schoolType ? schoolTypeLabels[formData.schoolType] : "School type not selected"} · {formData.city}, {formData.province}</p>
+                        <p className="text-sm text-muted-foreground">National EMIS {emisNumber} · {manualSchool ? "Documents pending review" : "Matched to the DBE masterlist"}</p>
                         {formData.schoolRegistration.trim() && <p className="text-sm text-muted-foreground">Registration: {formData.schoolRegistration.trim()}</p>}
                       </div>
                       <div className="border-t pt-3">
@@ -1018,6 +1257,13 @@ const Register = () => {
                       </div>
                     </>
                   )}
+                  <div className="border-t pt-3">
+                    <p className="text-xs text-muted-foreground font-body">Owner setup checklist</p>
+                    <p className="font-medium text-foreground">{formData.setupAreas.length} areas selected</p>
+                    <p className="text-sm text-muted-foreground">
+                      {ownerSetupAreas.filter(area => formData.setupAreas.includes(area.id)).map(area => area.label).join(" · ")}
+                    </p>
+                  </div>
                 </div>
 
                 <div className="p-4 rounded-lg bg-success/10 border border-success/30 flex gap-3">
@@ -1066,31 +1312,23 @@ const Register = () => {
               </motion.div>
 
               <h1 className="font-display text-3xl font-bold text-foreground mb-4">
-                Check your email
+                {pendingReview ? "School registered · DBE documents pending review" : "Your school is ready"}
               </h1>
               <p className="text-muted-foreground font-body mb-8">
-                We sent a verification link to <strong>{formData.email}</strong>. You must verify the address before you can sign in.
+                Your verified IEOSUIA account is connected. Continue with IEOSUIA to open your school workspace.
               </p>
 
-              <div className="p-4 rounded-lg bg-muted/50 border border-border mb-8">
-                <p className="text-sm font-medium text-foreground mb-2">Next Steps:</p>
-                <ul className="text-sm text-muted-foreground space-y-1 text-left">
-                  <li>1. Open the verification email from Academixy</li>
-                  <li>2. Click “Verify email address”</li>
-                  <li>3. Return here and sign in as the school administrator</li>
-                </ul>
-              </div>
-
-              <Link to="/login">
-                <Button variant="default" size="lg" className="w-full">
-                  Go to Login
+              <Button asChild variant="default" size="lg" className="w-full">
+                <a href="/api/auth/ieosuia/start">
+                  Continue with IEOSUIA
                   <ArrowRight className="w-4 h-4 ml-2" />
-                </Button>
-              </Link>
+                </a>
+              </Button>
             </div>
           )}
+          </>}
         </motion.div>
-      </div>
+      </main>
     </div>
   );
 };

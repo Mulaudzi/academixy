@@ -1,3 +1,4 @@
+import { canAct } from '@/config/navigationAccess';
 import {useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {Dialog,DialogContent,DialogHeader,DialogTitle} from '@/components/ui/dialog';
@@ -8,7 +9,7 @@ import {rowsFrom,type Row} from './resourceRows';
 
 export function ExamMarks({exam,reload}:{exam:Row;reload?:()=>Promise<void>}) {
   const {user,currentSchoolId}=useAuth();const school=currentSchoolId??user?.school_id;
-  if(!user||!['admin','master','developer','owner','teacher'].includes(user.role)||(exam.school_id!=null&&Number(exam.school_id)!==school))return null;
+  if(!user||!canAct(user, 'exams:mark')||!['admin','master','developer','owner','teacher'].includes(user.role)||(exam.school_id!=null&&Number(exam.school_id)!==school))return null;
   const scope=JSON.stringify([user.id,school,user.role,exam.id,exam.class_id,exam.total_marks,exam.name,exam.updated_at]);
   return <ScopedMarks key={scope} exam={exam} scope={scope} school={school} reload={reload}/>;
 }

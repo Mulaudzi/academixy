@@ -43,7 +43,7 @@ for(const [name,source,parts] of [
   ['registration',registration,['RegistrationValidator::normalize','RegistrationValidator::validate','school_type',"$registrationNumber = trim",'$stmt->execute([$registrationNumber])',"$registrationNumber !== '' ? $registrationNumber : null","!empty($data['school_email']) ? $data['school_email'] : $data['email']"]],
   ['auth',auth,['s.school_type',"SELECT s.id,s.name,s.school_type",'private function normalizeEmail',"$email = $this->normalizeEmail($data['email'] ?? '')", "$data['email'] = $this->normalizeEmail($data['email'] ?? '')"]],
   ['settings',settings,['RegistrationValidator::SCHOOL_TYPES',"'school_type'",'registration_number=? AND id<>?','School registration number is already registered']],
-  ['ui',ui,['schoolTypeLabels','school_type: formData.schoolType','school_registration: registrationType === "individual" ? formData.schoolRegistration.trim() || undefined : undefined','Delivery providers and optional modules still depend on school configuration.','You must verify the address before you can sign in.']],
+  ['ui',ui,['schoolTypeLabels','school_type: formData.schoolType','school_registration: registrationType === "individual" ? formData.schoolRegistration.trim() || undefined : undefined','Delivery providers and optional modules still depend on school configuration.','Continue with IEOSUIA to open your school workspace.']],
 ]) for(const part of parts) if(!source.includes(part)) throw Error(`${name} is missing ${part}`);
 if(!ui.includes('errors.schoolRegistration')||!ui.includes('min="1600"'))throw Error('Registration-number errors or founding-year bounds are not presented consistently');
 for(const field of ['registration_number','principal_name','student_count','year_founded','website']) {
@@ -79,7 +79,7 @@ for(const fake of ['2024-01-','handleToggleComplete','unlock all features','acce
 if(!settingsUi.includes('useSearchParams')||!settingsUi.includes("searchParams.get('tab')"))throw Error('Setup actions cannot open the requested settings area');
 if(pricingPages.some(source=>source.includes('White-label branding')||source.includes('AI-powered predictions')))throw Error('Pricing claims unsupported white-label or predictive behavior');
 if(!pricingPages.every(source=>source.includes('School co-branding')&&source.includes('Permission-aware writing suggestions')))throw Error('Pricing does not describe the implemented branding and assistance model');
-for(const guard of ['useRequestLease(String(currentSchoolId))','if(busy)return','submittedSchool={...school}','activeSchool.current===schoolId','<fieldset disabled={busy}'])if(!settingsUi.includes(guard))throw Error(`School settings lifecycle guard is missing: ${guard}`);
+for(const guard of ['useRequestLease(String(currentSchoolId))','if(busy)return','submittedSchool={...school}','activeSchool.current===schoolId','<fieldset disabled={busy||readOnly}'])if(!settingsUi.includes(guard))throw Error(`School settings lifecycle guard is missing: ${guard}`);
 if(!resourcePages.every(source=>source.includes('schoolTerminology')))throw Error('Core directory pages do not apply school-type terminology');
 if(!menu.includes('terms.assessmentPlural')||!menu.includes('terms.gradePlural'))throw Error('Academic navigation does not apply assessment and result terminology');
 if(!/label: "Settings",\s*href: "\/dashboard\/settings",\s*roles: \["developer", "owner", "master", "admin"\]/.test(menu))throw Error('Authorized owners cannot navigate to school branding and type settings');

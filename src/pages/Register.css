@@ -1,0 +1,51 @@
+.register-page,
+.register-brand,
+.register-form {
+  min-height: 100vh;
+  min-height: 100svh;
+}
+
+.register-brand {
+  display: none;
+  background-color: #0a140f;
+}
+
+.register-form {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1.25rem;
+}
+
+@media (min-width: 640px) {
+  .register-form {
+    padding-inline: 2rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .register-page {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .register-brand {
+    position: sticky;
+    top: 0;
+    display: flex;
+    justify-content: center;
+    padding: 2.5rem 2rem;
+    background-image:
+      linear-gradient(180deg, #0a140fe8 0%, #0a140fc4 34%, #0a140f24 65%, #0a140f78 100%),
+      url("../assets/school-registration-campus.jpg");
+    background-position: center, center 70%;
+    background-repeat: no-repeat;
+    background-size: cover;
+  }
+
+  .register-form {
+    padding-block: 2.5rem;
+  }
+}

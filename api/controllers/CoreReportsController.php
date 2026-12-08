@@ -33,14 +33,36 @@ class CoreReportsController {
         while(ob_get_level()>0)ob_end_clean();$pdf->Output('academic-report.pdf','I');exit;
     }
     public function summary(){
-        $user=RBACMiddleware::requirePermission('reports.view');$db=getDB();$school=$user['school_id'];$teacher=$user['role']==='teacher';
-        $classScope=$teacher?' AND class_id IN (SELECT tc.class_id FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE t.user_id='.(int)$user['user_id'].')':'';
+        $user=RBACMiddleware::requirePermission('reports.view');
+        $report=$this->schoolSummary(getDB(),$user);
+        unset($report['grade_count'],$report['grade_points']);
+        return ApiResponse::success($report);
+    }
+
+    public function schoolSummary(PDO $db,array $user): array {
+        $school=$user['school_id'];$teacher=$user['role']==='teacher';
+        $assignedClasses='(SELECT tc.class_id FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE t.user_id='
+            .(int)$user['user_id'].' AND t.school_id='.(int)$school.')';
+        $classScope=$teacher?' AND class_id IN '.$assignedClasses:'';
         $scalar=function($sql,$args=[])use($db){$q=$db->prepare($sql);$q->execute($args);return $q->fetchColumn();};
-        $counts=[];foreach(['students','teachers','classes','subjects','assignments','exams','events','library_books']as$table){$condition=$table==='students'?" AND status='active'":'';if($teacher&&in_array($table,['students','assignments','exams'],true))$condition.=$classScope;$counts[$table]=(int)$scalar("SELECT COUNT(*) FROM `{$table}` WHERE school_id=?".$condition,[$school]);}
+        $counts=[];
+        foreach(['students','teachers','classes','subjects','assignments','exams','events','library_books'] as $table) {
+            $condition=$table==='students'?" AND status='active'":'';
+            if ($teacher && $table==='classes') $condition.=' AND id IN '.$assignedClasses;
+            if ($teacher && in_array($table,['students','assignments','exams'],true)) $condition.=$classScope;
+            $counts[$table]=(int)$scalar("SELECT COUNT(*) FROM `{$table}` WHERE school_id=?".$condition,[$school]);
+        }
         $q=$db->prepare("SELECT grade,COUNT(*) AS students FROM students WHERE school_id=? AND status='active'".$classScope.' GROUP BY grade ORDER BY grade');$q->execute([$school]);$grades=$q->fetchAll();
         $attendanceScope=$teacher?' AND student_id IN (SELECT id FROM students WHERE school_id='.(int)$school.$classScope.')':'';
         $q=$db->prepare("SELECT date,SUM(status IN ('present','late')) AS present,COUNT(*) AS total FROM attendance WHERE school_id=?".$attendanceScope.' GROUP BY date ORDER BY date DESC LIMIT 30');$q->execute([$school]);$attendance=array_reverse($q->fetchAll());
-        $average=$scalar('SELECT AVG(percentage) FROM grades WHERE school_id=?'.$classScope,[$school]);
-        return ApiResponse::success(['counts'=>$counts,'by_grade'=>$grades,'attendance_by_day'=>$attendance,'average_grade'=>$average===null?null:round((float)$average,2),'scope'=>$teacher?'Assigned classes':'Current school','generated_at'=>date('c')]);
+        $query=$db->prepare('SELECT COUNT(percentage) AS grade_count, COALESCE(SUM(percentage),0) AS grade_points FROM grades WHERE school_id=?'.$classScope);
+        $query->execute([$school]);
+        $grade=$query->fetch(PDO::FETCH_ASSOC);
+        $gradeCount=(int)$grade['grade_count'];
+        $gradePoints=(float)$grade['grade_points'];
+        return ['counts'=>$counts,'by_grade'=>$grades,'attendance_by_day'=>$attendance,
+            'average_grade'=>$gradeCount ? round($gradePoints/$gradeCount,2) : null,
+            'grade_count'=>$gradeCount,'grade_points'=>$gradePoints,
+            'scope'=>$teacher?'Assigned classes':'Current school','generated_at'=>date('c')];
     }
 }

@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useAuth } from '@/contexts/AuthContext';
 import { useRequestLease } from '@/hooks/useRequestLease';
 import api from '@/lib/api';
@@ -77,7 +78,7 @@ export default function ParentDashboard() {
       if (!lease.current()) return;
       setShowDoNotPickUp(false);
       fetchChildrenTransportInfo();
-      alert('Request submitted successfully. The driver has been notified.');
+      toast('Request submitted successfully. The driver has been notified.');
     } catch (err: unknown) {
       if(!lease.current())return;
       setError({

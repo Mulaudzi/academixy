@@ -1,0 +1,75 @@
+.acx-confirm {
+  position: fixed;
+  inset: 0;
+  width: min(28rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  margin: auto;
+  padding: clamp(1.125rem, 4vw, 1.625rem);
+  overflow: auto;
+  border: 1px solid hsl(var(--border, 0 0% 88%));
+  border-radius: 1rem;
+  background: hsl(var(--card, 0 0% 100%));
+  color: hsl(var(--card-foreground, 0 0% 8%));
+  box-shadow: 0 24px 75px rgb(0 0 0 / 28%);
+}
+
+.acx-confirm::backdrop {
+  background: rgb(4 12 8 / 58%);
+}
+
+.acx-confirm h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.35;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.acx-confirm p {
+  margin: .625rem 0 0;
+  color: hsl(var(--muted-foreground, 0 0% 38%));
+  font-size: .9375rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.acx-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: .625rem;
+  margin-top: 1.5rem;
+}
+
+.acx-confirm-actions button {
+  min-height: 2.75rem;
+  padding: .5rem .875rem;
+  border: 1px solid hsl(var(--border, 0 0% 88%));
+  border-radius: .625rem;
+  background: hsl(var(--card, 0 0% 100%));
+  color: inherit;
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.acx-confirm-actions .acx-confirm-primary {
+  border-color: transparent;
+  background: hsl(var(--primary, 145 71% 42%));
+  color: hsl(var(--primary-foreground, 0 0% 100%));
+}
+
+.acx-confirm[data-destructive="true"] .acx-confirm-primary {
+  background: hsl(var(--destructive, 0 72% 45%));
+  color: hsl(var(--destructive-foreground, 0 0% 100%));
+}
+
+.acx-confirm-actions button:hover {
+  filter: brightness(.91);
+}
+
+.acx-confirm-actions button:focus-visible {
+  outline: 2px solid hsl(var(--ring, 145 71% 42%));
+  outline-offset: 3px;
+}

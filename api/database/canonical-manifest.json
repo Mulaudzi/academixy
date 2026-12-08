@@ -195,6 +195,108 @@
       "version": "20261124_invoice_integration",
       "sha256": "0ce93eed831464081a9b59421764acd3b54aa21aa056b3b4c961219253acbbdf",
       "kind": "php"
+    },
+    {
+      "file": "migrations/20261126_school_authority.php",
+      "version": "20261126_school_authority",
+      "sha256": "9b0e6ab22d95391dcae8a8efe62e450f4b482f948b70a8a0799e543bf108a3d7",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261126_school_authority_invalidation.php",
+      "version": "20261126_school_authority_invalidation",
+      "sha256": "a48041d588b5f752ff03019b0d84c72f3a8313aa6ae97d9286891eeca7db7303",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261126_school_authority_consent.php",
+      "version": "20261126_school_authority_consent",
+      "sha256": "45e6482c1ab7901dd3f8fa35459be19846976a3b48ceb21d88433d173a8d21d4",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261126_school_authority_version_history.php",
+      "version": "20261126_school_authority_version_history",
+      "sha256": "eea3c4e62f6e2ef0517b85448954eccacf7143998ec4d6bd0d1201019bcdf0f1",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261128_billing_identifiers.php",
+      "version": "20261128_billing_identifiers",
+      "sha256": "1dc8e46ba6822c43cba4a7d451d156a25328391dd2bf634041b383bc6494d9b5",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261130_learning_classrooms.php",
+      "version": "20261130_learning_classrooms",
+      "sha256": "331d3d1e97be0231549d92a36d70b2ea42b960a4b64ea209260857db761b4a32",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261203_guardian_requests.php",
+      "version": "20261203_guardian_requests",
+      "sha256": "e48658b2d435c89b9e69ba4953ac33258ab15afde7e0d0ee1b02e35a8622e116",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261130_school_invitations.php",
+      "version": "20261130_school_invitations",
+      "sha256": "62ef6c0f1e742a84a14db6a6cfb26a2b6c8bfefc76caf8670f3378de86d6c47a",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261202_school_class_notices.php",
+      "version": "20261202_school_class_notices",
+      "sha256": "524bf8bcba251e14771f97818e6e5fb29b73a6da704d7c6714445fa7ef1918a8",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261202_school_notice_lifecycle.php",
+      "version": "20261202_school_notice_lifecycle",
+      "sha256": "7e5c588cafe80fcd3eb67c479cec8e70de466cf20d232a7bb7bd2598c443b6aa",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261202_school_announcement_targeting.php",
+      "version": "20261202_school_announcement_targeting",
+      "sha256": "d03b0fc82d643aeb70a18866d0101ffbc3878235a34c4de3c5c30c031120aa57",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261203_school_announcement_delivery.php",
+      "version": "20261203_school_announcement_delivery",
+      "sha256": "3445f0a9ede51774a08a33497fdfd4072066db50d98394c54bf61914b2714aa9",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261204_school_governance.php",
+      "version": "20261204_school_governance",
+      "sha256": "9377b3b5c6641ae2ce503b94ba7635ea685980a1ef2eff2ec6cfc0eef567cdc7",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261204_dbe_school_registration.php",
+      "version": "20261204_dbe_school_registration",
+      "sha256": "8648f02967b9f1d2d280fefeb67da1bbe846ae9f8f19944a2b5c408173141d65",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261207_roster_onboarding.php",
+      "version": "20261207_roster_onboarding",
+      "sha256": "03f2c8ea8a5e83feef324a99f5b7de3c251feeecdf9ec645c9413d1f370e4d7c",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261208_owner_setup_plan.php",
+      "version": "20261208_owner_setup_plan",
+      "sha256": "ef09fe26bf728e19e554ffdc9023135156ea1bdd14bb0d9aa6403a23b8cf9872",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261208_learning_resource_likes.php",
+      "version": "20261208_learning_resource_likes",
+      "sha256": "ee26d827e719e00c8a3250ae9eb544c85bad29fde192674a4ae7beac61334098",
+      "kind": "php"
     }
   ]
 }

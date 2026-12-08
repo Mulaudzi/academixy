@@ -1,5 +1,5 @@
 import { ResourcePage, type Field } from '@/components/core/ResourcePage';
-import { Link } from 'react-router-dom';
+import { WorkspaceLink } from '@/components/auth/WorkspaceLink';
 import {useAuth} from '@/contexts/AuthContext';
 import {schoolTerminology} from '@/lib/schoolProfile';
 const config = {
@@ -87,4 +87,4 @@ const config = {
     }
   ]
 };
-export default function Parents(){const{user}=useAuth(),terms=schoolTerminology(user?.school_type);return <ResourcePage {...config} title={terms.guardianPlural} importable fields={config.fields as Field[]} actions={row=><Link className="underline" to={"/dashboard/parents/"+row.id}>Profile</Link>}/>;}
+export default function Parents(){const{user}=useAuth(),terms=schoolTerminology(user?.school_type);return <ResourcePage {...config} title={terms.guardianPlural} importable fields={config.fields as Field[]} actions={row=><WorkspaceLink className="underline" to={"/dashboard/parents/"+row.id}>Profile</WorkspaceLink>}/>;}

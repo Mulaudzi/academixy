@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import React, { useState } from 'react';
 import { X, AlertCircle } from 'lucide-react';
 
@@ -19,7 +20,7 @@ export default function DoNotPickUpModal({ child, onClose, onSubmit }: DoNotPick
 
   const handleSubmit = async () => {
     if (!reason.trim()) {
-      alert('Please provide a reason for not picking up');
+      toast('Please provide a reason for not picking up');
       return;
     }
 

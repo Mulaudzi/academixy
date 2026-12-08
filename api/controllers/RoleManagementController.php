@@ -13,7 +13,12 @@ final class RoleManagementController
     public function permissions(): array
     {
         $this->actor('users.view');
-        return ApiResponse::success(RBACMiddleware::permissionCatalog(),'Permission catalog retrieved');
+        $catalog=RBACMiddleware::permissionCatalog();
+        foreach ($catalog as &$entry) {
+            $entry['default_roles']=array_values(array_filter(['student','parent','teacher','staff','driver','admin','master','owner'],
+                fn($role)=>RBACMiddleware::hasPermission($role,$entry['key'])));
+        }
+        return ApiResponse::success($catalog,'Permission catalog retrieved');
     }
 
     public function index(): array
@@ -56,9 +61,22 @@ final class RoleManagementController
         if(isset($clean['error']))return $clean['error'];
         $this->db->beginTransaction();
         try{
-            $stmt=$this->db->prepare("SELECT id FROM school_custom_roles WHERE role_code=? AND school_id=? AND status='active' FOR UPDATE");
-            $stmt->execute([$code,$actor['school_id']]);$id=(int)$stmt->fetchColumn();
-            if(!$id){$this->db->rollBack();return ApiResponse::error('Role not found',404);}
+            $stmt=$this->db->prepare("SELECT id,person_type FROM school_custom_roles WHERE role_code=? AND school_id=? AND status='active' FOR UPDATE");
+            $stmt->execute([$code,$actor['school_id']]);
+            $role=$stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$role) {
+                $this->db->rollBack();
+                return ApiResponse::error('Role not found',404);
+            }
+            $id=(int)$role['id'];
+            if ($role['person_type'] !== $clean['person_type']) {
+                $assignments=$this->db->prepare('SELECT 1 FROM user_school_custom_roles WHERE role_id=? AND school_id=? LIMIT 1');
+                $assignments->execute([$id,$actor['school_id']]);
+                if ($assignments->fetchColumn()) {
+                    $this->db->rollBack();
+                    return ApiResponse::error('Remove the existing assignments before changing the person type.',409);
+                }
+            }
             $this->db->prepare('UPDATE school_custom_roles SET name=?,description=?,person_type=? WHERE id=?')->execute([$clean['name'],$clean['description'],$clean['person_type'],$id]);
             $this->replacePermissions($id,$clean['permissions']);
             $this->invalidateRoleSessions($id);
@@ -71,20 +89,38 @@ final class RoleManagementController
     {
         $actor=$this->actor('users.edit');
         $this->db->beginTransaction();
-        try{
-            $stmt=$this->db->prepare("SELECT id FROM school_custom_roles WHERE role_code=? AND school_id=? AND status='active' FOR UPDATE");$stmt->execute([$code,$actor['school_id']]);$id=(int)$stmt->fetchColumn();
-            if(!$id){$this->db->rollBack();return ApiResponse::error('Role not found',404);}
+        try {
+            $stmt=$this->db->prepare("SELECT * FROM school_custom_roles WHERE role_code=? AND school_id=? AND status='active' FOR UPDATE");
+            $stmt->execute([$code,$actor['school_id']]);
+            $role=$stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$role) {
+                $this->db->rollBack();
+                return ApiResponse::error('Role not found',404);
+            }
+            $id=(int)$role['id'];
+            if (!$this->archiveApproved($actor,$id,$role)) {
+                $this->db->commit();
+                return ApiResponse::error('Approval requested. Check Settings → Approvals and retry after approval.',409);
+            }
             $this->invalidateRoleSessions($id);
-            $this->db->prepare("UPDATE school_custom_roles SET status='archived' WHERE id=?")->execute([$id]);
-            $this->db->commit();return ApiResponse::success(null,'School role archived');
-        }catch(Throwable){if($this->db->inTransaction())$this->db->rollBack();return ApiResponse::error('Role could not be archived',500);}
+            $this->db->prepare("UPDATE school_custom_roles SET status='archived' WHERE id=? AND school_id=?")->execute([$id,$actor['school_id']]);
+            $this->db->commit();
+            return ApiResponse::success(null,'School role archived');
+        } catch (DomainException $error) {
+            $this->db->rollBack();
+            return ApiResponse::error($error->getMessage(),$error->getCode());
+        } catch (Throwable $error) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $error;
+        }
     }
 
     public function assign(string $userCode,array $data): array
     {
         $actor=$this->actor('users.edit');
         if(($data['scope_type']??'school')!=='school')return ApiResponse::error('Class, subject and relationship scopes are not enabled until their record filters are installed',422);
-        $roleCode=trim((string)($data['role_code']??''));
+        $roleCode=is_string($data['role_code']??null) ? trim($data['role_code']) : '';
+        if (!preg_match('/\A[A-Za-z0-9]{13}\z/', $roleCode)) return ApiResponse::error('Select a valid custom role',422);
         $this->db->beginTransaction();
         try{
             $user=$this->db->prepare('SELECT u.id,r.role_name FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.user_code=? AND u.school_id=? LIMIT 1 FOR UPDATE');
@@ -110,9 +146,24 @@ final class RoleManagementController
         return ApiResponse::success(null,'Role assignment removed');
     }
 
+    private function archiveApproved(array $actor, int $roleId, array $role): bool
+    {
+        $governance=$this->db->query("SELECT 1 FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='school_governance_rules' LIMIT 1");
+        if (!$governance->fetchColumn()) return true;
+
+        $file=__DIR__.'/../services/SchoolGovernance.php';
+        if (!is_file($file)) throw new DomainException('Role approval is temporarily unavailable.',503);
+        require_once $file;
+        return (new SchoolGovernance($this->db))->authorize($actor,'roles.archive',$roleId,$role);
+    }
+
     private function validate(array $data): array
     {
-        $name=trim((string)($data['name']??''));$description=trim((string)($data['description']??''));$type=(string)($data['person_type']??'');$permissions=$data['permissions']??[];
+        $name=is_string($data['name']??null) ? trim($data['name']) : '';
+        $description=is_string($data['description']??null) ? trim($data['description']) : '';
+        $type=is_string($data['person_type']??null) ? $data['person_type'] : '';
+        $permissions=$data['permissions']??[];
         if(mb_strlen($name)<2||mb_strlen($name)>100)return ['error'=>ApiResponse::error('Role name must be 2 to 100 characters',422)];
         if(mb_strlen($description)>500)return ['error'=>ApiResponse::error('Role description is too long',422)];
         if(!in_array($type,['student','parent','teacher','staff','driver','admin'],true))return ['error'=>ApiResponse::error('Select a valid person type',422)];
@@ -130,7 +181,7 @@ final class RoleManagementController
     }
     private function actor(string $permission): array
     {
-        $actor=RBACMiddleware::requirePermission($permission);
+        $actor=RBACMiddleware::requireSchoolPermission($permission,$permission!=='users.view');
         if(!in_array($actor['role']??'',['admin','master','developer','owner'],true)){
             http_response_code(403);header('Content-Type: application/json');echo json_encode(['success'=>false,'message'=>'Only school administrators can manage roles','data'=>null]);exit;
         }

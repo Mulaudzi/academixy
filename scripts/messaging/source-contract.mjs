@@ -42,7 +42,7 @@ assert.match(controller,/WHERE school_id = \?/);assert.match(controller,/\$user\
 for(const route of ['GET:templates','GET:templates/placeholders','POST:templates','PUT:templates/{id}','DELETE:templates/{id}'])assert.ok(routes.includes(`'${route}'`));
 assert.match(page,/getTemplatePlaceholders/);assert.match(page,/content: newTemplate\.body/);assert.match(page,/addPlaceholder/);assert.match(page,/const scope=JSON\.stringify\(\[user\?\.id\?\?null,currentSchoolId\?\?user\?\.school_id\?\?null,user\?\.role\?\?'',token\]\)/);assert.match(page,/<ScopedTemplates key=\{scope\}/);
 assert.ok((page.match(/error instanceof Error \? error\.message/g)||[]).length>=2,'template mutations must surface server validation errors');
-assert.match(controller,/SELECT id,template_code AS entity_code,name,type,category/);assert.match(controller,/INSERT INTO message_templates \(school_id, name, type, category, subject, content, variables, is_active/);assert.match(controller,/\$validated\['status'\]===\s*'active'\?1:0/);assert.match(controller,/SET name=\?,type=\?,category=\?/);
+assert.match(controller,/template_code AS entity_code/);assert.match(controller,/SELECT id\{\$code\},name,type,category/);assert.match(controller,/INSERT INTO message_templates \(school_id, name, type, category, subject, content, variables, is_active/);assert.match(controller,/\$validated\['status'\]===\s*'active'\?1:0/);assert.match(controller,/SET name=\?,type=\?,category=\?/);
 assert.match(page,/category:editingTemplate\.category\?\?'General'/);assert.match(page,/value=\{editingTemplate\.category\?\?'General'\}/);
 assert.match(guard,/'messaging' => 'MESSAGING_MODULE_ENABLED'/);assert.doesNotMatch(guard,/'messaging' => \[[^\]]*'templates'/s);assert.match(guard,/'messaging' => \['messaging\/send', 'communication\/bulk-send', 'credits'\]/);assert.match(guard,/campaigns\/\[\^\/\]\+\/send/);
 assert.match(routes,/GET:communication\/delivery-status/);assert.match(page,/addPlaceholder/);
@@ -52,7 +52,7 @@ assert.match(controller,/getEmailService\(\)->send/);assert.match(controller,/RB
 assert.match(controller,/!empty\(\$result\['success'\]\) && !empty\(\$result\['delivered'\]\)/);assert.match(await readFile('api/config/email.php','utf8'),/'delivered' => false[\s\S]*Email captured locally[\s\S]*'delivered' => true/);
 assert.match(controller,/Recipient contact details must be resolved by the server/);assert.match(controller,/resolveRecipientIds/);assert.match(controller,/source_active=TRUE AND is_opted_out=FALSE/);
 assert.match(controller,/COUNT\(contacts\.id\) as student_count/);assert.match(controller,/\$gradeCounts\[\$grade\]/);
-assert.equal((controller.match(/RBACMiddleware::requirePermission\('communication\.view'\)/g)||[]).length,3);
+assert.equal((controller.match(/RBACMiddleware::requireSchoolPermission\('communication\.view'\)/g)||[]).length,3);
 assert.doesNotMatch(logs,/mockLogs|Retry Queued/);assert.match(logs,/Promise\.all/);assert.match(logs,/\/logs\/sms\?limit=100/);assert.match(logs,/\/logs\/email\?limit=100/);assert.match(logs,/saveCsv\(filtered\)/);assert.match(logs,/useRequestLease/);
 assert.doesNotMatch(notifications,/Math\.random|source \|\| "System"/);assert.match(notifications,/useRequestLease/);assert.match(notifications,/signal:lease\.signal/);assert.match(notifications,/pending\.current\.has\(key\)/);assert.match(notifications,/window\.confirm/);assert.match(notifications,/scopeRef\.current!==submittedScope/);
 assert.match(controller,/\$finalStatus = \$sentCount > 0 && \$failedCount === 0 \? 'sent' : 'failed'/);

@@ -109,12 +109,12 @@ export function HeroSection({ onOpenDemo }: HeroSectionProps) {
 
             {/* CTA Buttons */}
             <div className="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start mb-12">
-              <a href="/api/auth/ieosuia/start?screen_hint=signup">
-                <Button variant="gold" size="xl" className="w-full sm:w-auto group">
+              <Button asChild variant="gold" size="xl" className="w-full sm:w-auto group">
+                <a href="/api/auth/ieosuia/start?screen_hint=signup">
                   Start Free Trial
                   <ArrowRight className="w-5 h-5 transition-transform group-hover:translate-x-1" />
-                </Button>
-              </a>
+                </a>
+              </Button>
               <Button 
                 variant="outline" 
                 size="xl" 

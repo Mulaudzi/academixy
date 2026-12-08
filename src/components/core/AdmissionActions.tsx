@@ -1,3 +1,4 @@
+import { canAct } from '@/config/navigationAccess';
 import {useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {Dialog,DialogContent,DialogHeader,DialogTitle} from '@/components/ui/dialog';
@@ -10,7 +11,7 @@ const statuses=['pending','under_review','interview_scheduled','accepted','rejec
 export function AdmissionActions({record,reload}:{record:Row;reload:()=>Promise<void>}) {
   const {user,currentSchoolId}=useAuth();
   const school=currentSchoolId??user?.school_id;
-  if(!user||!['admin','master','developer','owner'].includes(user.role)||(record.school_id!=null&&Number(record.school_id)!==school))return null;
+  if(!user||!canAct(user, 'admissions:review')||!['admin','master','developer','owner'].includes(user.role)||(record.school_id!=null&&Number(record.school_id)!==school))return null;
   const scope=JSON.stringify([user.id,school,user.role,record.id,record.status,record.updated_at]);
   return <ScopedAdmission key={scope} record={record} reload={reload} scope={scope}/>;
 }

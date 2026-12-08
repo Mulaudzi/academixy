@@ -3,20 +3,8 @@ const config = {
   "title": "Attendance",
   "endpoint": "/attendance",
   "query": "date=",
-  "editRoles": [
-    "developer",
-    "owner",
-    "master",
-    "admin",
-    "teacher"
-  ],
-  "createRoles": [
-    "developer",
-    "owner",
-    "master",
-    "admin",
-    "teacher"
-  ],
+
+
   "fields": [
     {
       "key": "student_id",

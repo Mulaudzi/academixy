@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__.'/OwnerSetupPlan.php';
 
 final class RegistrationValidator {
     public const PASSWORD_MIN_LENGTH = 8;
@@ -16,9 +17,10 @@ final class RegistrationValidator {
         return $data;
     }
 
-    public static function validate(array $data, bool $centralIdentity = false): array {
+    public static function validate(array $data, bool $centralIdentity = false, bool $dbeMatch = false): array {
         $errors = [];
         $required=['email','first_name','last_name','phone','subscription_tier','school_name','school_type','province','city','address','school_phone','principal_name','student_count'];
+        if($dbeMatch)$required=array_diff($required,['city','address','school_phone']);
         if(!$centralIdentity)$required[]='password';
         foreach ($required as $field) {
             if (!isset($data[$field]) || trim((string)$data[$field]) === '') $errors[$field] = str_replace('_', ' ', $field) . ' is required';
@@ -31,7 +33,7 @@ final class RegistrationValidator {
             $value = trim((string)($data[$field] ?? ''));
             if ($value !== '' && (strlen($value) > 254 || !filter_var($value, FILTER_VALIDATE_EMAIL))) $errors[$field] = 'Enter a valid email address';
         }
-        foreach (['phone','school_phone','group_phone'] as $field) {
+        foreach ($dbeMatch ? ['phone','group_phone'] : ['phone','school_phone','group_phone'] as $field) {
             if (!empty($data[$field]) && !preg_match('/^\\+?[0-9][0-9\\s().-]{6,24}$/', trim((string)$data[$field]))) $errors[$field] = 'Enter a valid phone number';
         }
         if (!empty($data['website'])) {
@@ -59,7 +61,7 @@ final class RegistrationValidator {
                 $errors['password'] = 'Use 8 to 1024 characters with at least one letter and one number';
             }
         }
-        foreach (['school_name'=>255,'city'=>100,'province'=>100,'address'=>1000,'school_registration'=>100,'school_phone'=>25,'organization_name'=>255,'group_address'=>1000,'group_city'=>100,'group_province'=>100,'group_phone'=>25] as $field=>$max) {
+        foreach (['school_name'=>255,'city'=>100,'province'=>100,'address'=>1000,'school_registration'=>100,'school_phone'=>$dbeMatch ? 50 : 25,'organization_name'=>255,'group_address'=>1000,'group_city'=>100,'group_province'=>100,'group_phone'=>25] as $field=>$max) {
             $length = mb_strlen(trim((string)($data[$field] ?? '')));
             if ($length > $max || ($field === 'school_name' && $length > 0 && $length < 2)) $errors[$field] = 'Enter a valid value';
         }
@@ -67,6 +69,11 @@ final class RegistrationValidator {
             if (empty($data['organization_name'])) $errors['organization_name'] = 'Organization name is required';
             if (filter_var($data['number_of_schools'] ?? null, FILTER_VALIDATE_INT, ['options'=>['min_range'=>2,'max_range'=>10000]]) === false) $errors['number_of_schools'] = 'Enter at least two schools';
             foreach(['group_email','group_phone','group_address','group_city','group_province'] as $field)if(trim((string)($data[$field]??''))==='')$errors[$field]=str_replace('_',' ',$field).' is required';
+        }
+        try {
+            OwnerSetupPlan::selected($data['setup_areas'] ?? null);
+        } catch (DomainException $error) {
+            $errors['setup_areas'] = $error->getMessage();
         }
         return $errors;
     }

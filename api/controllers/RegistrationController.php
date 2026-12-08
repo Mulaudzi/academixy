@@ -9,6 +9,8 @@ require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/RegistrationValidator.php';
 require_once __DIR__ . '/../services/CentralIdentityService.php';
+require_once __DIR__ . '/../services/DbeSchoolDirectory.php';
+require_once __DIR__ . '/../services/OwnerSetupPlan.php';
 
 class RegistrationController {
     private $db;
@@ -40,10 +42,19 @@ class RegistrationController {
                 unset($data['password']);
             }
             $data = RegistrationValidator::normalize($data);
-            $errors = RegistrationValidator::validate($data, $centralIdentity!==null);
+            $directory = new DbeSchoolDirectory($this->db);
+            $dbe = $documents = [];
+            if (($data['subscription_tier'] ?? '')!=='legacy') {
+                [$dbe,$documents] = $directory->registration($data);
+            } elseif (isset($data['emis_number']) || isset($data['is_manual_override']) || $_FILES!==[]) {
+                throw new DomainException('Use individual school registration to register an EMIS number.',422);
+            }
+            $errors = RegistrationValidator::validate($data, $centralIdentity!==null,
+                ($dbe['validation_status']??null)==='masterlist_matched');
             if ($errors) return ApiResponse::error('Registration details are invalid', 422, ['fields' => $errors]);
 
             $tier = $data['subscription_tier'];
+            $setupAreas = OwnerSetupPlan::selected($data['setup_areas'] ?? null);
             $registrationNumber = trim((string)($data['school_registration'] ?? '')," \t\n\r");
 
             // Check if email exists
@@ -101,10 +112,10 @@ class RegistrationController {
             $stmt = $this->db->prepare("
                 INSERT INTO schools (
                     school_group_id, name, school_type, code, registration_number,
-                    province, city, address, phone, email, principal_name,
+                    province, city, address, postal_code, phone, email, principal_name,
                     student_count, year_founded, website, subscription_tier,
                     is_headquarters, status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
             ");
             $stmt->execute([
                 $schoolGroupId,
@@ -115,6 +126,7 @@ class RegistrationController {
                 $data['province'],
                 $data['city'] ?? '',
                 $data['address'] ?? '',
+                $dbe['postal_code'] ?? null,
                 $data['school_phone'] ?? $data['phone'],
                 !empty($data['school_email']) ? $data['school_email'] : $data['email'],
                 $data['principal_name'],
@@ -209,33 +221,43 @@ class RegistrationController {
             ]);
             $userId = $this->db->lastInsertId();
 
+            $stmt = $this->db->prepare("INSERT INTO school_governance_setup
+                (school_id,selected_areas,completed_areas,completed_by,completed_at)
+                VALUES (?,?,?,NULL,NULL)");
+            $stmt->execute([
+                $schoolId,
+                json_encode($setupAreas,JSON_THROW_ON_ERROR),
+                json_encode([],JSON_THROW_ON_ERROR),
+            ]);
+
             error_log("Created user ID: $userId");
 
             // ========================================
-            // 9. ASSIGN ADMIN ROLE & ACCESS
+            // 9. ASSIGN FOUNDING OWNER ROLE & ACCESS
             // ========================================
-            // Get admin role ID
-            $stmt = $this->db->prepare("SELECT id FROM roles WHERE role_name = 'admin'");
+            // Get the school owner role ID
+            $stmt = $this->db->prepare("SELECT id FROM roles WHERE role_name = 'owner'");
             $stmt->execute();
             $roleResult = $stmt->fetch();
-            $adminRoleId = $roleResult['id'] ?? 1;
+            if (!$roleResult) throw new RuntimeException('School owner role is missing');
 
             // Assign role
             $stmt = $this->db->prepare("
                 INSERT INTO user_roles (user_id, role_id)
                 VALUES (?, ?)
             ");
-            $stmt->execute([$userId, $adminRoleId]);
+            $stmt->execute([$userId, $roleResult['id']]);
 
             // Grant school access
             $stmt = $this->db->prepare("
                 INSERT INTO user_school_access (
                     user_id, school_id, role_in_school, is_primary, access_level
-                ) VALUES (?, ?, 'admin', TRUE, 'full')
+                ) VALUES (?, ?, 'owner', TRUE, 'full')
             ");
             $stmt->execute([$userId, $schoolId]);
 
-            error_log("Assigned admin role and school access to user $userId");
+            if ($dbe) $directory->persist((int)$schoolId,(int)$userId,$dbe,$documents);
+            error_log("Assigned owner role and school access to user $userId");
 
             // ========================================
             // 10. FOR LEGACY: ADD GROUP ADMIN ROLE
@@ -292,12 +314,16 @@ class RegistrationController {
                 'school_group_id' => $schoolGroupId,
                 'subscription_tier' => $tier,
                 'school_type' => $data['school_type'],
+                'dbe_validation_status' => $dbe['validation_status'] ?? null,
                 'trial_ends_at' => $trialEndsAt,
                 'verification_email' => $verificationEmail['status'],
                 'login_url' => rtrim(APP_URL, '/') . '/login',
                 'message' => $centralIdentity?'Continue with IEOSUIA Auth to enter your new school workspace.':'Check your inbox and verify your email address before signing in.'
             ], $centralIdentity?'Registration successful. Your verified IEOSUIA identity is linked.':'Registration successful. Email verification is required.', 201);
 
+        } catch (DomainException $error) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            return ApiResponse::error($error->getMessage(),$error->getCode(),['fields'=>['emis_number'=>$error->getMessage()]]);
         } catch (Throwable $e) {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
@@ -339,17 +365,10 @@ class RegistrationController {
     public static function deliverVerificationEmail($email, $token, $name, $schoolName): array {
         require_once __DIR__ . '/../config/email.php';
         $url = rtrim(APP_URL, '/') . '/verify-email?token=' . rawurlencode((string)$token);
-        $safeName = htmlspecialchars((string)$name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $safeSchool = htmlspecialchars((string)$schoolName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $safeUrl = htmlspecialchars($url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $message = "
-            <h2>Verify your email address</h2>
-            <p>Hello {$safeName},</p>
-            <p>Please verify your email address to activate the administrator account for <strong>{$safeSchool}</strong>.</p>
-            <p><a href=\"{$safeUrl}\" style=\"display:inline-block;padding:12px 20px;background:#163047;color:#fff;text-decoration:none;border-radius:6px\">Verify email address</a></p>
-            <p>This link expires in 24 hours. Until verification is complete, the account cannot sign in.</p>
-            <p>If you did not create this account, you can ignore this message.</p>
-        ";
+        $message = TransactionalEmail::render('Account setup', 'Verify your email address', [
+            'Hello ' . (string)$name . ',',
+            'Verify this address to activate your administrator account for ' . (string)$schoolName . '.',
+        ], 'Verify email address', $url, 'This link expires in 24 hours. If you did not create this account, ignore this email.');
         return EmailService::getInstance()->send($email, 'Verify your Academixy email address', $message);
     }
 

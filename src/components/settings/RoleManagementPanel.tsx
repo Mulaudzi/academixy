@@ -1,3 +1,4 @@
+import { useConfirmAction } from "@/components/ui/confirm-action";
 import { useEffect, useMemo, useState } from "react";
 import api from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -5,32 +6,32 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-type Permission = { key:string; module:string; action:string };
+type Permission = { key:string; module:string; action:string; default_roles?:string[] };
 type Role = { role_code:string; name:string; description?:string|null; person_type:string; status:string; permissions:string[]; assignment_count:number };
 type UserRow = { user_code?:string; first_name?:string; last_name?:string; email?:string; roles?:string };
 const types=['student','parent','teacher','staff','driver','admin'];
 
 export function RoleManagementPanel(){
+  const confirmAction = useConfirmAction();
   const[permissions,setPermissions]=useState<Permission[]>([]),[roles,setRoles]=useState<Role[]>([]),[users,setUsers]=useState<UserRow[]>([]);
   const[name,setName]=useState(''),[description,setDescription]=useState(''),[personType,setPersonType]=useState('staff'),[selected,setSelected]=useState<string[]>([]);
   const[userCode,setUserCode]=useState(''),[roleCode,setRoleCode]=useState(''),[editingCode,setEditingCode]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
   const modules=useMemo(()=>Array.from(new Set(permissions.map(item=>item.module))),[permissions]);
   async function load(){const[p,r,u]=await Promise.all([api.get<Permission[]>('/role-management/permissions'),api.get<Role[]>('/role-management/roles'),api.get<unknown>('/users?limit=100')]);setPermissions(p.data);setRoles(r.data);const raw=u.data as {items?:UserRow[]}|UserRow[];setUsers(Array.isArray(raw)?raw:(raw.items??[]));}
   useEffect(()=>{void load().catch(problem=>setError(problem instanceof Error?problem.message:'Unable to load roles'));},[]);
-  function preset(kind:'viewer'|'editor'|'manager'){
-    const actions=kind==='viewer'?['view']:kind==='editor'?['view','create','update','edit']:null;
-    setSelected(permissions.filter(item=>actions?actions.includes(item.action):true).map(item=>item.key));
+  function recommended(){
+    setSelected(permissions.filter(permission=>permission.default_roles?.includes(personType)).map(permission=>permission.key));
   }
   function resetEditor(){setEditingCode('');setName('');setDescription('');setPersonType('staff');setSelected([]);}
   function edit(role:Role){setEditingCode(role.role_code);setName(role.name);setDescription(role.description??'');setPersonType(role.person_type);setSelected(role.permissions);setError('');setMessage('Editing '+role.name);window.scrollTo({top:0,behavior:'smooth'});}
   async function save(e:React.FormEvent){e.preventDefault();if(busy)return;setBusy(true);setError('');try{const body={name,description,person_type:personType,permissions:selected};if(editingCode)await api.put(`/role-management/roles/${encodeURIComponent(editingCode)}`,body);else await api.post('/role-management/roles',body);setMessage(editingCode?'Role updated. Assigned users must sign in again.':'Role created.');resetEditor();await load();}catch(problem){setError(problem instanceof Error?problem.message:'Unable to save role');}finally{setBusy(false);}}
-  async function archive(role:Role){if(busy||!window.confirm(`Archive ${role.name}? Its assigned permissions will stop applying immediately.`))return;setBusy(true);setError('');try{await api.delete(`/role-management/roles/${encodeURIComponent(role.role_code)}`);if(editingCode===role.role_code)resetEditor();setMessage('Role archived. Assigned users must sign in again.');await load();}catch(problem){setError(problem instanceof Error?problem.message:'Unable to archive role');}finally{setBusy(false);}}
+  async function archive(role:Role){if(busy||!await confirmAction({ title: `Archive ${role.name}?`, description: 'Its assigned permissions will stop applying immediately.', action: 'Archive role', destructive: true })||busy)return;setBusy(true);setError('');try{await api.delete(`/role-management/roles/${encodeURIComponent(role.role_code)}`);if(editingCode===role.role_code)resetEditor();setMessage('Role archived. Assigned users must sign in again.');await load();}catch(problem){setError(problem instanceof Error?problem.message:'Unable to archive role');}finally{setBusy(false);}}
   async function assign(){if(!userCode||!roleCode||busy)return;setBusy(true);setError('');try{await api.post(`/role-management/users/${encodeURIComponent(userCode)}/roles`,{role_code:roleCode,scope_type:'school'});setMessage('Role assigned. The user must sign in again.');await load();}catch(problem){setError(problem instanceof Error?problem.message:'Unable to assign role');}finally{setBusy(false);}}
   return <div className="space-y-8">
     <section className="rounded-xl border bg-card p-5"><h2 className="text-xl font-semibold">Custom school roles</h2><p className="mt-1 text-sm text-muted-foreground">Roles add server-enforced permissions to a person type. They never change whether someone is a student, parent, teacher, staff member, driver or administrator.</p>
       {error&&<p role="alert" className="mt-3 text-destructive">{error}</p>}{message&&<p role="status" className="mt-3 text-emerald-700">{message}</p>}
       <form onSubmit={save} className="mt-5 space-y-4"><div><Label htmlFor="role-name">Role name</Label><Input id="role-name" value={name} onChange={e=>setName(e.target.value)} required minLength={2} maxLength={100} placeholder="Grade head"/></div><div><Label htmlFor="role-description">Description</Label><Input id="role-description" value={description} onChange={e=>setDescription(e.target.value)} maxLength={500}/></div><div><Label>Person type</Label><Select value={personType} onValueChange={setPersonType}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{types.map(type=><SelectItem key={type} value={type}>{type[0].toUpperCase()+type.slice(1)}</SelectItem>)}</SelectContent></Select></div>
-        <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={()=>preset('viewer')}>Viewer preset</Button><Button type="button" variant="outline" onClick={()=>preset('editor')}>Editor preset</Button><Button type="button" variant="outline" onClick={()=>preset('manager')}>Manager preset</Button><Button type="button" variant="ghost" onClick={()=>setSelected([])}>Clear</Button></div>
+        <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={!permissions.length} onClick={recommended}>Use {personType} defaults</Button><Button type="button" variant="ghost" onClick={()=>setSelected([])}>Clear</Button></div>
         <div className="max-h-80 space-y-4 overflow-auto rounded border p-4">{modules.map(module=><fieldset key={module}><legend className="font-medium capitalize">{module}</legend><div className="mt-2 grid gap-2 sm:grid-cols-2">{permissions.filter(item=>item.module===module).map(item=><label key={item.key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selected.includes(item.key)} onChange={event=>setSelected(current=>event.target.checked?[...current,item.key]:current.filter(key=>key!==item.key))}/>{item.action}</label>)}</div></fieldset>)}</div>
         <div className="flex gap-2"><Button disabled={busy||!name.trim()} type="submit">{busy?'Saving…':editingCode?'Save role':'Create role'}</Button>{editingCode&&<Button disabled={busy} type="button" variant="outline" onClick={resetEditor}>Cancel edit</Button>}</div></form>
     </section>

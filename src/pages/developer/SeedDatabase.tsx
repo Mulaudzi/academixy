@@ -1,3 +1,4 @@
+import { useConfirmAction } from "@/components/ui/confirm-action";
 import { useState } from "react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,6 +12,7 @@ import { toast } from "@/hooks/use-toast";
 import { api } from "@/lib/api";
 
 const SeedDatabase = () => {
+  const confirmAction = useConfirmAction();
   const [loading, setLoading] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [result, setResult] = useState<{success: boolean; message?: string; data?: Record<string, unknown>}>(null);
@@ -65,7 +67,7 @@ const SeedDatabase = () => {
   };
 
   const handleClear = async () => {
-    if (!confirm("Are you sure you want to clear all data? This cannot be undone.")) return;
+    if (!await confirmAction({ title: 'Clear all data?', description: 'This cannot be undone.', action: 'Clear data', destructive: true })) return;
     
     setClearing(true);
     

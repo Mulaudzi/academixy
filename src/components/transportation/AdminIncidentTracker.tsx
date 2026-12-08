@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useRequestLease } from '@/hooks/useRequestLease';
 import { useAuth } from '@/contexts/AuthContext';
 import api from '@/lib/api';
@@ -35,7 +36,7 @@ export default function AdminIncidentTracker() {
     const lease=begin('action');
     if(!lease.current())return;
     if (!resolution.trim()) {
-      alert('Please enter a resolution');
+      toast('Please enter a resolution');
       return;
     }
 

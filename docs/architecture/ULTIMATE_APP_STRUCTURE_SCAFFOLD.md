@@ -142,7 +142,6 @@
 | Environment | API Base URL | Database | Auth |
 |-------------|--------------|----------|------|
 | **Local Dev** | `http://localhost:8080/api` | Local MySQL | Dev tokens |
-| **Preview (Lovable)** | `https://www.academixy.com/api` | Production DB | Production |
 | **Production** | `https://www.academixy.com/api` | sxndfomx_academixy | Production |
 
 **⚠️ WARNING:** Preview and Production share the same database. Changes in preview affect production data!
@@ -1203,7 +1202,7 @@ npm run build
 
 ### C. Contact Points
 
-- **Application URL:** https://academixy.lovable.app
+- **Application URL:** https://academixy.com
 - **API Base:** https://www.academixy.com/api
 - **Database:** sxndfomx_academixy @ localhost
 

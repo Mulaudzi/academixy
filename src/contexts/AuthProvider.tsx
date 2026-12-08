@@ -8,79 +8,13 @@ import {AuthContext,type User,type UserRole} from "./auth-state";
 import type {SchoolType} from "@/lib/schoolProfile";
 import {applyBranding} from '@/lib/branding';
 
-// Role visibility definitions
-const roleVisibility: Record<UserRole, {
-  sidebar: string[];
-  widgets: string[];
-  canManage: string[];
-  canView: string[];
-}> = {
-  developer: {
-    sidebar: ["all"],
-    widgets: ["all"],
-    canManage: ["all"],
-    canView: ["all"],
-  },
-  owner: {
-    sidebar: ["dashboard", "school_groups", "people", "academics", "finance", "communication", "settings", "reports", "subscriptions"],
-    widgets: ["all_schools_stats", "school_groups", "subscriptions", "platform_analytics"],
-    canManage: ["school_groups", "subscriptions", "users", "settings"],
-    canView: ["all_schools", "all_students", "all_parents", "all_staff", "all_teachers", "financial_reports", "platform_reports"],
-  },
-  master: {
-    sidebar: ["dashboard", "people", "academics", "attendance", "finance", "communication", "campus", "advanced", "settings", "schools"],
-    widgets: ["all_schools_stats", "cross_school_reports", "system_health"],
-    canManage: ["schools", "admins", "settings", "reports"],
-    canView: ["all"],
-  },
-  admin: {
-    sidebar: ["dashboard", "people", "admissions", "academics", "attendance", "finance", "communication", "campus", "advanced", "settings"],
-    widgets: ["total_students", "teachers", "fee_collection", "attendance", "recent_activity", "events", "grade_performance"],
-    canManage: ["students", "teachers", "parents", "staff", "classes", "subjects", "exams", "grades", "invoices", "payments", "events", "library", "transport", "discipline", "health"],
-    canView: ["all"],
-  },
-  teacher: {
-    sidebar: ["dashboard", "academics", "attendance", "communication", "campus"],
-    widgets: ["my_classes", "student_grades", "assignments_due", "my_timetable", "notifications"],
-    canManage: ["own_classes", "grades", "assignments", "attendance"],
-    canView: ["students_in_class", "class_performance", "events", "discipline"],
-  },
-  student: {
-    sidebar: ["dashboard", "academics_view", "attendance_view", "communication_view", "campus_view"],
-    widgets: ["my_grades", "my_attendance", "my_assignments", "my_timetable", "linked_parents", "health_notes"],
-    canManage: [],
-    canView: ["own_grades", "own_attendance", "own_assignments", "events", "library", "transport"],
-  },
-  parent: {
-    sidebar: ["dashboard", "children", "finance_view", "communication_view"],
-    widgets: ["child_grades", "child_attendance", "child_fees", "overdue_invoices", "notifications", "events"],
-    canManage: [],
-    canView: ["linked_children", "child_grades", "child_attendance", "child_health", "child_discipline", "fees", "payments"],
-  },
-  driver: { sidebar:['dashboard','transport'],widgets:['transport'],canManage:[],canView:['own_transport'] },
-  staff: {
-    sidebar: ["dashboard", "people_view", "finance", "campus", "advanced", "tasks"],
-    widgets: ["tasks", "activities", "payroll_summary", "notifications"],
-    canManage: ["tasks", "library", "transport", "events"],
-    canView: ["staff", "students", "invoices", "payments", "reports", "alumni"],
-  },
-};
-
-// Sidebar items per role
-const getSidebarItemsForRole = (role: UserRole): string[] => {
-  const visibility = roleVisibility[role];
-  if (visibility.sidebar.includes("all")) {
-    return ["dashboard", "people", "admissions", "academics", "attendance", "finance", "communication", "campus", "advanced", "settings", "developer"];
-  }
-  return visibility.sidebar;
-};
-
-// No demo users - use real API authentication only
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(() => {
     const stored = localStorage.getItem("academixy_user");
-    try { return stored ? JSON.parse(stored) : null; } catch { return null; }
+    try {
+      const cached = stored ? JSON.parse(stored) as User : null;
+      return cached ? { ...cached, navigation: undefined } : null;
+    } catch { return null; }
   });
   
   const [currentViewRole, setCurrentViewRole] = useState<UserRole>(() => {
@@ -133,10 +67,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(response.data); if (response.data.school_id) setCurrentSchoolId(response.data.school_id);
       }
     }).catch(() => {
-      if (!controller.signal.aborted && sessionRequest.current === controller) { setUser(null); api.clearToken(); }
+      if (!controller.signal.aborted && sessionRequest.current === controller) {
+        setUser(null);
+        // A failed preview stays restricted until the user chooses to leave it.
+        if (!api.getSchoolTestToken()) api.clearToken();
+      }
     }).finally(() => { if (!controller.signal.aborted && sessionRequest.current === controller) setIsLoading(false); });
     return () => { controller.abort(); sessionRequest.current?.abort(); };
   }, []);
+
+  useEffect(() => {
+    const leaveSignedOut = () => {
+      const { pathname } = window.location;
+      if (pathname.startsWith('/dashboard') || pathname.startsWith('/communications')) {
+        beginSessionRequest();
+        api.exitSchoolTestRole();
+        window.location.replace('/login?signed_out=1');
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== 'auth_token' || event.newValue === event.oldValue) return;
+      if (!event.newValue && !api.getToken()) leaveSignedOut();
+      else if (/^\/(dashboard|communications)(\/|$)/i.test(window.location.pathname)) window.location.reload();
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      if (!api.getToken()) leaveSignedOut();
+      else if (/^\/(dashboard|communications)(\/|$)/i.test(window.location.pathname)) window.location.reload();
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, [beginSessionRequest]);
 
   const isAuthenticated = !!user;
   const isDeveloper = user?.role === "developer";
@@ -144,8 +109,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (user) {
       applyBranding(user.branding);
-      localStorage.setItem("academixy_user", JSON.stringify(user));
-      if (!isDeveloper) {
+      if (!api.getSchoolTestToken()) localStorage.setItem("academixy_user", JSON.stringify({ ...user, navigation: undefined }));
+      if (!isDeveloper || user.school_test_role_active) {
         setCurrentViewRole(user.role);
       }
     } else {
@@ -155,7 +120,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user, isDeveloper]);
 
   useEffect(() => {
-    localStorage.setItem("academixy_view_role", currentViewRole);
+    if (!api.getSchoolTestToken()) localStorage.setItem("academixy_view_role", currentViewRole);
   }, [currentViewRole]);
 
   useEffect(() => {
@@ -170,24 +135,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const response = await api.login(email, password, controller.signal);
       if (controller.signal.aborted || sessionRequest.current !== controller) return false;
       if (response.success && response.data?.user) {
-        const apiUser: User = {
-          id: response.data.user.id,
-          email: response.data.user.email,
-          first_name: response.data.user.first_name,
-          last_name: response.data.user.last_name,
-          role: response.data.user.role as UserRole,
-          school_id: response.data.user.school_id,
-          school_name: response.data.user.school_name,
-          school_type: response.data.user.school_type,
-          branding: response.data.user.branding,
-          capabilities: response.data.user.capabilities,
-        };
-        
-        // Set auth token if provided
-        if (response.data.token) {
-          api.setToken(response.data.token);
-        }
-        
+        if (!response.data.token) return false;
+        api.setToken(response.data.token);
+        const profile = await api.me(controller.signal);
+        if (controller.signal.aborted || sessionRequest.current !== controller) return false;
+        const apiUser = profile.data;
+
         setUser(apiUser);
         setCurrentViewRole(apiUser.role);
         if (apiUser.school_id) {
@@ -209,18 +162,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const logout = () => {
+  const logoutInProgress = useRef(false);
+  const logout = async () => {
+    if (logoutInProgress.current) return;
+    logoutInProgress.current = true;
     beginSessionRequest();
-    setAvailableSchools([]);
-    setIsLoading(false);
-    void api.logout().catch((): void => undefined);
-    setUser(null);
-    setCurrentViewRole("admin");
+    const revoke = api.logout().catch((): void => undefined);
     localStorage.removeItem("academixy_user");
     localStorage.removeItem("academixy_view_role");
     localStorage.removeItem("isDeveloper");
-    localStorage.removeItem("auth_token");
     api.clearToken();
+
+    let timer: number | undefined;
+    try {
+      await Promise.race([revoke, new Promise(resolve => { timer = window.setTimeout(resolve, 6000); })]);
+    } finally {
+      window.clearTimeout(timer);
+      window.location.replace('/login?signed_out=1');
+    }
   };
 
   const switchRole = (role: UserRole) => {
@@ -231,16 +190,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const refreshUser = useCallback(async () => {
+    const token = api.getToken();
     const [profile, schools] = await Promise.all([
       api.me(),
       api.get<{id:number;name:string;school_type:SchoolType|null}[]>('/auth/schools'),
     ]);
+    if (!token || token !== api.getToken()) return;
     setUser(profile.data);
     if (profile.data.school_id) setCurrentSchoolId(profile.data.school_id);
     setAvailableSchools(Array.isArray(schools.data) ? schools.data : []);
   }, []);
 
   const switchSchool = async (schoolId: number) => {
+    if (isLoading || user?.school_test_role_active || schoolId === currentSchoolId
+      || !availableSchools.some(school => school.id === schoolId)) return;
     const controller = beginSessionRequest();
     // Suspend protected views and school metadata before changing authority.
     // The hard navigation rehydrates /auth/me; do not start new-scope reads
@@ -248,11 +211,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsLoading(true);
     setAvailableSchools([]);
     try {
-      const response = await api.post<{token:string;refresh_token:string;school_id:number}>('/auth/switch-school',{school_id:schoolId});
+      const response = await api.post<{token:string;refresh_token:string;school_id:number}>('/auth/switch-school',{school_id:schoolId},{signal:controller.signal});
       if (controller.signal.aborted || sessionRequest.current !== controller) return;
+      if (Number(response.data.school_id) !== schoolId || !response.data.token || !response.data.refresh_token) throw new Error('The school switch could not be confirmed.');
       api.setToken(response.data.token);
       localStorage.setItem('refresh_token', response.data.refresh_token);
-      localStorage.setItem('academixy_school_id', String(response.data.school_id));
+      localStorage.setItem('academixy_school_id', String(schoolId));
       toast.success('School switched');
       window.location.assign('/dashboard');
     } catch (error) {

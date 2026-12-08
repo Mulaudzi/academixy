@@ -5,20 +5,8 @@ import { schoolTerminology } from '@/lib/schoolProfile';
 const config={
   "title": "Exams",
   "endpoint": "/exams",
-  "createRoles": [
-    "admin",
-    "master",
-    "developer",
-    "owner",
-    "teacher"
-  ],
-  "editRoles": [
-    "admin",
-    "master",
-    "developer",
-    "owner",
-    "teacher"
-  ],
+
+
   "fields": [
     {
       "key": "name",

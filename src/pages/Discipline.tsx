@@ -2,13 +2,7 @@ import { ResourcePage, type Field } from '@/components/core/ResourcePage';
 const config={
   "title": "Discipline Records",
   "endpoint": "/discipline",
-  "createRoles": [
-    "admin",
-    "master",
-    "developer",
-    "owner",
-    "teacher"
-  ],
+
   "fields": [
     {
       "key": "student_id",

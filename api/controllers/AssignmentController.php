@@ -10,6 +10,7 @@ require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/DomainEventService.php';
+require_once __DIR__ . '/../services/LearningPdf.php';
 
 class AssignmentController {
     private $db;
@@ -112,12 +113,13 @@ class AssignmentController {
         $stmt->execute([$id, $payload['school_id']]);
         $assignment = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if (!$assignment) {
+        if (!$assignment || ($assignment['status'] === 'draft' && in_array($payload['role'], ['student','parent'], true))) {
             return $this->error('Assignment not found', 404);
         }
 
         // Get submissions
-        $sql = "SELECT asub.*, CONCAT(st.first_name, ' ', st.last_name) as student_name
+        $sql = "SELECT asub.*, CONCAT(st.first_name, ' ', st.last_name) as student_name,
+                EXISTS(SELECT 1 FROM assignment_submission_documents d WHERE d.submission_id=asub.id) AS has_document
                 FROM assignment_submissions asub
                 INNER JOIN students st ON asub.student_id = st.id
                 WHERE asub.assignment_id = ?
@@ -135,6 +137,7 @@ class AssignmentController {
 
     public function store($data) {
         $payload = RBACMiddleware::requirePermission('assignments.create');
+        if (!$this->validRubric($data)) return $this->error('Rubric must be text up to 6000 characters',422);
         if (array_key_exists('total_marks', $data) && $data['total_marks'] !== null) {
             $units = $this->markUnits($data['total_marks'], false);
             if ($units === null) return $this->error('Total marks must be a positive value representable to two decimals', 422);
@@ -154,8 +157,8 @@ class AssignmentController {
         }
         // Use school_id from authenticated payload, not from request.
         $sql = "INSERT INTO assignments (school_id, subject_id, class_id, teacher_id, title,
-                description, due_date, due_time, total_marks, attachment, assignment_code, term, academic_year, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                description, due_date, due_time, total_marks, attachment, assignment_code, term, academic_year, status, rubric)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
@@ -172,7 +175,8 @@ class AssignmentController {
             $this->generateCode(),
             $data['term'] ?? 1,
             $data['academic_year'] ?? date('Y'),
-            $data['status'] ?? 'draft'
+            $data['status'] ?? 'draft',
+            $data['rubric'] ?? null
         ]);
 
         $insertId = $this->db->lastInsertId();
@@ -189,6 +193,7 @@ class AssignmentController {
 
     public function update($id, $data) {
         $user = RBACMiddleware::requirePermission('assignments.update');
+        if (!$this->validRubric($data)) return $this->error('Rubric must be text up to 6000 characters',422);
         $newTotal = null;
         if (array_key_exists('total_marks', $data)) {
             $newTotal = $this->markUnits($data['total_marks'], false);
@@ -221,7 +226,7 @@ class AssignmentController {
                 }
             }
             $fields = []; $values = [];
-            foreach (['subject_id','class_id','teacher_id','title','description','due_date','due_time','total_marks','attachment','status'] as $field) {
+            foreach (['subject_id','class_id','teacher_id','title','description','due_date','due_time','total_marks','attachment','status','rubric'] as $field) {
                 if (isset($data[$field])) { $fields[] = "{$field} = ?"; $values[] = $data[$field]; }
             }
             if (!$fields) return $this->error('No valid fields to update', 400);
@@ -261,7 +266,18 @@ class AssignmentController {
     public function submit($assignmentId, $data) {
         $user = RBACMiddleware::requirePermission('assignments.submit');
         if (empty($data['student_id'])) return $this->error('student_id is required', 400);
-        return $this->assignmentTransaction(function() use ($assignmentId, $data, $user) {
+        try {
+            $document = LearningPdf::upload('document');
+        } catch (DomainException $error) {
+            return $this->error($error->getMessage(),$error->getCode());
+        }
+        $answer = $data['submission_text'] ?? '';
+        $legacyAttachment = $data['attachment'] ?? null;
+        if ($legacyAttachment !== null && (!is_string($legacyAttachment) || strlen($legacyAttachment) > 255)) return $this->error('Invalid attachment',422);
+        if (!is_string($answer) || (trim($answer) === '' && $document === null && empty($legacyAttachment))) {
+            return $this->error('Enter an answer or upload a PDF',422);
+        }
+        return $this->assignmentTransaction(function() use ($assignmentId, $data, $user, $document, $answer, $legacyAttachment) {
             $q = $this->db->prepare('SELECT * FROM assignments WHERE id=? AND school_id=? FOR UPDATE');
             $q->execute([$assignmentId, $user['school_id']]);
             $assignment = $q->fetch(PDO::FETCH_ASSOC);
@@ -274,8 +290,12 @@ class AssignmentController {
             if ($q->fetch()) return $this->error('Already submitted', 409);
             $late = strtotime($assignment['due_date'] . ' ' . ($assignment['due_time'] ?: '23:59:59')) < time();
             $q = $this->db->prepare('INSERT INTO assignment_submissions (assignment_id,student_id,submission_text,attachment,status) VALUES (?,?,?,?,?)');
-            $q->execute([$assignmentId, $data['student_id'], $data['submission_text'] ?? null, $data['attachment'] ?? null, $late ? 'late' : 'submitted']);
+            $q->execute([$assignmentId, $data['student_id'], $answer, $legacyAttachment, $late ? 'late' : 'submitted']);
             $submissionId=(string)$this->db->lastInsertId();
+            if ($document !== null) {
+                $this->db->prepare('INSERT INTO assignment_submission_documents (submission_id,pdf) VALUES (?,?)')
+                    ->execute([$submissionId,$document]);
+            }
             (new DomainEventService($this->db))->append(
                 (int)$user['school_id'],(int)$user['user_id'],'assignment_submission',$submissionId,'assignment.submitted',
                 ['assignment_id'=>(string)$assignmentId,'submission_id'=>$submissionId,'student_id'=>(string)$data['student_id'],'status'=>$late?'late':'submitted'],
@@ -318,6 +338,40 @@ class AssignmentController {
             );
             return $this->success(null, 'Submission graded successfully');
         });
+    }
+
+    public function downloadSubmission($assignment, $submission): array {
+        $actor = RBACMiddleware::requirePermission('assignments.view');
+        if (!ctype_digit((string)$submission)) return $this->error('Document not found',404);
+        $sql = "SELECT d.pdf FROM assignment_submission_documents d
+            JOIN assignment_submissions a ON a.id=d.submission_id JOIN assignments w ON w.id=a.assignment_id
+            JOIN students s ON s.id=a.student_id AND s.school_id=w.school_id
+            WHERE w.school_id=? AND w.id=? AND a.id=?";
+        $values = [$actor['school_id'],$assignment,$submission];
+        if ($actor['role'] === 'student') {
+            $sql .= " AND w.status<>'draft' AND s.status='active' AND s.user_id=? AND s.class_id=w.class_id";
+            $values[] = $actor['user_id'];
+        } elseif ($actor['role'] === 'parent') {
+            $sql .= " AND w.status<>'draft' AND s.class_id=w.class_id AND EXISTS(SELECT 1 FROM student_parents sp
+                JOIN parents p ON p.id=sp.parent_id AND p.school_id=w.school_id WHERE sp.student_id=s.id AND p.user_id=?)";
+            $values[] = $actor['user_id'];
+        } elseif ($actor['role'] === 'teacher') {
+            $sql .= " AND EXISTS(SELECT 1 FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id
+                WHERE tc.class_id=w.class_id AND t.school_id=w.school_id AND t.status='active' AND t.user_id=?)";
+            $values[] = $actor['user_id'];
+        } elseif (!in_array($actor['role'],['owner','admin','master','developer'],true)) {
+            return $this->error('Document not found',404);
+        }
+        $query = $this->db->prepare($sql);
+        $query->execute($values);
+        $bytes = $query->fetchColumn();
+        if (!is_string($bytes)) return $this->error('Document not found',404);
+        LearningPdf::download($bytes,'assignment-submission.pdf');
+    }
+
+    private function validRubric(array $data): bool {
+        return !array_key_exists('rubric',$data)
+            || (is_string($data['rubric']) && mb_strlen($data['rubric']) <= 6000);
     }
 
     private function validReferences(array $data, int $schoolId, int $userId, string $role): bool {

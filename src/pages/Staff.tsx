@@ -1,5 +1,5 @@
 import { ResourcePage, type Field } from '@/components/core/ResourcePage';
-import { Link } from 'react-router-dom';
+import { WorkspaceLink } from '@/components/auth/WorkspaceLink';
 const config = {
   "title": "Staff",
   "endpoint": "/staff",
@@ -70,4 +70,4 @@ const config = {
     }
   ]
 };
-export default function Staff(){return <ResourcePage {...config} importable fields={config.fields as Field[]} actions={row=><Link className="underline" to={"/dashboard/staff/"+row.id}>Profile</Link>}/>;}
+export default function Staff(){return <ResourcePage {...config} importable fields={config.fields as Field[]} actions={row=><WorkspaceLink className="underline" to={"/dashboard/staff/"+row.id}>Profile</WorkspaceLink>}/>;}

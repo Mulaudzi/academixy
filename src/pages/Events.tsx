@@ -2,13 +2,7 @@ import { ResourcePage, type Field } from '@/components/core/ResourcePage';
 const config = {
   "title": "Events",
   "endpoint": "/events",
-  "createRoles": [
-    "developer",
-    "owner",
-    "master",
-    "admin",
-    "teacher"
-  ],
+
   "fields": [
     {
       "key": "title",

@@ -37,10 +37,55 @@ final class ProviderDisableGuard
         }
     }
 
-    public static function enforce(string $uri): void
+    public static function enforce(string $uri, string $method = ''): void
     {
+        if (self::allowsLocalCommunication($method, $uri)) return;
         $module=self::blockedModule($uri);
+        if ($module === 'finance' && self::isPilotFinanceRoute($method, $uri)) {
+            require_once __DIR__.'/../middleware/AuthMiddleware.php';
+            if (self::pilotFinanceAvailable(AuthMiddleware::authenticate())) return;
+        }
         if($module!==null)self::deny($module);
+    }
+
+    public static function isPilotFinanceRoute(string $method, string $uri): bool
+    {
+        return match ($method) {
+            'GET' => preg_match('#\A(?:invoices|payments)(?:/[A-Za-z0-9_-]{1,64})?\z#D', $uri) === 1,
+            'POST' => in_array($uri, ['invoices', 'payments'], true)
+                || preg_match('#\Ainvoices/[A-Za-z0-9_-]{1,64}/issue\z#D', $uri) === 1,
+            default => false,
+        };
+    }
+
+    public static function pilotFinanceAvailable(array $actor): bool
+    {
+        $code = getenv('FINANCE_PILOT_SCHOOL_CODE');
+        if (getenv('APP_ENV') === 'production') {
+            $file = '/home/sxndfomx/academixy-private-config/finance-pilot-school';
+            $code = !is_link($file) && is_file($file) && (fileperms($file) & 0077) === 0
+                ? @file_get_contents($file, false, null, 0, 14) : false;
+        }
+        if ($code !== 'cdb8e45382e08' || self::configuration()['finance']
+            || !in_array($actor['role'] ?? '', ['admin','master','developer'], true)
+            || empty($actor['school_id']) || !empty($actor['impersonated_by'])) return false;
+        require_once __DIR__.'/../config/db.php';
+        $query = getDB()->prepare("SELECT 1 FROM schools WHERE id=? AND status='active' AND BINARY school_code=?");
+        $query->execute([$actor['school_id'], $code]);
+        return (bool)$query->fetchColumn();
+    }
+
+    public static function allowsLocalCommunication(string $method, string $uri): bool
+    {
+        return match ($method) {
+            'GET' => in_array($uri, [
+                'templates', 'templates/placeholders', 'communication/delivery-status',
+                'communication/recipients/options', 'logs/sms', 'logs/email',
+            ], true),
+            'POST' => $uri === 'templates',
+            'PUT', 'DELETE' => preg_match('#\Atemplates/[0-9]+\z#', $uri) === 1,
+            default => false,
+        };
     }
 
     public static function blockedModule(string $uri): ?string

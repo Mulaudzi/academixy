@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__.'/../services/SchoolGovernance.php';
 /**
  * Attendance Controller
  */
@@ -266,20 +267,38 @@ class AttendanceController {
     }
 
     public function destroy($id) {
-        $payload = RBACMiddleware::requirePermission('attendance.delete');
+        $payload = RBACMiddleware::requireSchoolPermission('attendance.delete',true);
+        $this->db->beginTransaction();
+        try {
+            return $this->deleteWithApproval($id,$payload);
+        } catch (DomainException $error) {
+            $this->db->rollBack();
+            return $this->error($error->getMessage(),$error->getCode());
+        } catch (Throwable $error) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $error;
+        }
+    }
+
+    private function deleteWithApproval($id,array $payload): array {
 
         $stmt = $this->db->prepare("SELECT * FROM attendance WHERE id = ? AND school_id = ? FOR UPDATE");
         $stmt->execute([$id, $payload['school_id']]);
         $record = $stmt->fetch();
 
         if (!$record) {
+            $this->db->rollBack();
             return $this->error('Attendance record not found', 404);
         }
-
+        if (!(new SchoolGovernance($this->db))->authorize($payload,'attendance.delete',(int)$id,$record)) {
+            $this->db->commit();
+            return $this->error('Approval requested. Check Settings → Approvals and retry after approval.',409);
+        }
         $this->event($payload,(int)$id,'attendance.deleted');
         $stmt = $this->db->prepare("DELETE FROM attendance WHERE id = ? AND school_id=?");
         $stmt->execute([$id,$payload['school_id']]);
 
+        $this->db->commit();
         return $this->success(null, 'Attendance record deleted');
     }
 

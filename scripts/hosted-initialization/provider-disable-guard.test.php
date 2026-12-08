@@ -18,6 +18,14 @@ foreach (['messaging/send','communication/bulk-send','campaigns/42/send','credit
 }
 if (ProviderDisableGuard::blockedModule('invoices') !== 'finance') throw new RuntimeException('Finance route was not blocked');
 if (ProviderDisableGuard::blockedModule('payroll') !== 'payroll') throw new RuntimeException('Payroll route was not blocked');
+foreach (['GET'=>['templates','templates/placeholders','communication/delivery-status','communication/recipients/options','logs/sms','logs/email'],
+          'POST'=>['templates'],'PUT'=>['templates/42'],'DELETE'=>['templates/42']] as $method=>$uris) {
+    foreach ($uris as $uri) if (!ProviderDisableGuard::allowsLocalCommunication($method,$uri)) throw new RuntimeException('Local route missing from allowlist');
+}
+foreach (['GET'=>['templates/42','credits/balance','contacts'],'POST'=>['messaging/send','communication/bulk-send','campaigns/42/send','logs/sms'],
+          'PUT'=>['templates/42/extra'],'DELETE'=>['templates/placeholders']] as $method=>$uris) {
+    foreach ($uris as $uri) if (ProviderDisableGuard::allowsLocalCommunication($method,$uri)) throw new RuntimeException('Unexpected delivery or legacy route in allowlist');
+}
 
 foreach (['FINANCE_MODULE_ENABLED', 'PAYROLL_MODULE_ENABLED', 'MESSAGING_MODULE_ENABLED'] as $flag) {
     putenv($flag . '=true');

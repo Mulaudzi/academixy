@@ -47,7 +47,7 @@ class InvoiceController {
 
         // Parents can only see their children's invoices
         if ($payload['role'] === ROLE_PARENT) {
-            $where[] = "i.student_id IN (SELECT student_id FROM student_parents WHERE parent_id = ?)";
+            $where[] = "i.student_id IN (SELECT sp.student_id FROM student_parents sp JOIN parents p ON p.id=sp.parent_id AND p.school_id=i.school_id WHERE p.user_id=?)";
             $bindings[] = $payload['user_id'];
         }
 
@@ -67,6 +67,7 @@ class InvoiceController {
         $stmt = $this->db->prepare("
             SELECT i.*, 
                    s.first_name, s.last_name, s.student_id as student_code,
+                   TRIM(CONCAT_WS(' ', s.first_name, s.last_name)) AS student_name,
                    c.name as class_name,
                    (SELECT SUM(amount) FROM payments WHERE invoice_id = i.id AND status = 'completed') as paid_amount
             FROM invoices i
@@ -94,10 +95,12 @@ class InvoiceController {
 
     public function show($id) {
         $payload = RBACMiddleware::requirePermission('invoices.view');
+        $identity = ctype_digit((string)$id) ? 'i.id' : 'i.invoice_code';
 
         $stmt = $this->db->prepare("
             SELECT i.*, 
                    s.first_name, s.last_name, s.student_id as student_code,
+                   TRIM(CONCAT_WS(' ', s.first_name, s.last_name)) AS student_name,
                    s.address as student_address,
                    c.name as class_name, c.grade,
                    sch.name as school_name, sch.address as school_address,
@@ -106,7 +109,7 @@ class InvoiceController {
             JOIN students s ON i.student_id = s.id
             LEFT JOIN classes c ON s.class_id = c.id
             JOIN schools sch ON i.school_id = sch.id
-            WHERE i.id = ? AND i.school_id = ?
+            WHERE {$identity} = ? AND i.school_id = ?
         ");
         $stmt->execute([$id, $payload['school_id']]);
         $invoice = $stmt->fetch();
@@ -114,6 +117,7 @@ class InvoiceController {
         if (!$invoice) {
             return $this->error('Invoice not found', 404);
         }
+        $id = $invoice['id'];
 
         // Get line items
         $stmt = $this->db->prepare("
@@ -124,9 +128,8 @@ class InvoiceController {
 
         // Get payments
         $stmt = $this->db->prepare("
-            SELECT p.*, pm.name as method_name
+            SELECT p.*, p.payment_method as method_name
             FROM payments p
-            LEFT JOIN payment_methods pm ON p.payment_method = pm.id
             WHERE p.invoice_id = ?
             ORDER BY p.payment_date DESC
         ");
@@ -144,95 +147,71 @@ class InvoiceController {
     }
 
     public function store($data) {
-        $payload = RBACMiddleware::requirePermission('invoices.create');
-
-        $required = ['student_id', 'due_date'];
-        foreach ($required as $field) {
-            if (empty($data[$field])) {
-                return $this->error("$field is required", 400);
-            }
+        $actor = RBACMiddleware::requireSchoolPermission('invoices.create', true);
+        $school = (int)$actor['school_id'];
+        if (isset($data['school_id']) && (int)$data['school_id'] !== $school) return $this->error('School access denied', 403);
+        $studentRef = $data['student_id'] ?? '';
+        if (!is_int($studentRef) && !is_string($studentRef)) return $this->error('Invalid learner reference',422);
+        $studentField = ctype_digit((string)$studentRef) ? 'id' : 'student_code';
+        $date = is_string($data['due_date'] ?? null) ? $data['due_date'] : '';
+        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        if ($studentRef === '' || !$parsed || $parsed->format('Y-m-d') !== $date || empty($data['items']) || !is_array($data['items'])) {
+            return $this->error('A learner, due date and invoice items are required', 422);
         }
 
-        if (empty($data['items']) || !is_array($data['items'])) {
-            return $this->error('Invoice must have at least one item', 400);
-        }
-
-        // Generate invoice number
-        $year = date('Y');
-        $month = date('m');
-        $stmt = $this->db->prepare("
-            SELECT COUNT(*) as count FROM invoices 
-            WHERE school_id = ? AND YEAR(created_at) = ? AND MONTH(created_at) = ?
-        ");
-        $stmt->execute([$payload['school_id'], $year, $month]);
-        $count = $stmt->fetch()['count'] + 1;
-        $invoiceNumber = "INV-{$year}{$month}-" . str_pad($count, 5, '0', STR_PAD_LEFT);
-
-        // Calculate totals
+        $money = static function ($amount, int $digits = 10): ?int {
+            if (!is_int($amount) && !is_float($amount) && !is_string($amount)) return null;
+            if (!preg_match('/\A[0-9]{1,'.$digits.'}(?:\.[0-9]{1,2})?\z/', (string)$amount)) return null;
+            [$whole,$fraction] = array_pad(explode('.', (string)$amount, 2), 2, '');
+            return (int)$whole * 100 + (int)str_pad($fraction, 2, '0');
+        };
+        $decimal = static fn(int $cents): string => sprintf('%d.%02d', intdiv($cents,100), $cents%100);
         $subtotal = 0;
+        $items = [];
         foreach ($data['items'] as $item) {
-            $subtotal += ($item['quantity'] ?? 1) * ($item['unit_price'] ?? 0);
+            if (!is_array($item)) return $this->error('Invalid invoice item', 422);
+            $quantity = filter_var($item['quantity'] ?? 1, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>1000000]]);
+            $price = $money($item['unit_price'] ?? ($quantity === 1 ? ($item['amount'] ?? null) : null));
+            $description = $item['description'] ?? null;
+            if (!$quantity || $price === null || !is_string($description) || trim($description) === '' || mb_strlen($description)>255
+                || $price > intdiv(999999999999-$subtotal, $quantity)) return $this->error('Invalid invoice item', 422);
+            $items[] = [$description,$quantity,$decimal($price),$decimal($price*$quantity)];
+            $subtotal += $quantity*$price;
         }
+        $discount = $money($data['discount'] ?? 0);
+        $vatRate = $money($data['vat_rate'] ?? 15, 3);
+        if ($discount === null || $discount > $subtotal || $vatRate === null || $vatRate > 10000) return $this->error('Invalid discount or VAT rate', 422);
+        $net = $subtotal - $discount;
+        $vat = intdiv($net*$vatRate+5000,10000);
+        $total = $net + $vat;
+        if ($total > 999999999999) return $this->error('Invoice total exceeds the supported amount', 422);
 
-        $discount = $data['discount'] ?? 0;
-        $vatRate = $data['vat_rate'] ?? 15;
-        $vatAmount = ($subtotal - $discount) * ($vatRate / 100);
-        $totalAmount = $subtotal - $discount + $vatAmount;
-
-        // Create invoice
-        $invoiceCode = $this->generateCode();
-        $stmt = $this->db->prepare("
-            INSERT INTO invoices (
-                invoice_number, school_id, student_id, issue_date, due_date,
-                subtotal, discount, vat_rate, vat_amount, total_amount,
-                invoice_code, status, notes, created_by, created_at
-            ) VALUES (?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, NOW())
-        ");
-        $stmt->execute([
-            $invoiceNumber,
-            $payload['school_id'],
-            $data['student_id'],
-            $data['due_date'],
-            $subtotal,
-            $discount,
-            $vatRate,
-            $vatAmount,
-            $totalAmount,
-            $invoiceCode,
-            $data['notes'] ?? null,
-            $payload['user_id']
-        ]);
-
-        $invoiceId = $this->db->lastInsertId();
-
-        // Add items
-        $stmt = $this->db->prepare("
-            INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, amount, item_code)
-            VALUES (?, ?, ?, ?, ?, ?)
-        ");
-        foreach ($data['items'] as $item) {
-            $quantity = $item['quantity'] ?? 1;
-            $unitPrice = $item['unit_price'] ?? 0;
-            $amount = $quantity * $unitPrice;
-            $itemCode = $this->generateCode();
-            $stmt->execute([
-                $invoiceId,
-                $item['description'],
-                $quantity,
-                $unitPrice,
-                $amount,
-                $itemCode
-            ]);
+        $this->db->beginTransaction();
+        try {
+            $student = $this->db->prepare("SELECT id FROM students WHERE {$studentField}=? AND school_id=? FOR UPDATE");
+            $student->execute([$studentRef,$school]);
+            $studentId = $student->fetchColumn();
+            if (!$studentId) {
+                $this->db->rollBack();
+                return $this->error('Learner not found',404);
+            }
+            $code = 'b'.bin2hex(random_bytes(6));
+            $invoiceNumber = 'INV-'.date('Ym').'-'.strtoupper($code);
+            $stmt = $this->db->prepare("INSERT INTO invoices(invoice_number,school_id,student_id,issue_date,due_date,subtotal,discount,vat_rate,vat_amount,total_amount,balance,invoice_code,status,notes,created_by)
+                VALUES(?,?,?,CURDATE(),?,?,?,?,?,?,?,?,'draft',?,?)");
+            $stmt->execute([$invoiceNumber,$school,$studentId,$date,$decimal($subtotal),$decimal($discount),$decimal($vatRate),
+                $decimal($vat),$decimal($total),$decimal($total),$code,$data['notes'] ?? null,$actor['user_id']]);
+            $id = $this->db->lastInsertId();
+            $stmt = $this->db->prepare("INSERT INTO invoice_items(invoice_id,description,quantity,unit_price,amount,item_code) VALUES(?,?,?,?,?,?)");
+            foreach ($items as $item) $stmt->execute([$id,...$item,'b'.bin2hex(random_bytes(6))]);
+            $this->logAudit($actor['user_id'],'invoice_create',"Created invoice: {$invoiceNumber}");
+            $this->db->commit();
+            return ApiResponse::wrap(['id'=>$code,'invoice_number'=>$invoiceNumber],'Invoice created successfully',201);
+        } catch (Throwable $error) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            error_log('Invoice create failed: '.$error->getMessage());
+            return $this->error('Unable to create invoice',500);
         }
-
-        // Create ledger entry
-        $this->createLedgerEntry($invoiceId, $totalAmount, 'invoice_created');
-
-        $this->logAudit($payload['user_id'], 'invoice_create', "Created invoice: {$invoiceNumber}");
-
-        return ApiResponse::wrap(['id' => $invoiceId,
-            'invoice_number' => $invoiceNumber
-        ], 'Invoice created successfully', 201);
     }
 
     public function update($id, $data) {
@@ -345,9 +324,10 @@ class InvoiceController {
     }
 
     public function issue($id) {
-        $payload = RBACMiddleware::requirePermission('invoices.update');
+        $payload = RBACMiddleware::requireSchoolPermission('invoices.update', true);
+        $identity = ctype_digit((string)$id) ? 'id' : 'invoice_code';
 
-        $stmt = $this->db->prepare("SELECT * FROM invoices WHERE id = ? AND school_id = ?");
+        $stmt = $this->db->prepare("SELECT * FROM invoices WHERE $identity = ? AND school_id = ?");
         $stmt->execute([$id, $payload['school_id']]);
         $invoice = $stmt->fetch();
 
@@ -360,9 +340,13 @@ class InvoiceController {
         }
 
         $stmt = $this->db->prepare("
-            UPDATE invoices SET status = 'issued', issue_date = NOW(), updated_at = NOW() WHERE id = ?
+            UPDATE invoices SET status = 'issued', issue_date = NOW(), updated_at = NOW()
+            WHERE id = ? AND school_id = ? AND status = 'draft'
         ");
-        $stmt->execute([$id]);
+        $stmt->execute([$invoice['id'], $payload['school_id']]);
+        if (!$stmt->rowCount()) {
+            return $this->error('Only draft invoices can be issued', 409);
+        }
 
         $this->logAudit($payload['user_id'], 'invoice_issue', "Issued invoice: {$invoice['invoice_number']}");
 

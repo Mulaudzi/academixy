@@ -1,8 +1,9 @@
 import type {UserRole} from '@/contexts/AuthContext';
 import {schoolTerminology,type SchoolType} from '@/lib/schoolProfile';
+import {workflowTutorials} from '@/lib/workflowTutorials';
 
 export type TutorialStep={title:string;content:string;action:string;path:string};
-export type Tutorial={id:number;key:string;title:string;description:string;icon:string;duration:string;roles:UserRole[];steps:TutorialStep[];videoSlides?:string[]};
+export type Tutorial={id:number;key:string;title:string;description:string;icon:string;duration:string;roles:UserRole[];steps:TutorialStep[];videoSlides?:string[];category?:string};
 const allRoles:UserRole[]=['developer','owner','master','admin','teacher','student','parent','staff','driver'];
 const leaders:UserRole[]=['developer','owner','master','admin'];
 const educators:UserRole[]=[...leaders,'teacher'];
@@ -55,13 +56,19 @@ const catalogue:Tutorial[]=[
   {title:'Library records',content:'Add resources with accurate identifiers and availability.',action:'Open Library',path:'/dashboard/library'},
   {title:'Circulation',content:'Record issue and return actions so stock stays accurate.',action:'Manage Library',path:'/dashboard/library'},
  ]},
+ ...workflowTutorials,
 ];
+
+const originalCategories:Record<string,string>={
+ 'getting-started':'Setup and access','student-quick-start':'My school',admissions:'People',attendance:'Academics',grades:'Academics',
+ 'people-import':'People','school-branding':'Setup and access','user-management':'Setup and access',communications:'Communications',library:'Campus life',
+};
 
 const schoolDescriptions:Record<SchoolType,string>={primary:'primary-school grades, classes and guardians',high_school:'high-school subjects, assessments and grades',combined:'primary and high-school phases',college:'college programmes, courses and cohorts',university:'university faculties, programmes and modules'};
 function adaptCopy(text:string,schoolType?:SchoolType|null){
  if(!schoolType)return text;const terms=schoolTerminology(schoolType);const pairs:[RegExp,string][]=[
   [/Learners/g,terms.learnerPlural],[/learners/g,terms.learnerPlural.toLowerCase()],[/Learner/g,terms.learnerSingular],[/learner/g,terms.learnerSingular.toLowerCase()],
-  [/Classes/g,terms.classPlural],[/classes/g,terms.classPlural.toLowerCase()],[/Class/g,terms.classSingular],[/class/g,terms.classSingular.toLowerCase()],
+  [/\bClasses\b/g,terms.classPlural],[/\bclasses\b/g,terms.classPlural.toLowerCase()],[/\bClass\b/g,terms.classSingular],[/\bclass\b/g,terms.classSingular.toLowerCase()],
   [/Subjects/g,terms.subjectPlural],[/subjects/g,terms.subjectPlural.toLowerCase()],[/Subject/g,terms.subjectSingular],[/subject/g,terms.subjectSingular.toLowerCase()],
   [/Teachers/g,terms.educatorPlural],[/teachers/g,terms.educatorPlural.toLowerCase()],[/Teacher/g,terms.educatorSingular],[/teacher/g,terms.educatorSingular.toLowerCase()],
   [/Guardians/g,terms.guardianPlural],[/guardians/g,terms.guardianPlural.toLowerCase()],[/Parents/g,terms.guardianPlural],[/parents/g,terms.guardianPlural.toLowerCase()],
@@ -70,7 +77,7 @@ function adaptCopy(text:string,schoolType?:SchoolType|null){
 }
 export function tutorialsForRole(role:UserRole,schoolType?:SchoolType|null){
  const context=schoolType?schoolDescriptions[schoolType]:'your school structure';
- return catalogue.filter(item=>item.roles.includes(role)).map(item=>({...item,title:adaptCopy(item.title,schoolType),description:`${adaptCopy(item.description,schoolType)} · Adapted for ${context}`,videoSlides:item.videoSlides?.map(slide=>adaptCopy(slide,schoolType)),steps:item.steps.map(step=>({...step,title:adaptCopy(step.title,schoolType),content:adaptCopy(step.content,schoolType),action:adaptCopy(step.action,schoolType)}))}));
+ return catalogue.filter(item=>item.roles.includes(role)).map(item=>({...item,category:item.category??originalCategories[item.key],title:adaptCopy(item.title,schoolType),description:`${adaptCopy(item.description,schoolType)} · Adapted for ${context}`,videoSlides:item.videoSlides?.map(slide=>adaptCopy(slide,schoolType)),steps:item.steps.map(step=>({...step,title:adaptCopy(step.title,schoolType),content:adaptCopy(step.content,schoolType),action:adaptCopy(step.action,schoolType)}))}));
 }
 export const tutorialById=(id:number,role:UserRole,schoolType?:SchoolType|null)=>tutorialsForRole(role,schoolType).find(item=>item.id===id)??null;
 export const tutorials=catalogue;

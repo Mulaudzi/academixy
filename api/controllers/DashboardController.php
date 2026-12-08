@@ -7,6 +7,7 @@ require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
+require_once __DIR__ . '/CoreReportsController.php';
 
 class DashboardController {
     private $db;
@@ -27,7 +28,7 @@ class DashboardController {
         // before any privileged query, including the legacy default branch.
         $requestedRole = $role === 'owner' ? 'master' : $role;
         $activeRole = $user['role'] === 'owner' ? 'master' : $user['role'];
-        if (!in_array($requestedRole, ['developer','master','admin','teacher','student','parent','staff'], true)) {
+        if (!in_array($requestedRole, ['developer','master','admin','teacher','student','parent','staff','driver'], true)) {
             return ApiResponse::error('Dashboard not found', 404);
         }
         if ($requestedRole !== $activeRole) {
@@ -39,9 +40,8 @@ class DashboardController {
         try {
             switch ($role) {
                 case 'developer':
-                    return $this->getDeveloperMetrics($schoolId);
                 case 'master':
-                    return $this->getMasterMetrics();
+                    return (new CoreReportsController())->summary();
                 case 'admin':
                     return $this->getAdminMetrics($schoolId);
                 case 'teacher':
@@ -52,6 +52,10 @@ class DashboardController {
                     return $this->getParentMetrics($user['id']);
                 case 'staff':
                     return $this->getStaffMetrics($user['id'], $schoolId);
+                case 'driver':
+                    $profile = $this->db->prepare('SELECT COUNT(*) FROM drivers WHERE user_id=? AND school_id=?');
+                    $profile->execute([$user['user_id'], $schoolId]);
+                    return ApiResponse::success(['profile_count'=>(int)$profile->fetchColumn()]);
                 default:
                     return ApiResponse::error('Dashboard not found', 404);
             }

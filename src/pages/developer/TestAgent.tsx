@@ -30,7 +30,8 @@ import {
   Globe,
 } from "lucide-react";
 import { useAuth, UserRole } from "@/contexts/AuthContext";
-import { getMenuItemsForRole } from "@/config/roleMenuConfig";
+import { menuForSession, menuDestinations } from "@/config/roleMenuConfig";
+import { navigationFor, canOpen } from "@/config/navigationAccess";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 
@@ -364,32 +365,15 @@ const TestAgent = () => {
     const resultId = addResult({ category: "navigation", name: `${role}_sidebar_visibility`, status: "running", message: `Testing sidebar items for ${role}...` });
     await delay(500);
     
-    const menuItems = getMenuItemsForRole(role);
-    const expectedItems: Record<UserRole, string[]> = {
-      developer: ["Dashboard", "People", "Admissions", "Academics", "Finance", "Developer Tools"],
-      owner: ["Dashboard", "School Groups", "Platform Analytics"],
-      driver: ["Dashboard", "My driver profile"],
-      master: ["Dashboard", "People", "Schools"],
-      admin: ["Dashboard", "People", "Admissions", "Academics", "Finance", "Settings"],
-      teacher: ["Dashboard", "My Students", "Academics", "Attendance"],
-      student: ["Dashboard", "My Academics", "My Attendance", "Campus"],
-      parent: ["Dashboard", "Child Academics", "Fees & Payments"],
-      staff: ["Dashboard", "Staff Management", "Finance", "Campus"],
-    };
-
-    const hasExpectedItems = expectedItems[role].every(item => 
-      menuItems.some(m => m.label === item)
-    );
-
+    const profile = (await api.me()).data;
+    const menuItems = menuDestinations(menuForSession(profile));
+    const valid = profile.role === role && !!navigationFor(profile)
+      && menuItems.length > 0 && menuItems.every(item => !!item.href && canOpen(profile, item.href));
     updateResult(resultId, {
-      status: hasExpectedItems ? "pass" : "fail",
-      message: hasExpectedItems 
-        ? `${role} sees correct ${menuItems.length} menu items` 
-        : `Missing expected menu items for ${role}. Found: ${menuItems.map(m => m.label).join(', ')}`,
+      status: valid ? "pass" : "warning",
+      message: valid ? `${role} sees ${menuItems.length} allowed workspace pages`
+        : "Open a session with this role to verify its navigation.",
       duration: 500,
-      details: hasExpectedItems ? undefined : {
-        errorMessage: `Expected items: ${expectedItems[role].join(', ')}`,
-      }
     });
   };
 

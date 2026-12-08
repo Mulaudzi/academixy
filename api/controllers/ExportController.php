@@ -369,7 +369,7 @@ class ExportController {
                 $row['exam_name'] ?? 'N/A',
                 $row['marks_obtained'] . '/' . ($row['total_marks'] ?? 100),
                 $row['grade_letter'],
-                number_format($row['percentage'], 1) . '%'
+                is_numeric($row['percentage']) ? number_format((float)$row['percentage'], 1) . '%' : '—'
             ];
         }, $payload['school_id']);
     }
@@ -389,9 +389,9 @@ class ExportController {
                    CONCAT(st.first_name, ' ', st.last_name) as student_name,
                    s.name as subject_name, e.name as exam_name, e.total_marks
             FROM grades g
-            LEFT JOIN students st ON g.student_id = st.id
-            LEFT JOIN subjects s ON g.subject_id = s.id
-            LEFT JOIN exams e ON g.exam_id = e.id
+            JOIN students st ON g.student_id = st.id AND st.school_id = g.school_id
+            LEFT JOIN subjects s ON g.subject_id = s.id AND s.school_id = g.school_id
+            LEFT JOIN exams e ON g.exam_id = e.id AND e.school_id = g.school_id
             WHERE g.school_id = ?
             ORDER BY st.last_name, st.first_name, s.name
         ");
@@ -809,13 +809,15 @@ class ExportController {
         $pdf->Cell(0, 5, 'Total Records: ' . count($data), 0, false, 'L', false, '', 0, false, 'T', 'M');
         $pdf->Ln(10);
         
-        // Create table
+        // Use the printable width across all columns.
+        $margins = $pdf->getMargins();
+        $columnWidth = ($pdf->getPageWidth() - $margins['left'] - $margins['right']) / count($headers);
         $pdf->SetFont('helvetica', 'B', 9);
         $pdf->SetFillColor(22, 163, 74); // Green header
         $pdf->SetTextColor(255, 255, 255);
         
         foreach ($headers as $header) {
-            $pdf->Cell(0, 7, $header, 1, 0, 'C', true);
+            $pdf->Cell($columnWidth, 7, $header, 1, 0, 'C', true, '', 1);
         }
         $pdf->Ln();
         
@@ -834,7 +836,7 @@ class ExportController {
             }
             
             foreach ($cells as $cell) {
-                $pdf->Cell(0, 6, substr($cell, 0, 100), 1, 0, 'L', true);
+                $pdf->Cell($columnWidth, 6, mb_substr((string)$cell, 0, 100), 1, 0, 'L', true, '', 1);
             }
             $pdf->Ln();
             
@@ -845,7 +847,7 @@ class ExportController {
                 $pdf->SetFillColor(22, 163, 74);
                 $pdf->SetTextColor(255, 255, 255);
                 foreach ($headers as $header) {
-                    $pdf->Cell(0, 7, $header, 1, 0, 'C', true);
+                    $pdf->Cell($columnWidth, 7, $header, 1, 0, 'C', true, '', 1);
                 }
                 $pdf->Ln();
                 $pdf->SetFont('helvetica', '', 8);
@@ -855,8 +857,14 @@ class ExportController {
         
         // Output PDF
         $filename = str_replace(' ', '_', $title) . '_' . date('Y-m-d_His') . '.pdf';
-        while(ob_get_level()>0)ob_end_clean();
-        $pdf->Output($filename, 'D'); // D = Download
+        $bytes = $pdf->Output('', 'S');
+        while (ob_get_level() > 0) ob_end_clean();
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: attachment; filename="'.rawurlencode($filename).'"');
+        header('Content-Length: '.strlen($bytes));
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+        echo $bytes;
         exit;
     }
 

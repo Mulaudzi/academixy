@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRequestLease } from "@/hooks/useRequestLease";
 import api from "@/lib/api";
+import { canAct } from "@/config/navigationAccess";
 
 interface ExportDropdownProps {
   module: string;
@@ -26,17 +27,19 @@ export function ExportDropdown({ module, filename, filters }: ExportDropdownProp
     Object.entries(filters ?? {}).filter(([, value]) => !!value).sort(([a], [b]) => a.localeCompare(b)),
   ).toString();
   const scope = JSON.stringify([user?.id, user?.role, currentSchoolId, currentViewRole, isAuthenticated, token, module, query, filename]);
-  return <ScopedExport key={scope} scope={scope} module={module} filename={filename} query={query} token={token} enabled={!!user && isAuthenticated && !!token} />;
+  const formats = (["csv", "pdf"] as const).filter(format => canAct(user, `export:${module}:${format}`));
+  if (!formats.length || !isAuthenticated || !token) return null;
+  return <ScopedExport formats={formats} key={scope} scope={scope} module={module} filename={filename} query={query} token={token} enabled={!!user && isAuthenticated && !!token} />;
 }
 
-function ScopedExport({ scope, module, filename, query, token, enabled }: {
-  scope: string; module: string; filename?: string; query: string; token: string | null; enabled: boolean;
+function ScopedExport({ scope, module, filename, query, token, enabled, formats }: {
+  scope: string; module: string; filename?: string; query: string; token: string | null; enabled: boolean; formats: readonly ("csv" | "pdf")[];
 }) {
   const [isExporting, setIsExporting] = useState<"pdf" | "csv" | null>(null);
   const begin = useRequestLease(scope);
 
   const downloadFromApi = async (format: "pdf" | "csv") => {
-    if (!enabled || isExporting) return;
+    if (!enabled || isExporting || !formats.includes(format)) return;
     const lease = begin('export');
     const current = () => lease.current() && api.getToken() === token;
     if (!current()) { lease.finish(); return; }
@@ -82,14 +85,14 @@ function ScopedExport({ scope, module, filename, query, token, enabled }: {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="bg-popover">
-        <DropdownMenuItem onClick={() => void downloadFromApi("csv")} disabled={!enabled || !!isExporting}>
+        {formats.includes("csv") && <DropdownMenuItem onClick={() => void downloadFromApi("csv")} disabled={!enabled || !!isExporting}>
           <FileSpreadsheet className="w-4 h-4 mr-2" />
           {isExporting === "csv" ? "Exporting..." : "Export as CSV"}
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => void downloadFromApi("pdf")} disabled={!enabled || !!isExporting}>
+        </DropdownMenuItem>}
+        {formats.includes("pdf") && <DropdownMenuItem onClick={() => void downloadFromApi("pdf")} disabled={!enabled || !!isExporting}>
           <FileText className="w-4 h-4 mr-2" />
           {isExporting === "pdf" ? "Exporting..." : "Export as PDF"}
-        </DropdownMenuItem>
+        </DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
   );

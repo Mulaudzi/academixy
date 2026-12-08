@@ -25,6 +25,40 @@ const getApiBaseUrl = () => {
 
 const API_BASE_URL = getApiBaseUrl();
 
+export async function fetchPrivateFile(path: string, contentType: string, signal: AbortSignal): Promise<Blob> {
+  const token = api.getToken();
+  if (!token) throw new Error('Sign in to open this file.');
+  const response = await fetch(API_BASE_URL + path, { headers: { Authorization: 'Bearer ' + token }, signal });
+  if (!response.ok) {
+    const error = await response.json().catch((): null => null);
+    throw new Error(typeof error?.message === 'string' ? error.message : 'The file is unavailable.');
+  }
+  if (response.headers.get('Content-Type')?.split(';')[0] !== contentType) throw new Error('The server returned an unexpected file format.');
+  const file = await response.blob();
+  if (signal.aborted || api.getToken() !== token) throw new DOMException('The active session changed.', 'AbortError');
+  return file;
+}
+
+export function saveDownload(file: Blob, name: string) {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
+export async function downloadLearningPdf(path: string, name: string, signal: AbortSignal) {
+  const token = api.getToken();
+  const file = await fetchPrivateFile(path, 'application/pdf', signal);
+  if (!signal.aborted && api.getToken() === token) saveDownload(file, name);
+}
+
 interface ApiResponse<T = unknown> {
   success: boolean;
   message: string;
@@ -82,7 +116,6 @@ const convertIdsToCodesInBody = (body: unknown, codeMap: Record<string, string> 
 };
 
 class ApiService {
-  private token: string | null = localStorage.getItem('auth_token');
   private baseUrl: string = API_BASE_URL;
 
   getBaseUrl(): string {
@@ -90,21 +123,43 @@ class ApiService {
   }
 
   setToken(token: string) {
-    this.token = token;
+    this.exitSchoolTestRole();
     localStorage.setItem('auth_token', token);
   }
 
   getToken(): string | null {
-    if (!this.token) {
-      this.token = localStorage.getItem('auth_token');
-    }
-    return this.token;
+    const token = localStorage.getItem('auth_token');
+    return token ? this.getSchoolTestToken() ?? token : null;
   }
 
   clearToken() {
-    this.token = null;
+    this.exitSchoolTestRole();
     localStorage.removeItem('auth_token');
     localStorage.removeItem('refresh_token');
+  }
+
+  getSchoolTestToken(): string | null {
+    try { return sessionStorage.getItem('academixy_school_test_token'); }
+    catch { return null; }
+  }
+
+  exitSchoolTestRole() {
+    try { sessionStorage.removeItem('academixy_school_test_token'); }
+    catch { /* The ordinary sign-in remains usable with storage disabled. */ }
+  }
+
+  async startSchoolTestRole(role: string) {
+    const ownerToken = localStorage.getItem('auth_token');
+    if (!ownerToken) throw new Error('Sign in again before switching test roles.');
+    // A deliberate role switch is authorized by the original session. Ordinary
+    // requests keep using the current preview token until this switch succeeds.
+    const preview = this.getSchoolTestToken();
+    const result = await this.post<{ token: string }>('/auth/test-role', { role });
+    if (typeof result.data?.token !== 'string') throw new Error('This school test role is unavailable.');
+    if (ownerToken !== localStorage.getItem('auth_token') || preview !== this.getSchoolTestToken()) {
+      throw new Error('Your sign-in changed. Try again.');
+    }
+    sessionStorage.setItem('academixy_school_test_token', result.data.token);
   }
 
   async request<T = unknown>(endpoint: string, options: RequestOptions = {}): Promise<ApiResponse<T>> {
@@ -144,7 +199,7 @@ class ApiService {
     }
     if (body instanceof FormData) headers.delete('content-type');
 
-    const token = this.getToken();
+    const token = endpoint === '/auth/test-role' ? localStorage.getItem('auth_token') : this.getToken();
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
     }
@@ -190,7 +245,7 @@ class ApiService {
   // Auth
   get<T = unknown>(endpoint: string, options: Pick<RequestOptions, 'signal'> = {}) { return this.request<T>(endpoint, options); }
   post<T = unknown>(endpoint: string, body?: unknown, options?: Pick<RequestOptions, 'headers'|'signal'>) { return this.request<T>(endpoint, { method: 'POST', body, headers: options?.headers, signal: options?.signal }); }
-  put<T = unknown>(endpoint: string, body: unknown) { return this.request<T>(endpoint, { method: 'PUT', body }); }
+  put<T = unknown>(endpoint: string, body: unknown, options?: Pick<RequestOptions, 'signal'>) { return this.request<T>(endpoint, { method: 'PUT', body, signal: options?.signal }); }
   delete<T = unknown>(endpoint: string) { return this.request<T>(endpoint, { method: 'DELETE' }); }
   getUploadedFiles<T = unknown>() { return this.request<T>('/uploads/user'); }
   uploadPrivateFile(body: FormData) { return this.request('/uploads/file', {method: 'POST', body}); }
@@ -220,8 +275,14 @@ class ApiService {
   }
 
   async logout() {
-    const response = await this.request('/auth/logout', { method: 'POST', body: {refresh_token:localStorage.getItem('refresh_token')} });
-    return response;
+    const access = localStorage.getItem('auth_token');
+    if (!access) return;
+    await fetch(API_BASE_URL + '/auth/logout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + access },
+      body: JSON.stringify({ refresh_token: localStorage.getItem('refresh_token') }),
+      keepalive: true,
+    });
   }
 
   async me(signal?: AbortSignal) {
@@ -547,8 +608,25 @@ class ApiService {
     return this.request<T>('/payments', { params });
   }
 
-  async getPayment(code: string) {
-    return this.request(`/payments/${code}`);
+  async getPayment<T = unknown>(code: string, signal?: AbortSignal) {
+    return this.request<T>(`/payments/${encodeURIComponent(code)}`, { signal });
+  }
+
+  async downloadPaymentReceipt(code: string, signal: AbortSignal): Promise<Blob> {
+    const headers = new Headers({ Accept: 'application/pdf' });
+    const token = this.getToken();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    const response = await fetch(`${this.baseUrl}/payments/${encodeURIComponent(code)}`, {
+      headers, signal, cache: 'no-store', redirect: 'error',
+    });
+    if (!response.ok || response.headers.get('content-type')?.split(';')[0].trim() !== 'application/pdf') {
+      throw new Error('The payment receipt could not be downloaded.');
+    }
+    const pdf = await response.blob();
+    if (await pdf.slice(0, 5).text() !== '%PDF-') {
+      throw new Error('The payment receipt could not be downloaded.');
+    }
+    return pdf;
   }
 
   async createPayment(data: unknown) {
