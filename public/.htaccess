@@ -55,3 +55,10 @@
     ExpiresByType text/css "access plus 1 week"
     ExpiresByType application/javascript "access plus 1 week"
 </IfModule>
+
+# Revalidate the workspace shell so each visit receives the current asset URLs.
+<IfModule mod_headers.c>
+    <Files "index.html">
+        Header always set Cache-Control "no-cache"
+    </Files>
+</IfModule>

@@ -33,7 +33,8 @@ class CoreScope {
         // Driver self-service subresources create related records/files, not drivers.
         // Their controllers enforce the actor's exact driver identity and the
         // delegated upload service separately enforces uploads.create.
-        if($resource==='drivers'&&in_array($segments[2]??'',['documents','incidents'],true))$operation='view';
+        $driverIncident = $resource==='drivers' && ($segments[2]??'')==='incidents';
+        if($driverIncident || ($resource==='drivers' && ($segments[2]??'')==='documents'))$operation='view';
         if($resource==='analytics') RBACMiddleware::requirePermission('analytics.view');
         if($resource==='admissions') {
             RBACMiddleware::requireRole([ROLE_ADMIN,ROLE_MASTER,ROLE_DEVELOPER]);
@@ -66,7 +67,7 @@ class CoreScope {
             $preserveNumericBoolean=($resource==='grades'&&in_array($key,['marks_obtained','percentage','expected_revision'],true))||($resource==='assignments'&&in_array($key,['total_marks','marks_obtained'],true))||($resource==='library'&&($segments[1]??'')==='books'&&in_array($key,['total_copies','available_copies'],true));
             if(is_bool($value)&&!$preserveNumericBoolean)$value=(int)$value;
             if($key==='email'&&$value!==''&&$value!==null&&!filter_var($value,FILTER_VALIDATE_EMAIL))self::deny('Invalid email',422);
-            if(preg_match('/(?:^date$|_date$)/',$key)&&$value!==''&&$value!==null){$date=DateTimeImmutable::createFromFormat('!Y-m-d',(string)$value);if(!$date||$date->format('Y-m-d')!==$value)self::deny('Invalid '.$key,422);}
+            if(!($driverIncident && $key==='incident_date') && preg_match('/(?:^date$|_date$)/',$key)&&$value!==''&&$value!==null){$date=DateTimeImmutable::createFromFormat('!Y-m-d',(string)$value);if(!$date||$date->format('Y-m-d')!==$value)self::deny('Invalid '.$key,422);}
         }unset($value);
         if(in_array($resource,['exams','assignments'],true)&&isset($params['total_marks'])&&(!is_numeric($params['total_marks'])||$params['total_marks']<=0))self::deny('Total marks must be positive',422);
         if(isset($params['password'])&&!PasswordPolicy::valid($db,$school,(string)$params['password']))self::deny('Password does not meet the school minimum length',422);

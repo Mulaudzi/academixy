@@ -230,10 +230,21 @@ def check_write_roles(base, fixture, set_role_writes):
     request("/guardian-requests/"+absence["request_code"]+"/review", parent, 403, {"decision":"approved"})
 
     driver = role_tokens["driver"]
-    incident = {"incident_type":"mechanical_issue", "incident_date":"2026-12-02", "description":"Test-role incident"}
-    request(f"/drivers/{learner['otherDriver']}/incidents", driver, 404, incident, **{"Idempotency-Key":uuid4().hex})
-    request(f"/drivers/{learner['driver']}/incidents", driver, 201, incident, **{"Idempotency-Key":uuid4().hex})
-    request(f"/drivers/{learner['driver']}/incidents", driver)
+    incident = {"incident_type":"mechanical_issue", "incident_date":"2026-12-02T10:15", "description":"Test-role incident"}
+    assert {"driver-incidents:view", "driver-incidents:report"} <= set(access["test:driver"]["actions"])
+    assert "driver-incidents:report" not in access["test:parent"]["actions"]
+    path = f"/drivers/{learner['driver']}/incidents"
+    key = {"Idempotency-Key":uuid4().hex}
+    request(f"/drivers/{learner['otherDriver']}/incidents", driver, 404, incident, **key)
+    request(f"/drivers/{learner['otherDriver']}/incidents", driver, 404)
+    request(path, role_tokens["parent"], 403, incident, **key)
+    request(path, driver, 422, incident)
+    created = request(path, driver, 201, incident, **key)
+    replay = request(path, driver, body=incident, **key)
+    assert replay["replayed"] and replay["incident"]["id"] == created["incident"]["id"]
+    request(path, driver, 409, incident | {"severity":"major"}, **key)
+    incidents = request(path, driver)
+    assert [item["id"] for item in incidents if item["description"] == incident["description"]] == [created["incident"]["id"]]
 
     set_role_writes(False)
     assert request("/auth/me", workspace_owner)["school_test_workspace_active"] is False

@@ -294,7 +294,7 @@ class DriverController {
 
         $incident['driver_id'] = (int)$driver['id'];
         $requestHash = hash('sha256', json_encode($incident, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
-        $lock = 'driver-incident:' . hash('sha256', $payload['school_id'] . ':' . $payload['user_id'] . ':' . $key);
+        $lock = hash('sha256', 'driver-incident:' . $payload['school_id'] . ':' . $payload['user_id'] . ':' . $key);
         $lockStatement = $this->db->prepare('SELECT GET_LOCK(?,10)');
         $lockStatement->execute([$lock]);
         if ((int)$lockStatement->fetchColumn() !== 1) return ApiResponse::error('This incident report is already being submitted', 409);
@@ -302,6 +302,11 @@ class DriverController {
         try {
             $this->db->beginTransaction();
             try {
+                $driver = $this->driverForActor($id, $payload, true);
+                if (!$driver) {
+                    $this->db->rollBack();
+                    return ApiResponse::error('Driver not found', 404);
+                }
                 $receipt = $this->incidentReceipt($payload, $key);
                 if ($receipt) {
                     if (!hash_equals($receipt['request_hash'], $requestHash)) {
@@ -359,9 +364,9 @@ class DriverController {
         }
     }
 
-    private function driverForActor($id, array $actor) {
+    private function driverForActor($id, array $actor, bool $lock = false) {
         if (!ctype_digit((string)$id) || (int)$id < 1) return false;
-        $statement = $this->db->prepare('SELECT id,user_id FROM drivers WHERE id=? AND school_id=?');
+        $statement = $this->db->prepare('SELECT id,user_id FROM drivers WHERE id=? AND school_id=?'.($lock ? ' FOR UPDATE' : ''));
         $statement->execute([(int)$id, (int)$actor['school_id']]);
         $driver = $statement->fetch(PDO::FETCH_ASSOC);
         if (!$driver) return false;

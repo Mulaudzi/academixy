@@ -155,6 +155,8 @@ final class WorkspaceNavigation
         $action('library:return', $write('POST', '/library/return/1') && $permission('library.return') && $permission('library.create'));
         $action('assignment:details', $read('/assignments/1', 'assignments.view'));
         $action('assignment:submit', $write('POST', '/assignments/1/submit') && $permission('assignments.submit'));
+        $action('driver-incidents:view', $read('/drivers/1/incidents', 'drivers.view'));
+        $action('driver-incidents:report', $write('POST', '/drivers/1/incidents') && $permission('drivers.view'));
         $action('assignment:grade', $write('POST', '/assignments/submissions/1/grade') && $permission('assignments.grade'));
         $action('inbox:guardian', ($role === 'parent' || ((!$test || $workspaceTest) && in_array($role, ['owner','master','admin'], true)))
             && $read('/guardian-requests'));
