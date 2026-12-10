@@ -1,3 +1,5 @@
+import { useAuth } from '@/contexts/AuthContext';
+import { canAct } from '@/config/navigationAccess';
 import { ProfileScope, type ProfileSession } from '@/components/core/ProfileScope';
 import { useProfileMutation } from '@/hooks/useProfileMutation';
 import { useRequestLease } from '@/hooks/useRequestLease';
@@ -78,11 +80,14 @@ interface ParentWire {
 const ParentProfile = () => <ProfileScope>{session=><ScopedParentProfile key={session.key} session={session}/>}</ProfileScope>;
 const ScopedParentProfile = ({session}:{session:ProfileSession}) => {
   const {id}=session;
-  const canEdit = ["admin","master","owner","developer"].includes(session.role);
+  const { user } = useAuth();
+  const canEdit = canAct(user, 'update:/parents');
+  const canDelete = canAct(user, 'delete:/parents');
   const begin=useRequestLease(session.key), mutation=useProfileMutation('parent');
   const current=(lease:ReturnType<typeof begin>)=>lease.current()&&api.getToken()===session.token;
   const navigate = useNavigate();
-  const [isEditing, setIsEditing] = useState(false);
+  const [editing, setIsEditing] = useState(false);
+  const isEditing = canEdit && editing;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -253,7 +258,7 @@ const ScopedParentProfile = ({session}:{session:ProfileSession}) => {
 
   // CRITICAL: Delete parent with confirmation
   const handleDelete = async () => {
-    if(!parent||!canEdit||isEditing||mutation.pending()||api.getToken()!==session.token)return;
+    if(!parent||!canDelete||isEditing||mutation.pending()||api.getToken()!==session.token)return;
     const release=mutation.acquire();if(!release)return;const lease=begin('mutation');
     if(!current(lease)){release();return;}setIsDeleting(true);
     try {
@@ -322,7 +327,7 @@ const ScopedParentProfile = ({session}:{session:ProfileSession}) => {
             </div>
           </div>
           <div className="flex gap-2">
-            {canEdit && (isEditing ? (
+            {isEditing ? (
               <>
                 <Button onClick={handleSave} disabled={saving || mutation.busy}>
                   {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
@@ -335,16 +340,16 @@ const ScopedParentProfile = ({session}:{session:ProfileSession}) => {
               </>
             ) : (
               <>
-                <Button variant="outline" disabled={saving || isDeleting} onClick={() => {if(!mutation.owns())setIsEditing(true);}}>
+                {canEdit && <Button variant="outline" disabled={saving || isDeleting} onClick={() => {if(!mutation.owns())setIsEditing(true);}}>
                   <Edit className="w-4 h-4 mr-2" />
                   Edit
-                </Button>
-                <Button variant="destructive" disabled={mutation.busy} onClick={() => {if(!mutation.pending())setShowDeleteConfirm(true);}}>
+                </Button>}
+                {canDelete && <Button variant="destructive" disabled={mutation.busy} onClick={() => {if(!mutation.pending())setShowDeleteConfirm(true);}}>
                   <Trash2 className="w-4 h-4 mr-2" />
                   Delete
-                </Button>
+                </Button>}
               </>
-            ))}
+            )}
           </div>
         </div>
 
@@ -490,7 +495,7 @@ const ScopedParentProfile = ({session}:{session:ProfileSession}) => {
         </Card>
 
         {/* Delete Confirmation Dialog */}
-        <Dialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
+        <Dialog open={canDelete && showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Delete Parent Profile</DialogTitle>

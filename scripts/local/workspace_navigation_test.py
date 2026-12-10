@@ -14,13 +14,13 @@ def check_navigation(base, fixture, profile_only=False):
     tokens = fixture["tokens"]
     expect_denied = {401, 403, 404}
     profiles = {}
-    def request(path, token, codes=(200,), body=None):
+    def request(path, token, codes=(200,), body=None, method=None):
         nonlocal checked
         headers = {"Content-Type": "application/json"}
         if token:
             headers["Authorization"] = "Bearer " + token
         req = Request(base + "/api" + path, headers=headers,
-                      data=None if body is None else json.dumps(body).encode())
+                      data=None if body is None else json.dumps(body).encode(), method=method)
         try:
             response = urlopen(req, timeout=5)
         except HTTPError as error:
@@ -105,4 +105,19 @@ def check_navigation(base, fixture, profile_only=False):
     assert "/dashboard/transport" not in switched["pages"] and "/dashboard/templates" not in switched["pages"]
     assert not any(key.startswith(("create:", "update:", "delete:")) for key in switched["actions"])
     request("/events", moved, (403,), {})
-    return {"requests": checked, "access": profiles, "switch": switched}
+    viewer = tokens["viewOnlyMaster"]
+    student_path = "/students/" + str(fixture["students"]["outsider"])
+    read_only = request("/auth/me", viewer)["data"]
+    assert read_only["school_access_level"] == "view"
+    view_actions = read_only["navigation"]["actions"]
+    assert {"settings:school", "settings:users", "settings:roles", "settings:security"} <= set(view_actions)
+    assert not {"settings:write", "settings:users-create", "settings:roles-write",
+                "update:/students", "delete:/students"} & set(view_actions)
+    request(student_path, viewer)
+    request(f"/settings/security/{outside}", viewer)
+    request("/role-management/roles", viewer)
+    request(student_path, viewer, (403,), {}, "PUT")
+    request(student_path, viewer, (403,), method="DELETE")
+    request(f"/settings/security/{outside}", viewer, (403,), {}, "PUT")
+    request("/role-management/roles", viewer, (403,), {})
+    return {"requests": checked, "access": profiles, "switch": switched, "read_only_controls": True}

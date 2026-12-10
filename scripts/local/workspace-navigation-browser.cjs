@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-const { base, tokens, access, outsideSchool, testOnly, transitionsOnly } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { base, tokens, access, outsideSchool, outsideStudent, testOnly, transitionsOnly } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const tokenByRole = {
   owner: 'owner', master: 'governanceMaster', admin: 'facilitator', developer: 'navigationDeveloper',
   teacher: 'assignedTeacher', staff: 'navigationStaff', driver: 'navigationDriver', student: 'learner', parent: 'guardian',
@@ -180,8 +180,20 @@ async function run() {
     const mobile = page.getByRole('navigation', { name: 'School workspace navigation' });
     await mobile.getByRole('link', { name: 'School Inbox', exact: true }).waitFor();
     assert.equal(await mobile.getByRole('button', { name: 'Developer Tools', exact: true }).count(), 0);
+    await page.setViewportSize({ width: 1360, height: 900 });
+    await session(tokens.viewOnlyMaster);
+    await page.goto(base + '/dashboard/students/' + outsideStudent, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: 'Student Profile', exact: true }).waitFor();
+    await page.getByText('Other Learner Test', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /^(Edit Profile|Delete)$/ }).count(), 0);
+    await page.goto(base + '/dashboard/settings?tab=roles', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: 'Current roles', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /^(Create role|Assign role|Archive|Edit)$/ }).count(), 0);
+    await page.getByRole('button', { name: 'Security', exact: true }).click();
+    await page.getByLabel('Maximum session age (minutes)').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Save security settings' }).count(), 0);
     assert.deepEqual(unexpected, []);
-    console.log(JSON.stringify({ ...counts, owner_return: true, preview_failure_closed: true, school_switch: true, mobile: true, page_errors: 0 }));
+    console.log(JSON.stringify({ ...counts, owner_return: true, preview_failure_closed: true, school_switch: true, mobile: true, read_only_controls: true, page_errors: 0 }));
   } finally {
     await browser.close();
   }

@@ -1,3 +1,4 @@
+import { ProfilePhotoDialog } from './ProfilePhotoDialog';
 import { useRequestLease } from '@/hooks/useRequestLease';
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
@@ -43,7 +44,6 @@ export const UserAccountSettings = () => {
   const begin = useRequestLease(scope);
   const [profileScope, setProfileScope] = useState('');
   const [profileError, setProfileError] = useState('');
-  const readerRef = useRef<FileReader | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [loading, setLoading] = useState(false);
@@ -66,19 +66,14 @@ export const UserAccountSettings = () => {
 
   const [previewImage, setPreviewImage] = useState<string>(user?.avatar || "");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [photoDialog, setPhotoDialog] = useState<{ source: string; editing: boolean; owned?: boolean } | null>(null);
   const [isEditing, setIsEditing] = useState(false);
 
   const fetchUserProfile = useCallback(async (preserveEdits = false) => {
     if (!userId) return;
     const lease = begin();
     if (!lease.current()) return;
-    // A server reload supersedes any queued local FileReader preview.
-    const previewLease = begin('preview');
-    previewLease.cancel();
-    previewLease.finish();
-    readerRef.current?.abort();
-    readerRef.current = null;
-    setLoading(true); setProfileError('');
+    setPhotoDialog(null); setLoading(true); setProfileError('');
     try {
       const response = await api.getUserProfile<UserProfile>(userId, lease.signal);
       const loaded = response.data;
@@ -101,9 +96,8 @@ export const UserAccountSettings = () => {
     }
   }, [userId, begin, scope]);
   useEffect(() => {
-    setSelectedFile(null); setPreviewImage(''); setIsEditing(false); setUploading(false); setPhotoUncertain(false); setIsSaving(false); setUploadProgress(0);
+    setSelectedFile(null); setPreviewImage(''); setPhotoDialog(null); setIsEditing(false); setUploading(false); setPhotoUncertain(false); setIsSaving(false); setUploadProgress(0);
     void fetchUserProfile();
-    return () => readerRef.current?.abort();
   }, [fetchUserProfile]);
   useEffect(() => {
     if (!userId) return;
@@ -116,10 +110,15 @@ export const UserAccountSettings = () => {
   },[userId,begin]);
   useEffect(() => () => { if (previewImage.startsWith('blob:')) URL.revokeObjectURL(previewImage); }, [previewImage]);
 
+  useEffect(() => () => {
+    if (photoDialog?.owned) URL.revokeObjectURL(photoDialog.source);
+  }, [photoDialog]);
+
   const handleImageSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
     if (uploading || isSaving || photoUncertain) return;
     const file = event.target.files?.[0];
     if (!file) return;
+    event.currentTarget.value = '';
 
     // Validate file type
     const validTypes = ["image/jpeg", "image/png", "image/gif", "image/webp"];
@@ -134,18 +133,7 @@ export const UserAccountSettings = () => {
       return;
     }
 
-    setSelectedFile(file);
-
-    // Create preview
-    readerRef.current?.abort();
-    const lease = begin('preview');
-    const reader = new FileReader();
-    readerRef.current = reader;
-    reader.onloadend = () => {
-      if (lease.current() && typeof reader.result === 'string') setPreviewImage(reader.result);
-      lease.finish();
-    };
-    reader.readAsDataURL(file);
+    setPhotoDialog({ source: URL.createObjectURL(file), editing: true, owned: true });
   };
 
   const handleUploadImage = async () => {
@@ -193,8 +181,7 @@ export const UserAccountSettings = () => {
   };
 
   const handleCancelImageChange = () => {
-    begin('preview').cancel();
-    readerRef.current?.abort();
+    setPhotoDialog(null);
     setSelectedFile(null);
     void fetchUserProfile();
     if (fileInputRef.current) {
@@ -290,26 +277,30 @@ export const UserAccountSettings = () => {
         </CardContent>
       </Card>
       {/* Profile Picture Card */}
-      <Card>
+      <Card data-tour="profile-picture">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Camera className="w-5 h-5" />
             Profile Picture
           </CardTitle>
           <CardDescription>
-            Upload and manage your profile picture
+            View, crop or replace your profile picture.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="flex flex-col md:flex-row items-center gap-6">
             {/* Current Avatar */}
             <div className="flex flex-col items-center gap-4">
+              <button type="button" disabled={!previewImage} aria-label="View profile picture"
+                onClick={() => setPhotoDialog({ source: previewImage, editing: false })}
+                className="rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default">
               <Avatar className="w-32 h-32 border-4 border-primary/20">
                 <AvatarImage src={previewImage} />
                 <AvatarFallback className="text-2xl bg-primary/10 text-primary">
                   {getInitials()}
                 </AvatarFallback>
               </Avatar>
+              </button>
               <div className="text-center">
                 <p className="text-sm font-medium text-muted-foreground">
                   {profile.first_name} {profile.last_name}
@@ -361,7 +352,7 @@ export const UserAccountSettings = () => {
                       ) : (
                         <>
                           <Upload className="w-4 h-4" />
-                          Upload Image
+                          Save profile picture
                         </>
                       )}
                     </Button>
@@ -406,6 +397,20 @@ export const UserAccountSettings = () => {
           </div>
         </CardContent>
       </Card>
+
+      {photoDialog && profileScope === scope && <ProfilePhotoDialog
+        source={photoDialog.source}
+        editing={photoDialog.editing}
+        canCrop={!uploading && !isSaving && !photoUncertain}
+        onEdit={() => setPhotoDialog(current => current && { ...current, editing: true })}
+        onClose={() => setPhotoDialog(null)}
+        onCrop={file => {
+          if (!photoDialog || profileScope !== scope) return;
+          setSelectedFile(file);
+          setPreviewImage(URL.createObjectURL(file));
+          setPhotoDialog(null);
+        }}
+      />}
 
       {/* Profile Information Card */}
       <Card>

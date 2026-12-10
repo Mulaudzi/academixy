@@ -1,3 +1,4 @@
+import { WorkspaceLink } from '@/components/auth/WorkspaceLink';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -105,7 +106,7 @@ function GovernanceContent({ scope, setup, deferKey }: { scope: string; setup: b
       <div className="grid gap-3 md:grid-cols-2">
         {ownerSetupAreas.filter(area=>state.setup_areas.includes(area.id)).map(area=>{const done=state.completed_setup_areas.includes(area.id);return <article key={area.id} className={`rounded-lg border p-4 ${done?'border-emerald-300 bg-emerald-50/50':''}`}>
           <label className="flex cursor-pointer items-start gap-3"><input className="mt-1 h-4 w-4 accent-primary" type="checkbox" checked={done} disabled={busy} onChange={()=>void save('/setup-area',{area:area.id,completed:!done},'PUT')} /><span><span className="font-semibold">{area.label}</span><span className="mt-1 block text-sm text-muted-foreground">{area.description}</span></span></label>
-          <Link className="mt-3 inline-block text-sm font-medium text-primary underline" to={area.href}>Open this setup area</Link>
+          <WorkspaceLink className="mt-3 inline-block text-sm font-medium text-primary underline" to={area.href}>Open this setup area</WorkspaceLink>
         </article>;})}
       </div>
       <div className="flex flex-wrap gap-3">

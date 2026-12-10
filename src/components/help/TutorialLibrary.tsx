@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTutorial } from '@/contexts/tutorial-state';
+import { tutorialStepPositions } from '@/lib/tutorialAccess';
 import { tutorialsForRole } from '@/lib/tutorials';
 
 export function TutorialLibrary() {
@@ -13,7 +14,9 @@ export function TutorialLibrary() {
   const { active, start } = useTutorial();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
-  const tutorials = tutorialsForRole(currentViewRole, user?.school_type);
+  const tutorials = tutorialsForRole(currentViewRole, user?.school_type)
+    .map(guide => ({ ...guide, availableSteps: tutorialStepPositions(guide, user) }))
+    .filter(guide => guide.availableSteps.length);
   const categories = Array.from(new Set(tutorials.map(guide => guide.category).filter(Boolean)));
   const terms = search.trim().toLowerCase().split(/\s+/);
   const results = tutorials.filter(guide => {
@@ -48,12 +51,12 @@ export function TutorialLibrary() {
               <details className="text-sm">
                 <summary className="cursor-pointer font-medium">Preview steps</summary>
                 <ol className="mt-2 list-decimal space-y-2 pl-5 text-muted-foreground">
-                  {guide.steps.map((step, index) => <li key={index}><strong>{step.title}.</strong> {step.content}</li>)}
+                  {guide.availableSteps.map(index => <li key={index}><strong>{guide.steps[index].title}.</strong> {guide.steps[index].content}</li>)}
                 </ol>
                 {guide.videoSlides && <div className="mt-3"><TutorialVideoPlayer title={guide.title} slides={guide.videoSlides} /></div>}
               </details>
               <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-2">
-                <span className="text-xs text-muted-foreground">{guide.duration} · {guide.steps.length} steps</span>
+                <span className="text-xs text-muted-foreground">{guide.duration} · {guide.availableSteps.length} {guide.availableSteps.length===1?'step':'steps'}</span>
                 <Button size="sm" disabled={active?.tutorialId === guide.id} onClick={() => start(guide)}><Play className="mr-2 h-4 w-4" />{active?.tutorialId === guide.id ? 'Guide open' : 'Start guide'}</Button>
               </div>
             </CardContent>

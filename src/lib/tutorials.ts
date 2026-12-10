@@ -13,7 +13,7 @@ const catalogue:Tutorial[]=[
   {title:'Welcome to Academixy',content:'Academixy connects people, academics and school operations in one role-aware workspace.',action:'Start Here',path:'/dashboard'},
   {title:'Dashboard overview',content:'Your dashboard uses records that your account is allowed to see. It never invents school figures.',action:'View Dashboard',path:'/dashboard'},
   {title:'Your account',content:'Review your profile picture, personal details and account settings.',action:'Open Account Settings',path:'/dashboard/settings'},
-  {title:'Help anywhere',content:'Use Help for this page in the top bar to see guidance without leaving your work.',action:'Open Learning Center',path:'/communications/onboarding'},
+  {title:'Help anywhere',content:'Use Help for this page in the top bar to see guidance without leaving your work.',action:'Open Help Center',path:'/help-center'},
  ]},
  {id:2,key:'student-quick-start',title:'My Simple Student Guide',description:'A short guide to the things learners use most',icon:'🎒',duration:'3 min',roles:['student'],videoSlides:['See today’s school overview','Check assignments and attendance','Review published grades','Find events and opportunities'],steps:[
   {title:'Your dashboard',content:'Start here to see the learner information connected to your account.',action:'My Dashboard',path:'/dashboard'},

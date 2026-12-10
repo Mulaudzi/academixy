@@ -528,6 +528,9 @@ def acceptance(base, fixture, webhook_key, owner_workflows_only=False, guardian_
         assert initial["owner"] and not initial["completed"]
         assert req("auth/me",200,"secondaryOwner")["data"]["school_access_level"] == "full"
         req(prefix+"/complete",403,"facilitator",{})
+        req(prefix+"/complete",422,"owner",{})
+        for area in initial["setup_areas"]:
+            req(prefix+"/setup-area",200,"owner",{"area":area,"completed":True},method="PUT")
         req(prefix+"/complete",200,"owner",{})
         assert req(prefix,200,"owner")["data"]["completed"]
         assert not req(prefix,200,"secondaryOwner")["data"]["completed"]
@@ -710,7 +713,7 @@ readfile($root.'/index.html');
                     if options.navigation and options.browser_build:
                         browser = subprocess.run(["node", str(ROOT/"scripts"/"local"/"workspace-navigation-browser.cjs")],
                             input=json.dumps({"base":base,"tokens":fixture["tokens"],"access":checks["access"],
-                                "outsideSchool":fixture["profileSchools"][1],"testOnly":options.navigation_test_roles_only,"transitionsOnly":options.navigation_transitions_only}), timeout=480, text=True, capture_output=True, env=env)
+                                "outsideSchool":fixture["profileSchools"][1],"outsideStudent":fixture["students"]["outsider"],"testOnly":options.navigation_test_roles_only,"transitionsOnly":options.navigation_transitions_only}), timeout=480, text=True, capture_output=True, env=env)
                         if browser.returncode: raise RuntimeError(browser.stderr)
                         report["browser"] = json.loads(browser.stdout)
                     elif options.browser_build:

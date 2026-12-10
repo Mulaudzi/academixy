@@ -49,11 +49,19 @@ async function main() {
     if (governanceOnly) {
       const secondary = await signedIn(tokens.secondaryOwner, '/dashboard', 'Settings', {width:390,height:844});
       await secondary.getByRole('heading',{name:'Set up your school'}).waitFor();
-      await secondary.getByRole('link',{name:'Roles and permissions'}).click();
+      await secondary.locator('article').filter({hasText:'Roles and permissions'}).getByRole('link',{name:'Open this setup area'}).click();
       await secondary.getByRole('heading',{name:'Custom school roles'}).waitFor();
       await secondary.getByRole('button',{name:'Use staff defaults'}).click();
       await secondary.locator('input[type=checkbox]:checked').first().waitFor();
       await secondary.getByRole('button',{name:'Setup',exact:true}).click();
+      const checklist=secondary.getByRole('checkbox');
+      await checklist.first().waitFor();
+      for (const item of await checklist.all()) {
+        if (await item.isChecked()) continue;
+        const saved = secondary.waitForResponse(response => response.url() === base + '/api/school-governance/setup-area');
+        await item.click();
+        assert.equal((await saved).status(), 200);
+      }
       await secondary.getByRole('button',{name:'Finish setup'}).click();
       await secondary.getByText('School setup is complete.',{exact:false}).waitFor();
 

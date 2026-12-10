@@ -1,3 +1,4 @@
+import { canAct } from '@/config/navigationAccess';
 import { useAuth } from '@/contexts/AuthContext';
 import { rowsFrom, type Row } from '@/components/core/resourceRows';
 import { PrivateDocuments } from '@/components/core/PrivateDocuments';
@@ -122,9 +123,11 @@ const StudentProfile = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const canEdit = ["admin","master","owner","developer"].includes(user?.role ?? "");
+  const canEdit = canAct(user, 'update:/students');
+  const canDelete = canAct(user, 'delete:/students');
   const [classes,setClasses] = useState<Row[]>([]);
-  const [isEditing, setIsEditing] = useState(false);
+  const [editing, setIsEditing] = useState(false);
+  const isEditing = canEdit && editing;
   const [loading, setLoading] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -204,7 +207,7 @@ const StudentProfile = () => {
   }, [id,canEdit]);
 
   const handleSave = async () => {
-    if (!student) return;
+    if (!canEdit || !student) return;
     
     try {
       const response = await api.updateStudent(String(student.id), {
@@ -233,7 +236,7 @@ const StudentProfile = () => {
   };
 
   const handleDelete = async () => {
-    if (!student) return;
+    if (!canDelete || !student) return;
     setIsDeleting(true);
     try {
       const response = await api.deleteStudent(String(student.id));
@@ -329,23 +332,23 @@ const StudentProfile = () => {
             </div>
           </div>
           <div className="flex gap-2">
-            {canEdit && (isEditing ? (
+            {isEditing ? (
               <Button onClick={handleSave}>
                 <Save className="w-4 h-4 mr-2" />
                 Save Changes
               </Button>
             ) : (
               <>
-                <Button variant="outline" onClick={() => setIsEditing(true)}>
+                {canEdit && <Button variant="outline" onClick={() => setIsEditing(true)}>
                   <Edit className="w-4 h-4 mr-2" />
                   Edit Profile
-                </Button>
-                <Button variant="destructive" onClick={() => setShowDeleteConfirm(true)}>
+                </Button>}
+                {canDelete && <Button variant="destructive" onClick={() => setShowDeleteConfirm(true)}>
                   <Trash2 className="w-4 h-4 mr-2" />
                   Delete
-                </Button>
+                </Button>}
               </>
-            ))}
+            )}
           </div>
         </div>
 
@@ -479,7 +482,7 @@ const StudentProfile = () => {
         </Tabs>
 
         {/* Delete Confirmation Dialog */}
-        {canEdit && showDeleteConfirm && !isEditing && (
+        {canDelete && showDeleteConfirm && !isEditing && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
             <div className="bg-white p-6 rounded-lg shadow-lg max-w-sm">
               <h2 className="text-lg font-bold mb-4">Confirm Delete</h2>

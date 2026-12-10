@@ -102,8 +102,18 @@ Each cell gives normal-session access first and Test Role access second. ✓ is 
 - Chrome completed the individual desktop checks for all nine normal roles and all nine Test Roles across separate runs. The checks covered the sidebar, page search, direct routes, representative create and export controls, and refresh. The Test Role run also passed returning to Owner, invalid-preview fail-closed behavior, and switching to a different school role. An initial mobile check was interrupted by the second school’s tutorial. A follow-up run completed the same permission transitions and confirmed the mobile menu at 390 × 844 with zero page errors.
 - The fixture keeps delivery and finance off and uses synthetic sessions. Live accounts and production data were outside test scope.
 
+## Follow-up verification
+
+- Learner, teacher, parent, and staff profiles now use separate server-supplied update and delete permissions. The Settings page keeps authorized school, users, roles, and security views available to read-only members and hides their write controls. The Owner setup checklist omits links to unavailable destinations.
+- Updated `src/pages/{Student,Teacher,Parent,Staff}Profile.tsx`, `src/pages/Settings.tsx`, `src/components/settings/{RoleManagement,SchoolGovernance}Panel.tsx`, and `api/services/WorkspaceNavigation.php`. Added coverage in `scripts/local/workspace_navigation_test.py` and `workspace-navigation-browser.cjs`. Updated `run-learning-test.py` and `learning-browser-test.cjs` to complete the required Owner checklist before attempting to finish setup.
+- The updated navigation run passed 570 HTTP checks across the nine normal roles and nine Test Roles. Chrome passed the read-only profile and settings checks, return to Owner access, expired Test Role handling, school switching, and mobile navigation with no page errors. The broader local backend regression passed 359 checks. Chrome also verified Owner school setup, role defaults, and the approval workflow. Type checking, build and syntax checks passed.
+
 ## Acceptance status
 
-The local navigation checks passed across the role and transition runs. The matrix describes page entry and declared controls. Class membership, individual records, custom-role grants, and optional integrations can vary by school. The wider classroom and governance regression stopped when its fixture tried to finish school setup without completing the checklist. Production and provider acceptance require their own verification.
+The navigation and backend checks passed locally. The matrix describes page entry and declared controls. Class membership, individual records, custom-role grants, and optional integrations can vary by school. Production and provider acceptance require their own verification.
 
-The changes are in the release-candidate checkout. They have not been deployed.
+The navigation and read-only controls went live on 10 December 2026. Production file readback and the disabled SMS and email checks passed. The production-shaped rehearsal passed 34 HTTP checks across all nine Test Roles.
+
+Signed-in Chrome verification switched directly from Teacher to Parent and then to the Admin preview. The Admin preview displayed 50 learner rows and five teacher rows with no Add, Edit or Delete buttons. Returning to Owner restored all three controls. The manual Add Student and Add Lecturer forms opened and were closed without saving.
+
+The live checks also confirmed one uploaded school logo in the sidebar, a working Help Center redirect, an Attendance tutorial that opened and highlighted its page, profile photo viewing and crop preview, and a notifications page with none of the four former sample notices. No record, photo or delivery was submitted during these browser checks. Saving manual records and a cropped photo was verified in isolated tests.

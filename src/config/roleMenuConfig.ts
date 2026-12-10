@@ -1,5 +1,5 @@
 import {
-  Activity, Award, BarChart3, BookOpen, Building2, ClipboardList, Code2, CreditCard, FileText, GraduationCap,
+  Activity, Award, BarChart3, BookOpen, Building2, ClipboardList, Code2, CreditCard, FileText,
   HelpCircle, LayoutDashboard, MessageSquare, Send, Settings, Shield, TrendingUp, User, UserPlus, Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -72,7 +72,6 @@ const menuItems: MenuItem[] = [
     workspace('Seed Database', '/developer/seed'),
   ] },
   page('Help Center', '/help-center', HelpCircle),
-  page('Learning Center', '/communications/onboarding', GraduationCap),
   workspace('Settings', '/settings', Settings),
 ];
 

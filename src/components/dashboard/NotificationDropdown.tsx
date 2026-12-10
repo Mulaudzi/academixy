@@ -1,7 +1,9 @@
 import { useAuth } from '@/contexts/AuthContext';
+import { Link } from "react-router-dom";
+import { useRequestLease } from "@/hooks/useRequestLease";
 import { canAct } from '@/config/navigationAccess';
-import { useState, useEffect } from "react";
-import { Bell, Check, X, Loader2 } from "lucide-react";
+import { useState, useEffect, useCallback } from "react";
+import { Bell, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -22,43 +24,41 @@ interface Notification {
 }
 
 export function NotificationDropdown() {
+  const { user, currentSchoolId } = useAuth();
+  const scope = JSON.stringify([user?.id,currentSchoolId,user?.role,api.getToken()]);
+  return user && <ScopedNotificationDropdown key={scope} scope={scope} />;
+}
+
+function ScopedNotificationDropdown({ scope }: { scope: string }) {
   const { user } = useAuth();
+  const begin = useRequestLease(scope);
   const canWrite = canAct(user, 'notifications:write');
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
+  const [error, setError] = useState(false);
 
-  const fetchNotifications = async () => {
-    setIsLoading(true);
+  const fetchNotifications = useCallback(async (initial = false) => {
+    const lease = begin('list');
+    if (initial) setIsLoading(true);
+    setError(false);
     try {
-      const response = await api.getNotifications();
-      if (response.success && Array.isArray(response.data)) {
-        setNotifications(response.data);
-      } else {
-        // Fallback to empty if API returns error or unexpected format
-        setNotifications([]);
-      }
-    } catch (error) {
-      console.error("Failed to fetch notifications:", error);
-      setNotifications([]);
+      const response = await api.get<Notification[]>('/notifications', { signal: lease.signal });
+      if (lease.current()) setNotifications(Array.isArray(response.data) ? response.data : []);
+    } catch {
+      if (lease.current()) { setNotifications([]); setError(true); }
     } finally {
-      setIsLoading(false);
+      if (lease.current()) setIsLoading(false);
+      lease.finish();
     }
-  };
+  }, [begin]);
 
-  useEffect(() => {
-    if (isOpen) {
-      fetchNotifications();
-    }
-  }, [isOpen]);
-
-  // Poll for new notifications every 30 seconds when dropdown is open
   useEffect(() => {
     if (!isOpen) return;
-    
-    const interval = setInterval(fetchNotifications, 30000);
-    return () => clearInterval(interval);
-  }, [isOpen]);
+    void fetchNotifications(true);
+    const interval = setInterval(() => void fetchNotifications(), 30000);
+    return () => { clearInterval(interval); };
+  }, [isOpen, fetchNotifications]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -114,7 +114,7 @@ export function NotificationDropdown() {
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative">
+        <Button variant="ghost" size="icon" aria-label="Notifications" className="relative">
           <Bell className="w-5 h-5" />
           {unreadCount > 0 && (
             <span className="absolute top-1 right-1 w-4 h-4 bg-destructive text-destructive-foreground text-xs font-bold rounded-full flex items-center justify-center">
@@ -141,6 +141,11 @@ export function NotificationDropdown() {
           {isLoading ? (
             <div className="flex items-center justify-center h-[200px]">
               <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+            </div>
+          ) : error ? (
+            <div className="space-y-2 p-4" role="alert">
+              <p className="text-sm">Notifications could not be loaded.</p>
+              <Button variant="outline" size="sm" onClick={() => void fetchNotifications(true)}>Retry</Button>
             </div>
           ) : notifications.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-[200px] text-muted-foreground">
@@ -183,13 +188,11 @@ export function NotificationDropdown() {
             </div>
           )}
         </ScrollArea>
-        {notifications.length > 0 && (
-          <div className="p-2 border-t">
-            <Button variant="ghost" size="sm" className="w-full text-xs">
-              View all notifications
-            </Button>
-          </div>
-        )}
+        <div className="p-2 border-t">
+          <Button variant="ghost" size="sm" className="w-full text-xs" asChild>
+            <Link to="/dashboard/notifications" onClick={() => setIsOpen(false)}>View all notifications</Link>
+          </Button>
+        </div>
       </PopoverContent>
     </Popover>
   );

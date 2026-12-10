@@ -128,6 +128,8 @@ final class WorkspaceNavigation
         $action('settings:roles', !$test && $leader && $permission('users.view'));
         $action('settings:security', !$test && $leader && $permission('settings.view'));
         $action('settings:write', $writable && $permission('settings.update'));
+        $action('settings:users-create', $writable && $leader && $permission('users.create'));
+        $action('settings:roles-write', $writable && $leader && $permission('users.edit'));
         $allow('/dashboard/people-import', $writable && $leader && $permission('settings.update'));
         $allow('/dashboard/roster-onboarding', $writable && in_array($role, ['owner','master','admin'], true)
             && $permission('settings.update') && $permission('students.create') && $permission('students.update')

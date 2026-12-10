@@ -1,3 +1,5 @@
+import { useAuth } from '@/contexts/AuthContext';
+import { canAct } from '@/config/navigationAccess';
 import { ProfileScope, type ProfileSession } from '@/components/core/ProfileScope';
 import { useProfileMutation } from '@/hooks/useProfileMutation';
 import { useRequestLease } from '@/hooks/useRequestLease';
@@ -95,11 +97,14 @@ interface TeacherWire {
 const TeacherProfile = () => <ProfileScope>{session=><ScopedTeacherProfile key={session.key} session={session}/>}</ProfileScope>;
 const ScopedTeacherProfile = ({session}:{session:ProfileSession}) => {
   const {id}=session;
-  const canEdit = ["admin","master","owner","developer"].includes(session.role);
+  const { user } = useAuth();
+  const canEdit = canAct(user, 'update:/teachers');
+  const canDelete = canAct(user, 'delete:/teachers');
   const begin=useRequestLease(session.key), mutation=useProfileMutation('teacher');
   const current=(lease:ReturnType<typeof begin>)=>lease.current()&&api.getToken()===session.token;
   const navigate = useNavigate();
-  const [isEditing, setIsEditing] = useState(false);
+  const [editing, setIsEditing] = useState(false);
+  const isEditing = canEdit && editing;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -196,7 +201,7 @@ const ScopedTeacherProfile = ({session}:{session:ProfileSession}) => {
   };
 
   const handleDelete = async () => {
-    if(!teacher||!canEdit||isEditing||mutation.pending()||api.getToken()!==session.token)return;
+    if(!teacher||!canDelete||isEditing||mutation.pending()||api.getToken()!==session.token)return;
     const release=mutation.acquire();if(!release)return;const lease=begin('mutation');
     if(!current(lease)){release();return;}setIsDeleting(true);
     try {
@@ -285,23 +290,23 @@ const ScopedTeacherProfile = ({session}:{session:ProfileSession}) => {
             </div>
           </div>
           <div className="flex gap-2">
-            {canEdit && (isEditing ? (
+            {isEditing ? (
               <Button onClick={handleSave} disabled={saving || mutation.busy}>
                 {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
                 Save Changes
               </Button>
             ) : (
               <>
-                <Button variant="outline" disabled={saving || isDeleting} onClick={() => {if(!mutation.owns())setIsEditing(true);}}>
+                {canEdit && <Button variant="outline" disabled={saving || isDeleting} onClick={() => {if(!mutation.owns())setIsEditing(true);}}>
                   <Edit className="w-4 h-4 mr-2" />
                   Edit Profile
-                </Button>
-                <Button variant="destructive" disabled={mutation.busy} onClick={() => {if(!mutation.pending())setShowDeleteConfirm(true);}}>
+                </Button>}
+                {canDelete && <Button variant="destructive" disabled={mutation.busy} onClick={() => {if(!mutation.pending())setShowDeleteConfirm(true);}}>
                   <Trash2 className="w-4 h-4 mr-2" />
                   Delete
-                </Button>
+                </Button>}
               </>
-            ))}
+            )}
           </div>
         </div>
 
@@ -727,7 +732,7 @@ const ScopedTeacherProfile = ({session}:{session:ProfileSession}) => {
         </Tabs>
 
         {/* Delete Confirmation Dialog */}
-        {canEdit && showDeleteConfirm && !isEditing && (
+        {canDelete && showDeleteConfirm && !isEditing && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
             <div className="bg-white p-6 rounded-lg shadow-lg max-w-sm">
               <h2 className="text-lg font-bold mb-4">Confirm Delete</h2>

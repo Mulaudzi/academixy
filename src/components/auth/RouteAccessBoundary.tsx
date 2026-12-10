@@ -7,6 +7,7 @@ import api from '@/lib/api';
 export function RouteAccessBoundary({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth();
   const { pathname } = useLocation();
+  if (pathname === "/communications/onboarding") return <Navigate to="/help-center" replace />;
   if (!/^\/(dashboard|communications)(\/|$)/i.test(pathname)) return <>{children}</>;
   if (isLoading) return <div role="status" className="p-8">Checking your session…</div>;
   if (!user && api.getSchoolTestToken()) return <main className="mx-auto max-w-xl space-y-3 p-8">

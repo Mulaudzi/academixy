@@ -104,7 +104,7 @@ function ScopedReport({ title, type, scope, token, currentSchoolId, currentSchoo
       <Button variant="outline" onClick={() => void load()} disabled={loading || exporting}><RefreshCw className="mr-2 h-4 w-4" />Refresh</Button>
     </header>
 
-    <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
+    <div data-tour="report-tools" className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
       <div className="min-w-52 space-y-1 text-sm font-medium"><label htmlFor="workspace-report-school">Report school</label>
         <select id="workspace-report-school" className="block w-full rounded-md border bg-background px-3 py-2" value={school}
           onChange={event => chooseSchool(event.target.value)}>

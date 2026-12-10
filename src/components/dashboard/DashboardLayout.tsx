@@ -29,6 +29,26 @@ interface DashboardLayoutProps {
   children: ReactNode;
 }
 
+function SidebarLogo({ logo }: { logo?: string | null }) {
+  const [failed, setFailed] = useState(false);
+
+  return (
+    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-secondary p-1">
+      {logo && !failed ? (
+        <img
+          src={logo}
+          alt="School logo"
+          referrerPolicy="no-referrer"
+          className="h-full w-full rounded bg-white object-contain"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <AcademixyIcon className="h-full w-full" decorative />
+      )}
+    </div>
+  );
+}
+
 export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -92,11 +112,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         <div className="h-full bg-sidebar flex flex-col border-r border-sidebar-border">
           {/* Logo */}
           <div className="h-16 flex items-center justify-between px-4 border-b border-sidebar-border">
-            <Link to="/dashboard" className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-secondary flex items-center justify-center p-1 flex-shrink-0">
-                <AcademixyIcon className="w-full h-full" decorative />
-              </div>
-              {user?.branding?.logo&&<img src={user.branding.logo} alt="School logo" referrerPolicy="no-referrer" className="h-9 w-9 rounded object-contain bg-white" onError={event=>{event.currentTarget.hidden=true;}}/>}
+            <Link to="/dashboard" aria-label="Academixy dashboard" className="flex items-center gap-3">
+              <SidebarLogo key={user?.branding?.logo} logo={user?.branding?.logo} />
               {sidebarOpen && (
                 <motion.span
                   initial={{ opacity: 0 }}
@@ -158,11 +175,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           >
             <div className="h-full flex flex-col border-r border-sidebar-border">
               <div className="h-16 flex items-center justify-between px-4 border-b border-sidebar-border">
-                <Link to="/dashboard" className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-secondary flex items-center justify-center p-1">
-                    <AcademixyIcon className="w-full h-full" decorative />
-                  </div>
-                  {user?.branding?.logo&&<img src={user.branding.logo} alt="School logo" referrerPolicy="no-referrer" className="h-9 w-9 rounded object-contain bg-white" onError={event=>{event.currentTarget.hidden=true;}}/>}
+                <Link to="/dashboard" aria-label="Academixy dashboard" className="flex items-center gap-3">
+                  <SidebarLogo key={user?.branding?.logo} logo={user?.branding?.logo} />
                   <span className="text-lg font-medium text-sidebar-foreground">
                     Academixy
                   </span>

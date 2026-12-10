@@ -23,7 +23,7 @@ export default function CommunicationsHub(){
   ...(deliveryEnabled?[{icon:Zap,title:'Credits & Wallet',description:'Review provider credit balances and transactions.',href:'/communications/credits',color:'from-orange-500 to-orange-600',status:'Provider enabled'}]:[]),
   {icon:Library,title:'Library',description:'Manage school resources, books, and downloadable materials.',href:'/communications/library',color:'from-indigo-500 to-indigo-600',status:'Available'},
   {icon:CheckCircle,title:'Profile Setup',description:'Review and complete the school profile.',href:'/communications/profile-setup',color:'from-pink-500 to-pink-600',status:'Available'},
-  {icon:BookOpen,title:'Onboarding',description:'Use guided tutorials that retain context across pages.',href:'/communications/onboarding',color:'from-teal-500 to-teal-600',status:'Available'},
+  {icon:BookOpen,title:'Help Center',description:'Use guided tutorials that retain context across pages.',href:'/help-center',color:'from-teal-500 to-teal-600',status:'Available'},
   {icon:HelpCircle,title:'Help & Support',description:'Get contextual guidance and product help.',href:'/help-center',color:'from-cyan-500 to-cyan-600',status:'Always available'},
  ];
  const actions=[

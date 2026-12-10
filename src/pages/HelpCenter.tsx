@@ -1,5 +1,5 @@
-import { Link, useNavigate } from 'react-router-dom';
-import { BookOpen, CircleHelp, Play } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { BookOpen, CircleHelp } from 'lucide-react';
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout';
 import { TutorialLibrary } from '@/components/help/TutorialLibrary';
 import { Button } from '@/components/ui/button';
@@ -13,18 +13,16 @@ const commonQuestions = [
 
 export default function HelpCenter() {
   const { user } = useAuth();
-  const navigate = useNavigate();
   const jumpTo = (id: string) => document.getElementById(id)?.focus();
   return <DashboardLayout>
     <div className="space-y-8">
       <header>
         <h1 className="font-display text-3xl font-bold">Help Center</h1>
-        <p className="mt-1 text-muted-foreground">Find a walkthrough or get help with your account.</p>
+        <p className="mt-1 text-muted-foreground">Find interactive walkthroughs, video previews and answers to common questions.</p>
       </header>
-      <nav aria-label="Help Center shortcuts" className="grid gap-3 sm:grid-cols-3">
+      <nav aria-label="Help Center shortcuts" className="grid gap-3 sm:grid-cols-2">
         <Button variant="outline" className="h-14 justify-start gap-2" onClick={() => jumpTo('help-guides')}><BookOpen className="h-4 w-4" />User Guides</Button>
         <Button variant="outline" className="h-14 justify-start gap-2" onClick={() => jumpTo('help-faqs')}><CircleHelp className="h-4 w-4" />FAQs</Button>
-        <Button variant="outline" className="h-14 justify-start gap-2" onClick={() => navigate('/communications/onboarding')}><Play className="h-4 w-4" />Video Tutorials</Button>
       </nav>
       <section aria-labelledby="help-guides" className="space-y-4">
         <h2 id="help-guides" tabIndex={-1} className="font-display text-xl font-semibold">User Guides</h2>
