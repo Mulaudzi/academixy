@@ -274,6 +274,8 @@ $user['school_id']=$payload['school_id'];
         $user['school_access_level']=$payload['school_access_level'];
         $user['school_test_roles'] = SchoolRoleTest::roles($payload);
         $user['school_test_role_active'] = isset($payload['school_role_test']);
+        $user['school_test_workspace_enabled'] = $user['school_test_roles'] !== [] && SchoolRoleTest::workspaceEnabled();
+        $user['school_test_workspace_active'] = SchoolRoleTest::workspaceMode($payload);
         if ($user['school_test_roles'] !== []) {
             if ($user['school_test_role_active']) {
                 $original = AuthMiddleware::schoolAuthority(

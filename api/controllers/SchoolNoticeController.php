@@ -24,7 +24,7 @@ final class SchoolNoticeController
         try {
             $db = getDB();
             $controller = new self($db, new ClassLearningAccess($db));
-            $actor = $controller->access->actor();
+            $actor = $controller->access->actor(allowTestWorkspace: true);
             return match ($action) {
                 'list' => $controller->index($actor),
                 'publish' => $controller->write(fn() => $controller->publish($actor, $input)),

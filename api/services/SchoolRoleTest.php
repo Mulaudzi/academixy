@@ -11,8 +11,46 @@ final class SchoolRoleTest
         '/library/books','/events','/transport/routes','/notifications','/tutorials/progress','/school-announcements'
     ];
 
+    // These routes still run the regular role, school and record checks.
+    private const WORKSPACE_RESOURCES = 'students|teachers|parents|staff|drivers|classes|subjects|grades|exams|assignments|timetable|attendance|library/books|events|transport/routes|transport/vehicles|tasks|admissions|health-records|discipline|opportunities|alumni';
+    private const RECORD = '(?:[1-9][0-9]{0,9}|[A-Za-z0-9]{13})';
+    private const NOTICE = '[a-f0-9]{32}';
+    private const WORKSPACE_ENDPOINTS = [
+        'GET'=>[
+            '/(?:tasks/assignees|guardian-requests|school-notices|library/(?:issues|borrowers)|dashboard/activity)',
+            '/export/(?:students|teachers|parents|staff|classes|subjects|grades|exams|assignments|attendance|library|events|transport|health-records|discipline|alumni)/(?:csv|pdf)',
+            '/(?:students/'.self::RECORD.'/parents|parents/'.self::RECORD.'/associations|events/'.self::RECORD.'/associations)',
+            '/attendance/class/'.self::RECORD,
+            '/assignments/'.self::RECORD.'/(?:submissions|submission-document/'.self::RECORD.')',
+            '/drivers/'.self::RECORD.'/(?:documents|incidents|performance|schedule)',
+            '/school-announcements/'.self::NOTICE.'/(?:attachment|acknowledgements)',
+            '/school-notices/'.self::NOTICE.'/(?:roster|history)',
+        ],
+        'POST'=>[
+            '/(?:attendance/bulk|transport/assign|library/issue|notifications/read-all|school-notices|school-announcements|guardian-requests)',
+            '/(?:exams/'.self::RECORD.'/marks|assignments/'.self::RECORD.'/submit|assignments/submissions/'.self::RECORD.'/grade)',
+            '/(?:library/return/'.self::RECORD.'|notifications/'.self::RECORD.'/read|drivers/'.self::RECORD.'/incidents)',
+            '/(?:admissions/'.self::RECORD.'/enroll|parents/'.self::RECORD.'/link-student)',
+            '/(?:school-announcements/'.self::NOTICE.'/acknowledge|guardian-requests/'.self::NOTICE.'/review)',
+            '/school-notices/'.self::NOTICE.'/(?:respond|cancel|correct)',
+        ],
+        'PUT'=>['/(?:tutorials/progress|admissions/'.self::RECORD.'/status)'],
+        'DELETE'=>['/(?:notifications(?:/'.self::RECORD.')?|parents/'.self::RECORD.'/unlink-student/'.self::RECORD.')'],
+    ];
+
+    public static function workspaceEnabled(): bool
+    {
+        return getenv('ACADEMIXY_SCHOOL_ROLE_TEST_WRITE_ENABLED') === 'true';
+    }
+
+    public static function workspaceMode(array $actor): bool
+    {
+        return self::workspaceEnabled() && ($actor['school_role_test']['workspace'] ?? false) === true;
+    }
+
     public static function roles(array $actor): array
     {
+        if (isset($actor['impersonated_by']) || isset($actor['impersonation'])) return [];
         if (isset($actor['school_role_test'])) return array_keys(self::profiles());
         return self::owner((int)$actor['user_id'], (int)$actor['school_id'], $actor['central_login'] ?? [])
             ? array_keys(self::profiles()) : [];
@@ -23,12 +61,14 @@ final class SchoolRoleTest
         $code = self::profiles()[$role] ?? null;
         $schoolId = (int)$actor['school_id'];
         $owner = (int)$actor['user_id'];
-        if (!$code || isset($actor['school_role_test']) || !self::owner($owner, $schoolId, $actor['central_login'] ?? [])) return null;
+        if (!$code || isset($actor['school_role_test']) || isset($actor['impersonated_by']) || isset($actor['impersonation'])
+            || !self::owner($owner, $schoolId, $actor['central_login'] ?? [])) return null;
         $profile = self::profile($code, $schoolId, $role);
         if (!$profile || (int)$profile['id'] === $owner) return null;
         return AuthMiddleware::generateToken((int)$profile['id'], $profile['email'], $role, $schoolId, null, [
             'owner'=>$owner, 'owner_session'=>(int)$actor['session_version'], 'proof'=>$actor['central_login'],
             'expiry'=>min((int)$actor['exp'], time()+900), 'source_hash'=>hash('sha256', $bearer),
+            'workspace'=>self::workspaceEnabled(),
         ]);
     }
 
@@ -41,8 +81,9 @@ final class SchoolRoleTest
         return self::PROFILE_ENTITIES[$role] ?? null;
     }
 
-    public static function allowsEndpoint(string $role, string $method, string $path): bool
+    public static function allowsEndpoint(string $role, string $method, string $path, bool $workspace = false): bool
     {
+        if ($workspace && self::allowsWorkspaceEndpoint($method, $path)) return true;
         if ($method !== 'GET') return false;
         if (in_array($path, self::READS, true)) return true;
         if ($role === 'owner' && in_array($path, ['/export/grades/csv','/export/grades/pdf'], true)) return true;
@@ -51,12 +92,29 @@ final class SchoolRoleTest
         return $entity !== null && preg_match('~\A/'.$entity.'/[1-9][0-9]{0,9}\z~', $path) === 1;
     }
 
+    private static function allowsWorkspaceEndpoint(string $method, string $path): bool
+    {
+        $resource = '/(?:'.self::WORKSPACE_RESOURCES.')';
+        $record = '/'.self::RECORD;
+        $pattern = match ($method) {
+            'GET' => $resource.'(?:'.$record.')?',
+            'POST' => $resource,
+            'PUT', 'DELETE' => $resource.$record,
+            default => null,
+        };
+        foreach (array_filter([$pattern, ...(self::WORKSPACE_ENDPOINTS[$method] ?? [])]) as $candidate) {
+            if (preg_match('~\A'.$candidate.'\z~D', $path) === 1) return true;
+        }
+        return false;
+    }
+
     public static function allows(array $payload, string $method, string $path): bool
     {
         $test = $payload['school_role_test'] ?? [];
         $schoolId = (int)$payload['school_id'];
         $role = (string)$payload['role'];
-        if (($test['expiry'] ?? 0) <= time() || !self::allowsEndpoint($role, $method, $path)) return false;
+        $workspace = self::workspaceMode($payload);
+        if (($test['expiry'] ?? 0) <= time() || !self::allowsEndpoint($role, $method, $path, $workspace)) return false;
         $entity = self::profileEntity($role);
         $profileRead = $entity !== null && preg_match('~\A/'.$entity.'/([1-9][0-9]{0,9})\z~', $path, $record);
         $code = self::profiles()[$role] ?? null;
@@ -66,7 +124,7 @@ final class SchoolRoleTest
         if ($revoked->fetchColumn()) return false;
         $profile = self::profile($code, $schoolId, $role);
         if (!$profile || (int)$profile['id'] !== (int)$payload['user_id']) return false;
-        if (!$profileRead) return true;
+        if ($workspace || !$profileRead) return true;
         $owned = getDB()->prepare("SELECT 1 FROM $entity WHERE id=? AND user_id=? AND school_id=?");
         $owned->execute([(int)$record[1], (int)$profile['id'], $schoolId]);
         return (bool)$owned->fetchColumn();

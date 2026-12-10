@@ -17,6 +17,8 @@ export interface User {
   navigation?: NavigationAccess | null;
   school_test_roles?: UserRole[];
   school_test_role_active?: boolean;
+  school_test_workspace_enabled?: boolean;
+  school_test_workspace_active?: boolean;
   school_test_source_role?: UserRole | null;
   school_access_level?: "view" | "edit" | "full";
   school_type?: SchoolType | null;

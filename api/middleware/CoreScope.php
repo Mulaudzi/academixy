@@ -84,6 +84,15 @@ class CoreScope {
             if($resource==='staff'&&$user['role']==='staff'&&(int)($row['user_id']??0)!==(int)$user['user_id'])self::deny('Record not found',404);
             if($resource==='drivers'&&$user['role']==='driver'&&(int)($row['user_id']??0)!==(int)$user['user_id'])self::deny('Record not found',404);
             if($resource==='users'&&!$selfProfile&&!in_array($actorRole,['master','developer'],true)){$q=$db->prepare("SELECT ur.id FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? AND r.role_name IN ('master','developer','owner')");$q->execute([$row['id']]);if($q->fetch())self::deny('Privileged account access denied',403);}
+            if (SchoolRoleTest::workspaceMode($user) && in_array($method, ['PUT','DELETE'], true)
+                && in_array($resource, ['students','teachers','parents','staff','drivers'], true) && !empty($row['user_id'])) {
+                $target = $db->prepare("SELECT 1 FROM users u WHERE u.id=? AND u.school_id=? AND u.identity_issuer IS NULL
+                    AND BINARY u.password<>'!qa-disabled!' AND NOT EXISTS (
+                        SELECT 1 FROM user_school_access m WHERE m.user_id=u.id AND m.school_id<>u.school_id
+                    ) FOR UPDATE");
+                $target->execute([$row['user_id'], $school]);
+                if (!$target->fetchColumn()) self::deny('Use your own account to change this linked profile.',403);
+            }
             if($method==='DELETE'&&in_array($resource,['students','teachers','parents','staff'],true)&&!empty($row['user_id']))$GLOBALS['CORE_DELETE_ACCOUNT']=$row['user_id'];
             self::studentScope($db,$user,$resource==='students'?(int)$row['id']:(int)($row['student_id']??0));
             if(in_array($resource,['classes','exams','assignments','timetable'],true))self::classAccess($db,$user,(int)($resource==='classes'?$row['id']:($row['class_id']??0)));

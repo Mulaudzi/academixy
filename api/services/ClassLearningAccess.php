@@ -6,9 +6,10 @@ require_once __DIR__.'/../middleware/AuthMiddleware.php';
 final class ClassLearningAccess {
     public function __construct(private PDO $db) {}
 
-    public function actor(bool $allowTestRoleRead = false): array {
+    public function actor(bool $allowTestRoleRead = false, bool $allowTestWorkspace = false): array {
         $actor = AuthMiddleware::authenticate();
-        if ((isset($actor['school_role_test']) && !$allowTestRoleRead) || isset($actor['impersonated_by']) || isset($actor['impersonation'])) {
+        $testAllowed = $allowTestRoleRead || ($allowTestWorkspace && SchoolRoleTest::workspaceMode($actor));
+        if ((isset($actor['school_role_test']) && !$testAllowed) || isset($actor['impersonated_by']) || isset($actor['impersonation'])) {
             throw new DomainException('Use your own school account', 403);
         }
         return $actor;

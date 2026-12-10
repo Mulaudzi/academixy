@@ -17,7 +17,7 @@ final class GuardianRequestController
         header('Cache-Control: no-store');
         try {
             $db = getDB();
-            $actor = (new ClassLearningAccess($db))->actor($action === 'list');
+            $actor = (new ClassLearningAccess($db))->actor($action === 'list', allowTestWorkspace: true);
             $controller = new self($db);
             return match ($action) {
                 'list' => $controller->index($actor),
@@ -85,7 +85,7 @@ final class GuardianRequestController
         ) : [];
         return ApiResponse::success([
             'mode'=>$mode,
-            'can_submit'=>$guardian && !isset($actor['school_role_test']) && ($actor['school_access_level'] ?? 'full') !== 'view',
+            'can_submit'=>$guardian && ($actor['school_access_level'] ?? 'full') !== 'view',
             'children'=>$children,
             'requests'=>$query->fetchAll(PDO::FETCH_ASSOC),
         ]);

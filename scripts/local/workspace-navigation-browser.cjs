@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-const { base, tokens, access, outsideSchool, outsideStudent, testOnly, transitionsOnly } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { base, tokens, access, outsideSchool, outsideStudent, testOnly, transitionsOnly, writeRoles } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const tokenByRole = {
   owner: 'owner', master: 'governanceMaster', admin: 'facilitator', developer: 'navigationDeveloper',
   teacher: 'assignedTeacher', staff: 'navigationStaff', driver: 'navigationDriver', student: 'learner', parent: 'guardian',
@@ -66,12 +66,12 @@ async function run() {
     async function activateRole(role) {
       await page.getByRole('button', { name: 'Test role', exact: true }).click();
       const options = page.getByRole('menuitem');
-      const labels = { owner: 'Owner preview (read only)', master: 'Master', admin: 'Admin',
+      const labels = { owner: writeRoles ? 'Owner' : 'Owner preview (read only)', master: 'Master', admin: 'Admin',
         developer: 'Developer', teacher: 'Teacher', staff: 'Staff', driver: 'Driver', student: 'Student', parent: 'Parent' };
       const option = options.filter({ hasText: labels[role] }).first();
       await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), option.click()]);
       await waitForWorkspace();
-      assert.match(await page.locator('main').innerText(), /Read-only school test role/);
+      assert.match(await page.locator('main').innerText(), writeRoles ? /Changes save in this test school/ : /Read-only school test role/);
       counts.test_switches++;
     }
 
@@ -148,6 +148,42 @@ async function run() {
       counts.refreshes++;
       counts.sessions++;
       console.error('Verified ' + (profile.test_role ? 'test ' : 'normal ') + profile.role);
+    }
+    if (writeRoles) {
+      await session(tokens.owner);
+      const eventPath = '/dashboard/events';
+      for (const role of Object.keys(tokenByRole)) {
+        await activateRole(role);
+        const expected = access['test:' + role];
+        const token = await page.evaluate(() => sessionStorage.getItem('academixy_school_test_token'));
+        const current = await page.request.get(base + '/api/auth/me', { headers: { Authorization: 'Bearer ' + token } });
+        assert.equal(current.status(), 200);
+        assert.equal((await current.json()).data.role, role);
+        assert.equal(await nav.getByRole('button', { name: 'Developer Tools', exact: true }).count(), 0);
+        await page.goto(base + eventPath, { waitUntil: 'domcontentloaded' });
+        await waitForWorkspace();
+        await page.waitForURL(uri => uri.pathname === (expected.pages.includes(eventPath) ? eventPath : '/dashboard'));
+        const add = page.getByRole('button', { name: 'Add Event', exact: true });
+        assert.equal(await add.count(), Number(expected.actions.includes('create:/events')), role);
+        if (role === 'owner') {
+          await add.click();
+          const dialog = page.getByRole('dialog', { name: 'Add Event' });
+          await dialog.locator('#core-title').fill('Chrome Test Role event');
+          await dialog.locator('#core-start_date').fill('2030-01-01');
+          await Promise.all([
+            page.waitForResponse(response => response.url() === base + '/api/events' && response.request().method() === 'POST' && response.status() === 201),
+            dialog.getByRole('button', { name: 'Save', exact: true }).click(),
+          ]);
+          await page.getByText('Chrome Test Role event', { exact: true }).waitFor();
+        }
+        counts.sessions++;
+      }
+      await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.getByRole('button', { name: 'Return to Owner access' }).click()]);
+      await waitForWorkspace();
+      assert.equal(await page.getByText('Changes save in this test school', { exact: false }).count(), 0);
+      assert.deepEqual(unexpected, []);
+      console.log(JSON.stringify({ sessions:counts.sessions, test_switches:counts.test_switches, owner_save:true, owner_return:true, page_errors:0 }));
+      return;
     }
     if (!testOnly && !transitionsOnly) for (const role of Object.keys(tokenByRole)) {
       await session(tokens[tokenByRole[role]]);

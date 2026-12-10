@@ -99,7 +99,7 @@ function ScopedDashboard({scope,token}:{scope:string;token:string}){
       </div>
     </section>
 
-    {role === 'parent' && !user?.school_test_role_active && <ParentSchoolOverview scope={scope} token={token} />}
+    {role === 'parent' && (!user?.school_test_role_active || user.school_test_workspace_active) && <ParentSchoolOverview scope={scope} token={token} />}
 
     {loading&&<div role="status" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[0,1,2,3].map(item=><div key={item} className="h-36 animate-pulse rounded-xl border bg-muted/50"/>)}</div>}
     {error&&<Card className="border-destructive/40"><CardContent className="pt-6"><p role="alert" className="font-medium text-destructive">Dashboard figures could not be loaded.</p><p className="mt-1 text-sm text-muted-foreground">{error}</p></CardContent></Card>}

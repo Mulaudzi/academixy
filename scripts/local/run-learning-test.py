@@ -612,6 +612,7 @@ def acceptance(base, fixture, webhook_key, owner_workflows_only=False, guardian_
 def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("--browser-build", type=Path)
+    cli.add_argument("--write-test-roles", action="store_true", help="Exercise normal Test Role actions in the disposable school")
     cli.add_argument("--navigation", action="store_true", help="Run the workspace access profile in isolation")
     cli.add_argument("--navigation-transitions-only", action="store_true", help="Repeat only browser permission transitions")
     cli.add_argument("--navigation-test-roles-only", action="store_true", help="Repeat only Test Role browser checks")
@@ -623,6 +624,8 @@ def main():
     cli.add_argument("--portable-db", type=Path, help="Use the installed MariaDB bin directory with a fresh loopback data directory")
     cli.add_argument("--manifest", type=Path, help="Rehearse a specific canonical manifest on the disposable database")
     options = cli.parse_args()
+    if options.write_test_roles:
+        options.navigation = True
     password = secrets.token_hex(24)
     webhook_key = secrets.token_hex(32)
     name = "academixy-learning-" + secrets.token_hex(6)
@@ -676,7 +679,14 @@ readfile($root.'/index.html');
                 private_uploads = Path(temp) / "private-uploads"
                 private_uploads.mkdir()
                 settings["PRIVATE_UPLOAD_PATH"] = str(private_uploads)
-            (work/"api"/".env.local").write_text("".join(f"{k}={v}\n" for k,v in settings.items()))
+            def write_fixture_settings():
+                (work/"api"/".env.local").write_text("".join(f"{k}={v}\n" for k,v in settings.items()))
+
+            def set_role_writes(enabled):
+                settings["ACADEMIXY_SCHOOL_ROLE_TEST_WRITE_ENABLED"] = "true" if enabled else "false"
+                write_fixture_settings()
+
+            write_fixture_settings()
             time.sleep(1)
             fake_env = dict(env,APP_ENV="local")
             seed_command = ["php","scripts/local/learning-test-fixture.php"]
@@ -684,6 +694,8 @@ readfile($root.'/index.html');
                 seed_command.append("--upgrade-last")
             if options.navigation:
                 seed_command.append("--navigation")
+            if options.write_test_roles:
+                seed_command.append("--write-test-roles")
             seed = subprocess.run(seed_command,cwd=work,capture_output=True,text=True,env=fake_env)
             if seed.returncode: raise RuntimeError(seed.stderr.replace(password,"[redacted]"))
             fixture = json.loads(seed.stdout)
@@ -696,7 +708,10 @@ readfile($root.'/index.html');
                     base = f"http://127.0.0.1:{port}"
                     wait_for(lambda: urllib.request.urlopen(base+"/api/ping",timeout=1).status==200)
                     try:
-                        if options.navigation:
+                        if options.write_test_roles:
+                            from workspace_navigation_test import check_write_roles
+                            checks = check_write_roles(base, fixture, set_role_writes)
+                        elif options.navigation:
                             from workspace_navigation_test import check_navigation
                             checks = check_navigation(base, fixture, options.navigation_profiles_only)
                         else:
@@ -712,7 +727,7 @@ readfile($root.'/index.html');
                         report["migration_upgrade"] = {"prior":fixture["prior_migrations"],"added":fixture["migrations"]-fixture["prior_migrations"]}
                     if options.navigation and options.browser_build:
                         browser = subprocess.run(["node", str(ROOT/"scripts"/"local"/"workspace-navigation-browser.cjs")],
-                            input=json.dumps({"base":base,"tokens":fixture["tokens"],"access":checks["access"],
+                            input=json.dumps({"base":base,"tokens":fixture["tokens"],"access":checks["access"],"writeRoles":options.write_test_roles,
                                 "outsideSchool":fixture["profileSchools"][1],"outsideStudent":fixture["students"]["outsider"],"testOnly":options.navigation_test_roles_only,"transitionsOnly":options.navigation_transitions_only}), timeout=480, text=True, capture_output=True, env=env)
                         if browser.returncode: raise RuntimeError(browser.stderr)
                         report["browser"] = json.loads(browser.stdout)

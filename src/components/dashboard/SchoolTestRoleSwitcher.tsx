@@ -41,7 +41,7 @@ export function SchoolTestRoleSwitcher() {
       <DropdownMenuTrigger asChild><Button variant="outline" size="sm" disabled={busy}>Test role</Button></DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {roles.map(role => <DropdownMenuItem key={role} onSelect={() => void select(role)}>
-          {role === 'owner'
+          {role === 'owner' && !user?.school_test_workspace_enabled
             ? 'Owner preview (read only)'
             : roleConfigs[role].label}
         </DropdownMenuItem>)}

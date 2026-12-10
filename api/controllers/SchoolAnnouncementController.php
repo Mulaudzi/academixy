@@ -15,7 +15,7 @@ final class SchoolAnnouncementController
         header('Cache-Control: no-store');
         try {
             $db = getDB();
-            $actor = (new ClassLearningAccess($db))->actor($action === 'list');
+            $actor = (new ClassLearningAccess($db))->actor($action === 'list', allowTestWorkspace: true);
             $controller = new self($db);
             return match ($action) {
                 'list' => $controller->index($actor),
@@ -96,7 +96,7 @@ final class SchoolAnnouncementController
         $authority = $this->authority($actor);
         $school = (int)$actor['school_id'];
         $user = (int)$actor['user_id'];
-        $testView = isset($actor['school_role_test']);
+        $testView = isset($actor['school_role_test']) && !SchoolRoleTest::workspaceMode($actor);
         $publisher = !$testView && $this->canPublish($authority);
         [$recipient, $bindings] = $this->recipients($authority['role'], $user);
         $eligible = self::RELEASED." AND $recipient";

@@ -31,11 +31,14 @@ final class WorkspaceNavigation
         $school = (int)$actor['school_id'];
         $test = isset($actor['school_role_test']);
         $ownSession = !$test && !isset($actor['impersonated_by']) && !isset($actor['impersonation']);
-        $writable = !$test && ($actor['school_access_level'] ?? 'view') !== 'view';
+        $workspaceTest = SchoolRoleTest::workspaceMode($actor);
+        $writable = ($actor['school_access_level'] ?? 'view') !== 'view' && (!$test || $workspaceTest);
+        $write = static fn(string $method, string $path): bool =>
+            $writable && (!$test || SchoolRoleTest::allowsEndpoint($role, $method, $path, $workspaceTest));
         $custom = RBACMiddleware::schoolCustomPermissions($actor);
         $permission = fn(string $key): bool => RBACMiddleware::allowsPermission($actor, $key, $custom);
-        $read = static function (string $path, ?string $key = null) use ($permission, $role, $test, $profile): bool {
-            if ($test && !SchoolRoleTest::allowsEndpoint($role, 'GET', $path)) return false;
+        $read = static function (string $path, ?string $key = null) use ($permission, $role, $test, $workspaceTest, $profile): bool {
+            if ($test && !SchoolRoleTest::allowsEndpoint($role, 'GET', $path, $workspaceTest)) return false;
             $blocked = ProviderDisableGuard::blockedModule($path);
             if ($blocked !== null && !ProviderDisableGuard::allowsLocalCommunication('GET', trim($path, '/'))
                 && !($blocked === 'finance' && ($profile['finance_pilot'] ?? false)
@@ -58,7 +61,7 @@ final class WorkspaceNavigation
             if ($condition) $actions[] = $key;
         };
 
-        // The preview only grants the matching fixture's own concrete detail URL.
+        // Resolve the role's own record separately from directory access.
         $entity = SchoolRoleTest::profileEntity($role);
         $ownId = null;
         if ($entity !== null && $enabled($entity) && $read('/'.$entity, $entity.'.view')) {
@@ -74,6 +77,7 @@ final class WorkspaceNavigation
         }
         $resources['admissions'] = 'admissions';
         $resources['transport-vehicles'] = 'transport/vehicles';
+        $actionsByOperation = ['create'=>['POST',''], 'update'=>['PUT','/1'], 'delete'=>['DELETE','/1']];
         foreach ($resources as $page => $endpoint) {
             $key = match ($page) {
                 'health' => 'health',
@@ -84,11 +88,12 @@ final class WorkspaceNavigation
             if (!$visible) continue;
             if ($page !== 'transport-vehicles') $pages[] = '/dashboard/'.$page;
             $action('read:/'.$endpoint, true);
-            foreach (['create', 'update', 'delete'] as $operation) {
-                $action($operation.':/'.$endpoint, $writable && $permission($key.'.'.$operation) && !($page === 'admissions' && $operation === 'update'));
+            foreach ($actionsByOperation as $operation => [$method, $record]) {
+                $action($operation.':/'.$endpoint, $write($method, '/'.$endpoint.$record)
+                    && $permission($key.'.'.$operation) && !($page === 'admissions' && $operation === 'update'));
             }
             if (!in_array($page, self::DIRECTORIES, true)) continue;
-            if (!$test) $pages[] = "/dashboard/$page/:id";
+            if (!$test || $workspaceTest) $pages[] = "/dashboard/$page/:id";
             elseif ($entity === $page && $ownId && $read("/$page/$ownId", $key.'.view')) {
                 $pages[] = "/dashboard/$page/$ownId";
             }
@@ -106,15 +111,15 @@ final class WorkspaceNavigation
         }
 
         $allow('/dashboard/schools', $leader && $read('/schools', 'schools.view'));
-        $action('create:/schools', $writable && $permission('schools.create') && in_array($role, ['master','developer'], true));
-        $action('update:/schools', $writable && $business && $permission('schools.update'));
-        $action('delete:/schools', $writable && $role === 'developer' && $permission('schools.delete'));
-        $action('admissions:review', $writable && $leader && $permission('admissions.update'));
-        $action('exams:mark', $writable && $permission('grades.create') && $permission('exams.create'));
+        $action('create:/schools', $write('POST', '/schools') && $permission('schools.create') && in_array($role, ['master','developer'], true));
+        $action('update:/schools', $write('PUT', '/schools/1') && $business && $permission('schools.update'));
+        $action('delete:/schools', $write('DELETE', '/schools/1') && $role === 'developer' && $permission('schools.delete'));
+        $action('admissions:review', $write('PUT', '/admissions/1/status') && $leader && $permission('admissions.update'));
+        $action('exams:mark', $write('POST', '/exams/1/marks') && $permission('grades.create') && $permission('exams.create'));
         $allow('/dashboard/school-groups', $business && $read('/school-groups'));
-        $action('create:/school-groups', $writable && $business);
-        $action('update:/school-groups', $writable && $business);
-        $action('delete:/school-groups', $writable && $role === 'developer');
+        $action('create:/school-groups', $write('POST', '/school-groups') && $business);
+        $action('update:/school-groups', $write('PUT', '/school-groups/1') && $business);
+        $action('delete:/school-groups', $write('DELETE', '/school-groups/1') && $role === 'developer');
         foreach (['reports'=>'school', 'subscriptions'=>'plans', 'customers'=>'customers',
             'analytics'=>'growth', 'analytics/revenue'=>'revenue', 'analytics/growth'=>'growth', 'analytics/health'=>'health'] as $page => $kind) {
             $allowed = $ownSession && $read('/reports/workspace') && WorkspaceReportsController::allowsReportRole($role, $kind);
@@ -127,11 +132,11 @@ final class WorkspaceNavigation
         $action('settings:users', !$test && $leader && $permission('users.view'));
         $action('settings:roles', !$test && $leader && $permission('users.view'));
         $action('settings:security', !$test && $leader && $permission('settings.view'));
-        $action('settings:write', $writable && $permission('settings.update'));
-        $action('settings:users-create', $writable && $leader && $permission('users.create'));
-        $action('settings:roles-write', $writable && $leader && $permission('users.edit'));
-        $allow('/dashboard/people-import', $writable && $leader && $permission('settings.update'));
-        $allow('/dashboard/roster-onboarding', $writable && in_array($role, ['owner','master','admin'], true)
+        $action('settings:write', (!$test && $writable) && $permission('settings.update'));
+        $action('settings:users-create', (!$test && $writable) && $leader && $permission('users.create'));
+        $action('settings:roles-write', (!$test && $writable) && $leader && $permission('users.edit'));
+        $allow('/dashboard/people-import', (!$test && $writable) && $leader && $permission('settings.update'));
+        $allow('/dashboard/roster-onboarding', (!$test && $writable) && in_array($role, ['owner','master','admin'], true)
             && $permission('settings.update') && $permission('students.create') && $permission('students.update')
             && $permission('parents.create') && $permission('parents.update') && $permission('classes.create')
             && $permission('classes.update') && getenv('ROSTER_IMPORT_ENABLED') === '1'
@@ -140,20 +145,20 @@ final class WorkspaceNavigation
         $allow('/dashboard/school-inbox', $read('/school-announcements'));
         $allow('/dashboard/notifications', $read('/notifications'));
         $allow('/communications/onboarding', $read('/tutorials/progress'));
-        $action('notifications:write', $writable);
-        $action('tutorials:write', !$test);
+        $action('notifications:write', $write('POST', '/notifications/read-all'));
+        $action('tutorials:write', !$test || $write('PUT', '/tutorials/progress'));
         $action('chat:read', $read('/chat/threads', 'chat.view'));
-        $action('chat:send', $writable && $permission('chat.send'));
+        $action('chat:send', (!$test && $writable) && $permission('chat.send'));
         $action('dashboard:summary', $read('/reports/core', 'reports.view'));
         $action('library:loans', $read('/library/issues', 'library.view'));
-        $action('library:issue', $writable && $permission('library.issue') && $permission('library.create'));
-        $action('library:return', $writable && $permission('library.return') && $permission('library.create'));
-        $action('assignment:details', !$test && $permission('assignments.view'));
-        $action('assignment:submit', $writable && $permission('assignments.submit'));
-        $action('assignment:grade', $writable && $permission('assignments.grade'));
-        $action('inbox:guardian', ($role === 'parent' || (!$test && in_array($role, ['owner','master','admin'], true)))
+        $action('library:issue', $write('POST', '/library/issue') && $permission('library.issue') && $permission('library.create'));
+        $action('library:return', $write('POST', '/library/return/1') && $permission('library.return') && $permission('library.create'));
+        $action('assignment:details', $read('/assignments/1', 'assignments.view'));
+        $action('assignment:submit', $write('POST', '/assignments/1/submit') && $permission('assignments.submit'));
+        $action('assignment:grade', $write('POST', '/assignments/submissions/1/grade') && $permission('assignments.grade'));
+        $action('inbox:guardian', ($role === 'parent' || ((!$test || $workspaceTest) && in_array($role, ['owner','master','admin'], true)))
             && $read('/guardian-requests'));
-        $action('inbox:slips', !$test && in_array($role, ['owner','master','admin','teacher','parent'], true));
+        $action('inbox:slips', $read('/school-notices') && in_array($role, ['owner','master','admin','teacher','parent'], true));
 
         $delivery = $read('/communication/delivery-status', 'communication.view');
         $allow('/communications', $delivery);
@@ -169,7 +174,7 @@ final class WorkspaceNavigation
         $allow('/dashboard/notification-logs', $read('/logs/sms', 'communication.view') && $read('/logs/email', 'communication.view'));
         foreach (['contacts.manage', 'campaigns.manage', 'campaigns.send', 'templates.create', 'templates.update',
             'templates.delete', 'uploads.create', 'uploads.delete', 'credits.settle'] as $key) {
-            $action($key, $writable && $permission($key));
+            $action($key, (!$test && $writable) && $permission($key));
         }
         $learning = $ownSession && $permission('rooms.view');
         $allow('/dashboard/classroom', $learning);

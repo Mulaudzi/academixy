@@ -45,7 +45,7 @@ class AuthMiddleware {
             }
         }
         $schoolId = (int)($payload['school_id'] ?? 0);
-        $payload['school_access_level'] = isset($payload['school_role_test']) ? 'view' : 'full';
+        $payload['school_access_level'] = isset($payload['school_role_test']) && !SchoolRoleTest::workspaceMode($payload) ? 'view' : 'full';
         if ($schoolId !== (int)$account['school_id']) {
             $school = self::schoolAuthority((int)$payload['user_id'], $schoolId);
             if (!$school) self::unauthorized('School membership is no longer active');

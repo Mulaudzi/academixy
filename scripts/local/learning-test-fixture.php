@@ -90,6 +90,9 @@ foreach ($people as $handle=>[$role,$schoolId,$name]) {
             ->execute([$proof['issuer'],$proof['sub'],$id]);
     }
     $tokens[$handle] = AuthMiddleware::generateToken($id,$email,$role,$schoolId,$proof);
+    if ($handle === 'owner' && in_array('--write-test-roles', $argv, true)) {
+        $tokens['testRoleRevocationOwner'] = AuthMiddleware::generateToken($id,$email,$role,$schoolId,$proof);
+    }
 }
 // The owner's primary school is authoritative even without a duplicate membership row.
 $db->prepare("INSERT INTO user_school_access (user_id,school_id,role_in_school,access_level) VALUES (?,?,'owner','view')")
@@ -112,6 +115,7 @@ $governance = in_array('20261204_school_governance', array_column(CanonicalMigra
 $profileSchools = [$school,$outside];
 
 $testRoleProfiles = [];
+$writeRoleFixture = [];
 foreach (['owner','master','admin','developer','teacher','staff','driver','student','parent'] as $role) {
     $profileCode = substr(bin2hex(random_bytes(7)),0,13);
     $id = insert($db, "INSERT INTO users (first_name,last_name,email,password,user_code,school_id,status) VALUES (?,?,?,?,?,?,'active')",
@@ -169,6 +173,27 @@ if ($guardianRequests) {
     insert($db, "INSERT INTO student_parents (student_id,parent_id,relation) VALUES (?,?,'guardian')",
         [$students['outsider'],$outsideGuardian]);
 }
+if (in_array('--write-test-roles', $argv, true)) {
+    $entry = function (string $role, string $table) use ($db, $testRoleProfiles, $school): int {
+        $row = $db->prepare("SELECT p.id FROM $table p JOIN users u ON u.id=p.user_id WHERE u.user_code=? AND p.school_id=?");
+        $row->execute([$testRoleProfiles[$role],$school]);
+        return (int)$row->fetchColumn();
+    };
+    $previewStudent = $entry('student','students');
+    $db->prepare("UPDATE students SET class_id=?,student_code='testlearner01' WHERE id=?")->execute([$class,$previewStudent]);
+    $previewTeacher = $entry('teacher','teachers');
+    insert($db, 'INSERT INTO teacher_classes(teacher_id,class_id,subject_id) VALUES (?,?,?)', [$previewTeacher,$class,$subject]);
+    insert($db, "INSERT INTO student_parents(student_id,parent_id,relation) VALUES (?,?,'guardian')", [$previewStudent,$entry('parent','parents')]);
+    $driver = insert($db, "INSERT INTO drivers (user_id,school_id,license_number,license_expiry_date,emergency_contact_name,emergency_contact_phone)
+        SELECT id,school_id,'QA1','2035-01-01','Fixture Contact','0000000000' FROM users WHERE user_code=?", [$testRoleProfiles['driver']]);
+    $otherDriver = insert($db, 'INSERT INTO drivers (user_id,school_id,license_number,license_expiry_date,emergency_contact_name,emergency_contact_phone)
+        VALUES (?,?,?,?,?,?)', [$ids['navigationDriver'],$school,'QA2','2035-01-01','Fixture Contact','0000000000']);
+    $assignment = insert($db, "INSERT INTO assignments (school_id,subject_id,class_id,teacher_id,title,due_date,total_marks,status,assignment_code)
+        VALUES (?,?,?,?,?,'2035-01-01',100,'published','testassign001')", [$school,$subject,$class,$previewTeacher,'Test-role assignment']);
+    $db->prepare("INSERT INTO user_school_access (user_id,school_id,role_in_school,access_level) VALUES (?,?,'student','view')")
+        ->execute([$ids['peer'],$outside]);
+    $writeRoleFixture = compact('previewStudent','driver','otherDriver','assignment');
+}
 $announcementGroups = [];
 if ($announcementTargeting || $guardianRequests) {
     $db->prepare("UPDATE students SET grade='Grade 6' WHERE id IN (?,?)")->execute([$students['learner'],$students['outsider']]);
@@ -191,4 +216,4 @@ if ($announcementTargeting || $guardianRequests) {
         $announcementGroups = ['local'=>$group,'outside'=>$outsideGroup];
     }
 }
-echo json_encode(compact('tokens','governance','governanceAdminCode','guardianRequests','testRoleProfiles','profileSchools','class','code','students','teacher','subject','schoolNotices','studentCodes','announcementTargeting','announcementGroups')+['migrations'=>count($first),'prior_migrations'=>$priorCount], JSON_THROW_ON_ERROR);
+echo json_encode(compact('tokens','governance','governanceAdminCode','guardianRequests','testRoleProfiles','writeRoleFixture','profileSchools','class','code','students','teacher','subject','schoolNotices','studentCodes','announcementTargeting','announcementGroups')+['migrations'=>count($first),'prior_migrations'=>$priorCount], JSON_THROW_ON_ERROR);

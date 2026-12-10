@@ -303,7 +303,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         {/* Page Content */}
         <main className="p-4 lg:p-6">
           {user?.school_test_role_active && <p role="status" className="mb-4 rounded-md border bg-muted p-3 text-sm">
-            Read-only school test role · {roleConfigs[user.role].label}
+            {user.school_test_workspace_active ? 'School test role' : 'Read-only school test role'} · {roleConfigs[user.role].label}
+            {user.school_test_workspace_active && ' · Changes save in this test school.'}
           </p>}
           {location.state?.workspaceAccessDenied && <p role="alert" className="mb-4 rounded-md border bg-muted p-3 text-sm">Your current school role cannot open that page.</p>}
           {children}

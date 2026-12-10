@@ -32,7 +32,7 @@ export function TutorialProvider({children}: {children: ReactNode}) {
   const [progressReady, setProgressReady] = useState(false);
   const [saveWarning, setSaveWarning] = useState(false);
   const userId = user?.id;
-  const isTestRole = user?.school_test_role_active === true;
+  const isReadOnlyTestRole = user?.school_test_role_active === true && user.school_test_workspace_active !== true;
   const schoolType = user?.school_type;
   const available = useMemo(() => tutorialsForRole(currentViewRole,schoolType), [currentViewRole,schoolType]);
   const tutorial = state ? tutorialById(state.tutorialId,currentViewRole,schoolType) : null;
@@ -41,13 +41,13 @@ export function TutorialProvider({children}: {children: ReactNode}) {
   const step = position >= 0 && state && tutorial ? tutorial.steps[state.step] : null;
 
   const persist = useCallback((item: Tutorial, index: number, status: 'active'|'completed'|'skipped') => {
-    if (isTestRole) return;
+    if (isReadOnlyTestRole) return;
     setSaveWarning(false);
     void api.saveTutorialProgress({tutorial_key:item.key,step:index,status}).catch(() => setSaveWarning(true));
-  }, [isTestRole]);
+  }, [isReadOnlyTestRole]);
 
   useEffect(() => {
-    if (isLoading || !userId || isTestRole) return;
+    if (isLoading || !userId || isReadOnlyTestRole) return;
     let current = true;
     setProgressReady(false);
     setInvite(null);
@@ -64,7 +64,7 @@ export function TutorialProvider({children}: {children: ReactNode}) {
       setProgressReady(true);
     }).catch(() => { if (current) { setProgressReady(true); setSaveWarning(true); } });
     return () => { current = false; };
-  }, [available,currentSchoolId,currentViewRole,isLoading,isTestRole,userId]);
+  }, [available,currentSchoolId,currentViewRole,isLoading,isReadOnlyTestRole,userId]);
 
   useEffect(() => {
     if (state && !isLoading && (!user || !tutorial || position < 0 || state.userId !== user.id
@@ -109,7 +109,7 @@ export function TutorialProvider({children}: {children: ReactNode}) {
 
   return <TutorialContext.Provider value={{ active:state,start,close }}>
     {children}
-    {!isLoading && !isTestRole && progressReady && introAvailable && !state &&
+    {!isLoading && !user?.school_test_role_active && progressReady && introAvailable && !state &&
       <Dialog open onOpenChange={open => { if (!open) skipInvite(); }}>
         <DialogContent>
           <DialogHeader>
