@@ -1,11 +1,11 @@
 <?php
-require_once __DIR__.'/../middleware/RBACMiddleware.php';require_once __DIR__.'/../services/ApiResponse.php';
+require_once __DIR__.'/../middleware/RBACMiddleware.php';require_once __DIR__.'/../services/ApiResponse.php';require_once __DIR__.'/../services/ActivityLogPresentation.php';
 class CoreReportsController {
     public function activity($params=[]) {
         $user=AuthMiddleware::authenticate();$db=getDB();$page=max(1,(int)($params['page']??1));$limit=max(1,min(100,(int)($params['limit']??50)));$offset=($page-1)*$limit;
-        $sql="SELECT a.id,a.action,a.entity_type,a.entity_id,a.created_at,CONCAT(u.first_name,' ',u.last_name) AS user_name FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id WHERE (a.school_id=? OR (a.school_id IS NULL AND u.school_id=?))";$args=[$user['school_id'],$user['school_id']];
+        $sql="SELECT a.id,a.action,a.action_type,a.details,a.description,a.old_values,a.entity_type,a.entity_id,a.created_at,CONCAT(u.first_name,' ',u.last_name) AS user_name FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id WHERE (a.school_id=? OR (a.school_id IS NULL AND u.school_id=?))";$args=[$user['school_id'],$user['school_id']];
         if(!in_array($user['role'],['admin','master','owner','developer'],true)){$sql.=' AND a.user_id=?';$args[]=$user['user_id'];}
-        $q=$db->prepare($sql." ORDER BY a.created_at DESC,a.id DESC LIMIT {$limit} OFFSET {$offset}");$q->execute($args);return ApiResponse::success($q->fetchAll());
+        $q=$db->prepare($sql." ORDER BY a.created_at DESC,a.id DESC LIMIT {$limit} OFFSET {$offset}");$q->execute($args);return ApiResponse::success(array_map('presentActivityLog',$q->fetchAll()));
     }
     public function verification() {
         RBACMiddleware::requireRole([ROLE_DEVELOPER]);
