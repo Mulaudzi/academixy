@@ -18,6 +18,7 @@ final class SchoolRoleTest
     private const WORKSPACE_ENDPOINTS = [
         'GET'=>[
             '/(?:tasks/assignees|guardian-requests|school-notices|library/(?:issues|borrowers)|dashboard/activity)',
+            '/imports/(?:students|teachers|staff|drivers)/operations/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}',
             '/export/(?:students|teachers|parents|staff|classes|subjects|grades|exams|assignments|attendance|library|events|transport|health-records|discipline|alumni)/(?:csv|pdf)',
             '/(?:students/'.self::RECORD.'/parents|parents/'.self::RECORD.'/associations|events/'.self::RECORD.'/associations)',
             '/attendance/class/'.self::RECORD,
@@ -28,6 +29,7 @@ final class SchoolRoleTest
         ],
         'POST'=>[
             '/(?:attendance/bulk|transport/assign|library/issue|notifications/read-all|school-notices|school-announcements|guardian-requests)',
+            '/imports/(?:students|teachers|staff|drivers)/(?:preview|commit)',
             '/(?:exams/'.self::RECORD.'/marks|assignments/'.self::RECORD.'/submit|assignments/submissions/'.self::RECORD.'/grade)',
             '/(?:library/return/'.self::RECORD.'|notifications/'.self::RECORD.'/read|drivers/'.self::RECORD.'/incidents)',
             '/(?:admissions/'.self::RECORD.'/enroll|parents/'.self::RECORD.'/link-student)',
