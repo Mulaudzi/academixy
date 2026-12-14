@@ -83,6 +83,12 @@ final class SchoolRoleTest
 
     public static function allowsEndpoint(string $role, string $method, string $path, bool $workspace = false): bool
     {
+        if ($workspace && $role === 'driver') {
+            if ($method === 'POST' && ($path === '/uploads/file' || preg_match('~\A/drivers/[1-9][0-9]{0,9}/documents\z~', $path))) return true;
+            if ($method === 'GET' && ($path === '/uploads/user'
+                || preg_match('~\A/uploads/(?:entity/driver|download)/[1-9][0-9]{0,9}\z~', $path)
+                || preg_match('~\A/uploads/operations/[a-f0-9-]{36}\z~i', $path))) return true;
+        }
         if ($workspace && self::allowsWorkspaceEndpoint($method, $path)) return true;
         if ($method !== 'GET') return false;
         if (in_array($path, self::READS, true)) return true;

@@ -227,6 +227,34 @@ class UploadPathService {
         return $name . '_' . bin2hex(random_bytes(16)) . ($extension !== '' ? '.' . $extension : '');
     }
 
+
+    public static function detectUploadedMime(string $path): ?string {
+        if (class_exists('finfo')) {
+            $mime = (new finfo(FILEINFO_MIME_TYPE))->file($path);
+            return is_string($mime) ? $mime : null;
+        }
+
+        // Some hosts omit Fileinfo. Only admit formats whose bytes can be
+        // recognized here. Private files are served as attachments.
+        $image = @getimagesize($path);
+        if (in_array($image['mime'] ?? null, ['image/png','image/jpeg','image/gif','image/webp'], true)) {
+            return $image['mime'];
+        }
+        $stream = @fopen($path, 'rb');
+        if (!$stream) return null;
+        try {
+            $header = fread($stream, 16);
+            if (!is_string($header) || !preg_match('/\A%PDF-[12]\.[0-9](?:\r|\n)/', $header)) return null;
+            $size = fstat($stream)['size'] ?? 0;
+            if (fseek($stream, max(0, $size - 1024)) !== 0) return null;
+            $tail = stream_get_contents($stream);
+            return is_string($tail) && preg_match('/%%EOF[\x09\x0A\x0C\x0D\x20]*\z/', $tail)
+                ? 'application/pdf' : null;
+        } finally {
+            fclose($stream);
+        }
+    }
+
     /**
      * Validate file before upload
      */

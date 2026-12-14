@@ -26,7 +26,7 @@ class UploadReplayService {
     private function describe(array $file):array {
         $valid=($file['error']??null)===UPLOAD_ERR_OK&&is_string($file['tmp_name']??null)&&is_uploaded_file($file['tmp_name']);
         return ['name'=>is_string($file['name']??null)?$file['name']:null,'size'=>is_int($file['size']??null)?$file['size']:null,'error'=>$file['error']??null,
-            'sha256'=>$valid?hash_file('sha256',$file['tmp_name']):null,'mime'=>$valid?(new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']):null];
+            'sha256'=>$valid?hash_file('sha256',$file['tmp_name']):null,'mime'=>$valid?UploadPathService::detectUploadedMime($file['tmp_name']):null];
     }
     private function update(string $state='IN_PROGRESS'):void {
         $q=$this->db->prepare('UPDATE upload_replay_receipts SET state=?,response_json=? WHERE id=? AND state=\'IN_PROGRESS\'');

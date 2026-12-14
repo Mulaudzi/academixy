@@ -472,7 +472,7 @@ def acceptance(base, fixture, webhook_key, owner_workflows_only=False, guardian_
             fields = {"announcement": json.dumps(post)}
             upload(endpoint, 201, "facilitator", fields)
             upload(endpoint, 200, "facilitator", fields)
-            upload(endpoint, 409, "facilitator", fields, binary=pdf+b"changed")
+            upload(endpoint, 409, "facilitator", fields, binary=pdf.replace(b"%PDF-1.4", b"%PDF-1.5", 1))
             path = endpoint+"/"+post["notice_code"]
             req(path+"/attachment", 401)
             req(path+"/acknowledge", 401, body={})

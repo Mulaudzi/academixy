@@ -194,7 +194,7 @@ class UploadController {
         try {
             $ownsTransaction = !$this->db->inTransaction();
             if (($file['error'] ?? null) !== UPLOAD_ERR_OK || !is_string($file['name'] ?? null) || !is_string($file['tmp_name'] ?? null) || !is_int($file['size'] ?? null) || $file['size'] < 0 || !is_uploaded_file($file['tmp_name'])) return $failure('No file uploaded or upload error', 400);
-            $mime = (new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
+            $mime = UploadPathService::detectUploadedMime($file['tmp_name']);
             if (!is_string($mime)) return $failure('File type could not be determined', 400);
             $errors = $this->pathService->validateFile($file['name'], $file['size'], $mime);
             if ($errors) return $failure(implode(', ', $errors), 400);

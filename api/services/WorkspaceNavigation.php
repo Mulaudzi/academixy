@@ -169,13 +169,14 @@ final class WorkspaceNavigation
         $canReadUploads = $read('/uploads/user', 'uploads.view');
         $allow('/communications/files', $canReadUploads);
         $action('uploads:read', $canReadUploads);
+        $action('uploads.create', (!$test || $role === 'driver') && $write('POST', '/uploads/file') && $permission('uploads.create'));
         $allow('/communications/credits', $read('/credits/balance', 'credits.view'));
         $allow('/communications/profile-setup', !$test && $leader && $permission('settings.view'));
         $allow('/dashboard/templates', $read('/templates', 'templates.view'));
         $allow('/dashboard/bulk-messaging', $delivery);
         $allow('/dashboard/notification-logs', $read('/logs/sms', 'communication.view') && $read('/logs/email', 'communication.view'));
         foreach (['contacts.manage', 'campaigns.manage', 'campaigns.send', 'templates.create', 'templates.update',
-            'templates.delete', 'uploads.create', 'uploads.delete', 'credits.settle'] as $key) {
+            'templates.delete', 'uploads.delete', 'credits.settle'] as $key) {
             $action($key, (!$test && $writable) && $permission($key));
         }
         $learning = $ownSession && $permission('rooms.view');

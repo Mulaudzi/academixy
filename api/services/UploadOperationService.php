@@ -79,8 +79,9 @@ class UploadOperationService {
             $this->trace('entered');
             // A malformed retry must not overwrite or misclassify an already observed identity.
             if(($file['error']??null)!==UPLOAD_ERR_OK||!is_string($file['name']??null)||!is_string($file['tmp_name']??null)||!is_int($file['size']??null)||$file['size']<0||!is_uploaded_file($file['tmp_name']))return $this->result($key,'OUTCOME_UNKNOWN',422,'Upload payload is incomplete; check the operation status');
-            $mime=(new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);$content=hash_file('sha256',$file['tmp_name']);
-            if(!is_string($mime)||!is_string($content)||filesize($file['tmp_name'])!==$file['size'])throw new RuntimeException('Unconfirmed incoming bytes');
+            $mime=UploadPathService::detectUploadedMime($file['tmp_name']);$content=hash_file('sha256',$file['tmp_name']);
+            if($mime===null)return $this->result($key,'OUTCOME_UNKNOWN',422,'File type could not be identified; use a PDF or supported image');
+            if(!is_string($content)||filesize($file['tmp_name'])!==$file['size'])throw new RuntimeException('Unconfirmed incoming bytes');
             $request=['kind'=>self::KIND,'actor_user_id'=>(int)$actor['user_id'],'school_id'=>(int)$actor['school_id'],'entity_type'=>(string)($params['entity_type']??'user'),'entity_id'=>(int)($params['entity_id']??$actor['user_id']),'file_category'=>(string)($params['file_category']??'document'),'access_level'=>(string)($params['access_level']??'private'),'file_name'=>$file['name'],'file_size'=>$file['size'],'mime_type'=>$mime,'content_sha256'=>$content];
             $json=json_encode($request,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);$hash=hash('sha256',$json);
             // Serialize a single identity before INSERT takes actor FK locks. Otherwise a
