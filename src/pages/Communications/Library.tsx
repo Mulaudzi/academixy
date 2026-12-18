@@ -192,8 +192,8 @@ function DigitalLibrary({ scope, token, readOnly }: { scope: string; token: stri
     </form>}
 
     <Dialog open={preview !== null} onOpenChange={open => { if (!open) setPreview(null); }}>
-      <DialogContent className="max-w-3xl">
-        <DialogHeader><DialogTitle>{preview?.title}</DialogTitle><DialogDescription>PDF preview</DialogDescription></DialogHeader>
+      <DialogContent className="max-h-[calc(100dvh-1rem)] max-w-3xl grid-rows-[auto_minmax(0,1fr)] p-4 sm:p-6">
+        <DialogHeader className="min-w-0 break-words pr-8"><DialogTitle>{preview?.title}</DialogTitle><DialogDescription>Scroll to read all pages.</DialogDescription></DialogHeader>
         {preview && <LibraryPdfPreview key={preview.id} file={preview.file} />}
       </DialogContent>
     </Dialog>
