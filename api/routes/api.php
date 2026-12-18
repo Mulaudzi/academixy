@@ -74,6 +74,17 @@ function handleRoute($method, $uri, $params) {
     ModuleScope::enforce($method, $uri, $params);
     ApplicationContractScope::enforce($method, $uri);
     if (!empty($GLOBALS['REQUEST_JSON_INVALID'])) ModuleScope::deny('Invalid JSON object',400);
+    if (preg_match('~^imports/(classes|subjects)/(preview|commit|operations/([a-f0-9-]{36}))$~D', $uri, $import)
+        && $method === (isset($import[3]) ? 'GET' : 'POST')) {
+        RBACMiddleware::requireSchoolPermission($import[1].'.create', true);
+        require_once __DIR__.'/../controllers/PeopleImportController.php';
+        $controller = new PeopleImportController();
+        return match ($import[2]) {
+            'preview' => $controller->preview($import[1], $params),
+            'commit' => $controller->commit($import[1], $params),
+            default => $controller->status($import[1], $import[3]),
+        };
+    }
     if ($uri === 'school-announcements' && in_array($method, ['GET','POST'], true)) {
         require_once __DIR__.'/../controllers/SchoolAnnouncementController.php';
         return SchoolAnnouncementController::dispatch($method === 'GET' ? 'list' : 'publish', $params);
