@@ -1,4 +1,39 @@
-import { defineConfig } from "vite";
+import { defineConfig, runnerImport, type Plugin } from "vite";
+import { createElement, type ComponentType } from 'react'
+import { renderToString } from 'react-dom/server'
+
+// Publish a separate, readable document only for the public root.
+function landingDocument(): Plugin {
+  return {
+    name: 'academixy-landing-document',
+    enforce: 'post',
+    configurePreviewServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        if (req.url === '/') req.url = '/landing.html'
+        next()
+      })
+    },
+    async generateBundle(_, bundle) {
+      const entry = bundle['index.html']
+      if (!entry || entry.type !== 'asset') this.error('Missing Academixy entry')
+      const { module } = await runnerImport<{ default: ComponentType }>(
+        path.resolve(import.meta.dirname, 'src/campus/public/Landing.tsx'), {configFile:false}
+      )
+      const page = renderToString(createElement(module.default))
+      const title = 'Academixy | One online campus for your whole school'
+      const description = 'Run learning, attendance, reports, parent access and school operations from one online campus built for South African schools.'
+      const source = String(entry.source)
+        .replace('</title>', '</title><link rel="preload" as="font" type="font/woff2" crossorigin href="/excellence/inter-latin-700-normal.woff2"><link rel="preload" as="font" type="font/woff2" crossorigin href="/excellence/inter-latin-400-normal.woff2">')
+        .replaceAll('Academixy - One online campus',title)
+        .replace('One online campus for students, teachers, parents and the school office.',description)
+        .replace('Explore a school day on Academixy.',description)
+        .replace('<div id="root"></div>', () => '<div id="root">'+page+'</div>')
+      if (!source.includes('ax-home')) this.error('Missing landing content')
+      this.emitFile({type:'asset',fileName:'landing.html',source})
+    }
+  }
+}
+
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 
@@ -59,7 +94,7 @@ export default defineConfig({
       },
     },
   },
-  plugins: [react(), blockPrivatePaths()],
+  plugins: [react(), blockPrivatePaths(), landingDocument()],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),

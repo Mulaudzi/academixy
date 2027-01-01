@@ -1,0 +1,115 @@
+body:has(.oc){margin:0;background:white}
+.oc{--pine:#073825;--mint:#d6f5e3;--green:#1fb75e;--gold:#e4a830;background:white;color:#11251c;font:500 17px/1.45 Arial,sans-serif;color-scheme:light;text-align:left}
+.oc *{box-sizing:border-box}
+.oc img{display:block;max-width:100%}
+.oc :is(h1,h2,h3,p){margin:0 0 1em}
+.oc :is(h1,h2,h3){font-weight:900;color:inherit;line-height:1.04;letter-spacing:-.045em;text-wrap:balance}
+.oc h1{font-size:clamp(48px,5.65vw,86px);max-width:10ch;margin-bottom:.25em}
+.oc h2{font-size:clamp(32px,3vw,52px);margin-bottom:.75em}
+.oc h3{font-size:clamp(24px,2vw,36px)}
+.oc a{color:inherit;text-decoration:none;font-weight:bold}
+.oc a:hover{text-decoration:underline}
+.oc button,.oc .ocGo,.oc input{display:inline-block;padding:11px 16px;border-radius:12px;color:inherit;background:white;border:1px solid #9fb4aa;font:700 16px/1.3 Arial,sans-serif;cursor:pointer;text-align:center}
+.oc :focus-visible{outline:3px solid #165fd1;outline-offset:3px}
+.oc button:hover{box-shadow:0 3px 0 #08382044}
+.oc .ocGo,.oc .ocScene button{background:var(--pine);color:white;border:none;padding:16px 22px}
+.oc button[aria-pressed=true]{outline:3px solid var(--pine);outline-offset:-3px}
+.oc button[aria-pressed=true]:after{content:' \2713'}
+.oc .ocWrap,.ocPhoto h2{width:min(89%,1280px);margin:auto;padding:clamp(48px,5vw,88px) 0}
+.oc header,.ocHero{background:var(--mint)}
+.oc nav.ocWrap,.oc footer div,.ocLogo{display:flex;align-items:center;gap:2vw;font-size:15px}
+.oc nav.ocWrap{padding:20px 0}
+.oc .ocLogo{gap:8px;font-size:22px;letter-spacing:-.6px;margin-right:auto;line-height:1.1}
+.ocLogo img{width:45px;border-radius:10px}
+.ocLogo small{display:block;font-size:11px;letter-spacing:0}
+.oc nav a:last-child,#start button{border-radius:10px;background:var(--pine);color:white;padding:11px 18px}
+.ocSplit{display:grid;grid-template-columns:40% 58%;gap:2%;align-items:center}
+.ocRoles{margin:12px 0 24px;display:grid;grid-template-columns:1fr 1fr;gap:8px;max-width:350px}
+.ocRoles button[aria-pressed=true]{background:var(--pine);color:white}
+.ocStage aside{position:absolute;top:94%;left:0;width:100%;padding:10px;background:white;border-radius:14px;z-index:4;font-size:15px;box-shadow:0 6px 24px #082c2422}
+.oc .ocStage aside button{position:static;transform:none;width:auto;height:auto;padding:5px;display:inline-block;text-decoration:underline;font-size:14px}
+.ocStage:has(aside){margin-bottom:130px}
+.ocStage{width:100%;aspect-ratio:1110/930;position:relative}
+.ocStage :is(img,canvas){position:absolute;inset:0;width:100%;height:100%;transition:opacity .3s}
+.ocStage canvas{opacity:0}
+.ocStage:has(canvas[style*="opacity: 1"]) .ocPart{opacity:0!important}
+.oc .ocStage>button{position:absolute;transform:translate(-50%,-50%);height:14%;width:16%;padding:0;background:transparent;border:none;display:grid;place-items:center}
+.ocStage button span{position:absolute;bottom:70%;padding:.28em .55em;background:#fff;color:var(--pine);font-size:clamp(10px,1.1vw,15px);white-space:nowrap;border-radius:6px;box-shadow:0 2px 6px #082c2444}
+.ocStage button:hover span,.ocStage button:focus-visible span{background:#ffda7b;z-index:3}
+.ocHidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.ocDay,.ocPlans,.ocMark .ocWrap>div,.ocBook .ocWrap>div{display:grid;grid-template-columns:repeat(6,1fr);gap:14px}
+.ocDay button{background:#ffdfc0;border:none;padding:10px 3px;position:relative}
+.ocDay button:after,.ocBook button:after{position:absolute;top:8px;right:8px}
+.ocDay button:nth-child(2){background:#fff2c3}
+.ocDay button:nth-child(3){background:#d9e6ff}
+.ocDay button:nth-child(4){background:#efe1ff}
+.ocDay button:nth-child(5){background:#dbf6ed}
+.ocDay button:last-child{background:#fbdfe6}
+.ocDay img,.ocBook img,.ocMark img{width:100%;height:clamp(68px,8vw,135px);object-fit:contain;margin:6px auto}
+.oc #day .ocWrap>button{margin:12px 0}
+.ocScene{min-height:300px;padding:5%;display:grid;align-items:center;grid-template-columns:55% 42%;gap:3%;background:#ffdfc0;border-radius:24px}
+.ocScene output{display:block;overflow-wrap:anywhere;margin-top:10px}
+.ocExample{background:white;border-radius:20px;padding:20px;text-align:center}
+.ocExample img{height:150px;margin:auto;object-fit:contain}
+.oc progress{width:100%;accent-color:#08703d}
+.ocMark,.oc footer{background:var(--pine);color:white}
+.ocMark .ocWrap>div,.ocBook .ocWrap>div{grid-template-columns:repeat(4,1fr)}
+.ocMark .ocWrap>div>div{background:white;padding:16px;border-radius:18px;color:var(--pine);text-align:center}
+.ocMark span{display:block;width:max-content;background:#ffdf97;padding:4px 14px;border-radius:30px;font-weight:bold;margin:8px auto}
+.ocMark small{display:block;margin-top:14px}
+@media(prefers-reduced-motion:no-preference){
+.ocPlayed span{animation:ocFly .85s backwards}
+@keyframes ocFly{from{opacity:0;transform:translate(-80%,0)}to{opacity:1;transform:none}}
+}
+.ocBook{background:#fff4d8;text-align:center}
+.ocBook .ocWrap>div{background:white;border:10px solid #077844;border-radius:26px;padding:1.5%;position:relative}
+.ocBook .ocWrap>div:before{content:'';position:absolute;left:50%;height:100%;border-left:2px solid #eee1c8}
+.ocBook button{position:relative;border:none;padding:6px}
+.ocBook p{margin:22px 0 0}
+.ocPhoto img{width:100%;height:auto}
+.ocBrand{background:#e8f2ec}
+.ocBrand button{margin:4px 8px 16px 0;padding:8px;position:relative;vertical-align:top}
+.ocBrand button:after{position:absolute;right:4px;bottom:4px}
+.ocBrand button img{width:58px}
+.oc label{display:block;font-weight:bold}
+.oc input{width:100%;max-width:380px;display:block;margin:6px 0 14px;text-align:left;cursor:auto;font-weight:400}
+.ocScreen{border:12px solid #16261f;border-left:clamp(42px,6vw,100px) solid;border-radius:18px 18px 4px 4px;background:white;padding:3%;box-shadow:0 14px #869b92;width:94%;margin:auto}
+.ocScreen img:first-child{width:14%;display:inline-block;vertical-align:middle;margin-right:10px}
+.ocScreen div{height:10px;margin:6px auto;border-radius:6px}
+.ocScreen img:last-child{width:58%;margin:auto}
+.ocPlans{grid-template-columns:repeat(3,1fr);margin:24px 0}
+.ocPlans article{padding:6%;border-radius:18px;border:2px solid #dfe9e3}
+.ocPlans article[aria-current=true]{background:#e6f9ec;border-color:#04723b;box-shadow:0 0 0 2px #04723b}
+.ocPlans img{height:130px;width:100%;object-fit:contain;object-position:center}
+.ocPlans strong{font-size:34px;letter-spacing:-1px}
+.oc #plans input{accent-color:#066738;padding:0;cursor:pointer;max-width:100%;height:28px}
+.oc #start{background:var(--green);color:#062916;overflow:hidden}
+.oc #start img{margin-bottom:-30%;width:100%}
+.oc footer div{flex-wrap:wrap;gap:20px}
+.oc footer b{margin-right:auto}
+@media(max-width:850px){
+.ocSplit{grid-template-columns:100%;gap:24px}
+.oc h1{max-width:15ch;font-size:clamp(39px,8vw,60px)}
+.ocHero .ocWrap{padding:26px 0}
+.ocStage{max-width:600px;margin:auto}
+.ocDay{grid-template-columns:repeat(3,1fr)}
+.ocMark .ocWrap>div,.ocBook .ocWrap>div{grid-template-columns:repeat(2,1fr)}
+.ocPlans{grid-template-columns:1fr}
+.ocPlans img{float:right;width:34%;height:80px}
+.oc nav a:not(:first-child,:last-child){display:none}
+.oc #start img{margin-bottom:-42%}
+}
+@media(max-width:540px){
+.oc{font-size:16px}
+.oc .ocWrap,.ocPhoto h2{width:91%}
+.ocScene{grid-template-columns:100%;gap:12px}
+.ocExample img{height:90px}
+.ocDay,.ocBook .ocWrap>div,.ocMark .ocWrap>div{gap:8px}
+.ocMark .ocWrap>div>div{padding:12px 6px}
+.oc button,.oc nav a:last-child{font-size:14px;padding:12px 6px}
+.oc .ocLogo{font-size:19px}
+.oc .ocDay button{padding:10px 2px}
+.ocBrand button img{width:46px}
+.ocBook .ocWrap>div{border-width:6px}
+.oc footer b{width:100%}
+}
