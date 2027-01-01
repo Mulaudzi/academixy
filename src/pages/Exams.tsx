@@ -1,3 +1,4 @@
+import {useSearchParams} from 'react-router-dom';
 import { ResourcePage, type Field } from '@/components/core/ResourcePage';
 import { ExamMarks } from '@/components/core/ExamMarks';
 import { useAuth } from '@/contexts/AuthContext';
@@ -99,4 +100,10 @@ const config={
     }
   ]
 };
-export default function Exams(){const{user}=useAuth(),terms=schoolTerminology(user?.school_type);const fields=config.fields.map(field=>({...field,label:field.key==='subject_id'?terms.subjectSingular:field.key==='class_id'?terms.classSingular:field.label}));const columns=config.columns.map(column=>({...column,label:column.key==='subject_name'?terms.subjectSingular:column.key==='class_name'?terms.classSingular:column.label}));return <ResourcePage {...config} title={terms.assessmentPlural} fields={fields as Field[]} columns={columns} actions={(row,reload)=>["admin","master","developer","owner","teacher"].includes(user?.role??"")?<ExamMarks exam={row} reload={reload}/>:null}/>;}
+export default function Exams(){const [params]=useSearchParams();
+  const query=new URLSearchParams();
+  for(const key of ['class_code','subject_code']){
+    const value=params.get(key);
+    if(value&&/^[a-z0-9]{13}$/i.test(value))query.set(key,value);
+  }
+  const{user}=useAuth(),terms=schoolTerminology(user?.school_type);const fields=config.fields.map(field=>({...field,label:field.key==='subject_id'?terms.subjectSingular:field.key==='class_id'?terms.classSingular:field.label}));const columns=config.columns.map(column=>({...column,label:column.key==='subject_name'?terms.subjectSingular:column.key==='class_name'?terms.classSingular:column.label}));return <ResourcePage {...config} query={query.toString()} title={terms.assessmentPlural} fields={fields as Field[]} columns={columns} actions={(row,reload)=>["admin","master","developer","owner","teacher"].includes(user?.role??"")?<ExamMarks exam={row} reload={reload}/>:null}/>;}

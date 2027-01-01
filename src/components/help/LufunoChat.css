@@ -1,0 +1,127 @@
+.lufuno-widget {
+  position: fixed;
+  z-index: 45;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.lufuno-launcher {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.55rem 1rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: hsl(var(--primary-foreground));
+  background: hsl(var(--primary));
+  font-weight: 650;
+  box-shadow: 0 8px 22px #0003;
+}
+
+.lufuno-launcher:hover { filter: brightness(0.9); }
+.lufuno-widget :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
+
+.lufuno-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(25rem, calc(100vw - 2rem));
+  height: min(36rem, calc(100dvh - 5.75rem));
+  border: 1px solid hsl(var(--border));
+  border-radius: 1rem;
+  overflow: hidden;
+  color: hsl(var(--card-foreground));
+  background: hsl(var(--card));
+  box-shadow: 0 16px 44px #0004;
+}
+
+.lufuno-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.7rem 0.9rem;
+  color: hsl(var(--primary-foreground));
+  background: hsl(var(--primary));
+}
+
+.lufuno-heading h2 { font-size: 1rem; font-weight: 700; }
+.lufuno-heading p { font-size: 0.8rem; }
+.lufuno-heading button {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  font-size: 1.45rem;
+  line-height: 1;
+}
+
+.lufuno-heading button:hover { background: #ffffff29; }
+.lufuno-heading button:focus-visible { outline-color: hsl(var(--primary-foreground)); }
+
+.lufuno-transcript {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.8rem;
+}
+
+.lufuno-turn { display: flex; flex-direction: column; gap: 0.55rem; margin-top: 0.65rem; }
+
+.lufuno-message {
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 92%;
+  margin: 0;
+  border-radius: 0.8rem 0.8rem 0.8rem 0.2rem;
+  padding: 0.6rem 0.75rem;
+  background: hsl(var(--muted));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.lufuno-message-user {
+  align-self: flex-end;
+  border-radius: 0.8rem 0.8rem 0.2rem 0.8rem;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+.lufuno-links { display: flex; flex-wrap: wrap; gap: 0.25rem 0.65rem; margin-top: 0.55rem; }
+.lufuno-links a { font-weight: 600; text-decoration: underline; }
+.lufuno-source, .lufuno-status { font-size: 0.76rem; color: hsl(var(--muted-foreground)); margin-top: 0.55rem; }
+
+.lufuno-composer {
+  display: grid;
+  gap: 0.65rem;
+  border-top: 1px solid hsl(var(--border));
+  padding: 0.75rem;
+}
+
+.lufuno-privacy { font-size: 0.78rem; color: hsl(var(--muted-foreground)); }
+.lufuno-send { display: flex; align-items: flex-end; gap: 0.55rem; }
+.lufuno-send textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 0.55rem;
+  background: hsl(var(--background));
+  font-size: 0.9rem;
+  resize: none;
+}
+
+.lufuno-error { font-size: 0.8rem; color: hsl(var(--destructive)); }
+
+
+.lufuno-autofill { margin-top: 0.45rem; }
+.lufuno-drafts { display: grid; gap: 0.45rem; margin-top: 0.5rem; }
+.lufuno-drafts > div { border: 1px solid hsl(var(--border)); border-radius: 0.6rem; padding: 0.55rem; }
+.lufuno-drafts p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.86rem; }
+

@@ -24,13 +24,9 @@ class TasksController {
     private function isLeadership(array $actor):bool { return in_array($actor['role'],[ROLE_ADMIN,ROLE_MASTER,ROLE_DEVELOPER],true); }
 
     private function accessSql(array $actor,string $alias='t'):array {
-        if($this->isLeadership($actor))return['',[]];
-        return[" AND ({$alias}.created_by=? OR {$alias}.assignee_id IN (SELECT id FROM staff WHERE user_id=? AND school_id=?) OR EXISTS(SELECT 1 FROM staff collaborator WHERE collaborator.user_id=? AND collaborator.school_id=? AND JSON_CONTAINS(COALESCE({$alias}.collaborators,JSON_ARRAY()),JSON_ARRAY(collaborator.id))))",[$actor['user_id'],$actor['user_id'],$actor['school_id'],$actor['user_id'],$actor['school_id']]];
-    }
-
-    private function validStaffIds(array $ids,int $schoolId):bool {
-        if(count($ids)>100)return false;$normalized=[];foreach($ids as$id){$value=filter_var($id,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);if($value===false)return false;$normalized[]=$value;}$ids=array_values(array_unique($normalized));if(!$ids)return true;
-        $marks=implode(',',array_fill(0,count($ids),'?'));$q=$this->db->prepare("SELECT COUNT(*) FROM staff WHERE id IN ({$marks}) AND school_id=?");$q->execute([...$ids,$schoolId]);return(int)$q->fetchColumn()===count($ids);
+        $legacy=" AND NOT EXISTS (SELECT 1 FROM school_work_links wl WHERE wl.school_id={$alias}.school_id AND wl.task_id={$alias}.id)";
+        if($this->isLeadership($actor))return[$legacy,[]];
+        return[$legacy." AND ({$alias}.created_by=? OR {$alias}.assignee_id IN (SELECT id FROM staff WHERE user_id=? AND school_id=?) OR EXISTS(SELECT 1 FROM staff collaborator WHERE collaborator.user_id=? AND collaborator.school_id=? AND JSON_CONTAINS(COALESCE({$alias}.collaborators,JSON_ARRAY()),JSON_ARRAY(collaborator.id))))",[$actor['user_id'],$actor['user_id'],$actor['school_id'],$actor['user_id'],$actor['school_id']]];
     }
 
     private function validate(array $data,bool $create,int $schoolId):?array {
@@ -41,8 +37,9 @@ class TasksController {
         if(array_key_exists('priority',$data)&&!in_array($data['priority'],['low','medium','high'],true))return $this->error('Invalid priority',422);
         if(!empty($data['due_date'])){$date=DateTimeImmutable::createFromFormat('!Y-m-d',(string)$data['due_date']);if(!$date||$date->format('Y-m-d')!==$data['due_date'])return $this->error('Invalid due date',422);}
         if(!empty($data['due_time'])&&!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/D',(string)$data['due_time']))return $this->error('Invalid due time',422);
-        if(!empty($data['assignee_id'])&&!$this->validStaffIds([$data['assignee_id']],$schoolId))return $this->error('Assignee not found',422);
-        if(array_key_exists('collaborators',$data)&&(!is_array($data['collaborators'])||!$this->validStaffIds($data['collaborators'],$schoolId)))return $this->error('Invalid collaborators',422);
+        if (!empty($data['assignee_id']) || !empty($data['collaborators'])) {
+            return $this->error('Use the task board to assign work, collaborate or send a request.',403);
+        }
         return null;
     }
 
@@ -105,7 +102,7 @@ class TasksController {
                 st.id as assignee_id
                 FROM tasks t
                 LEFT JOIN users u ON t.created_by = u.id
-                LEFT JOIN staff st ON t.assignee_id = st.id
+                LEFT JOIN staff st ON t.assignee_id = st.id AND t.school_id=st.school_id
                 {$where}
                 ORDER BY 
                     CASE 
@@ -143,7 +140,7 @@ class TasksController {
      * GET /tasks/{id} - Get single task details
      * RBAC: tasks.view
      */
-    public function assignees() { $user=RBACMiddleware::requirePermission('tasks.view');$q=$this->db->prepare("SELECT id,first_name,last_name FROM staff WHERE school_id=? AND status='active' ORDER BY first_name");$q->execute([$user['school_id']]);return ApiResponse::success($q->fetchAll()); }
+    public function assignees() { RBACMiddleware::requirePermission("tasks.view"); return ApiResponse::success([]); }
     public function show($id) {
         $payload = RBACMiddleware::requirePermission('tasks.view');
         $schoolId = $payload['school_id'];
@@ -158,7 +155,7 @@ class TasksController {
                 st.id as assignee_id
                 FROM tasks t
                 LEFT JOIN users u ON t.created_by = u.id
-                LEFT JOIN staff st ON t.assignee_id = st.id
+                LEFT JOIN staff st ON t.assignee_id = st.id AND t.school_id=st.school_id
                 WHERE t.id = ? AND t.school_id = ?";
         [$access,$accessValues]=$this->accessSql($payload);$sql.=$access;
         
@@ -252,12 +249,16 @@ class TasksController {
 
         $this->db->beginTransaction();
         try{
-        $sql = "SELECT * FROM tasks WHERE id = ? AND school_id = ?";
+        $sql = "SELECT * FROM tasks t WHERE t.id = ? AND t.school_id = ?";
         [$access,$accessValues]=$this->accessSql($payload);$sql.=$access.' FOR UPDATE';
         $stmt = $this->db->prepare($sql);
         $stmt->execute([$id,$schoolId,...$accessValues]);$before=$stmt->fetch(PDO::FETCH_ASSOC);
         if(!$before){$this->db->rollBack();return $this->error('Task not found',404);}
 
+        if (array_key_exists('assignee_id',$data) || array_key_exists('collaborators',$data)) {
+            $this->db->rollBack();
+            return $this->error('Existing assignments cannot be silently transferred.',403);
+        }
         $updates = [];
         $params = [];
 
@@ -278,10 +279,6 @@ class TasksController {
             $updates[] = "priority = ?";
             $params[] = $data['priority'];
         }
-        if (array_key_exists('assignee_id',$data)) {
-            $updates[] = "assignee_id = ?";
-            $params[] = empty($data['assignee_id'])?null:$data['assignee_id'];
-        }
         if (array_key_exists('due_date',$data)) {
             $updates[] = "due_date = ?";
             $params[] = $data['due_date'] ?? null;
@@ -289,10 +286,6 @@ class TasksController {
         if (array_key_exists('due_time',$data)) {
             $updates[] = "due_time = ?";
             $params[] = $data['due_time'] ?? null;
-        }
-        if (array_key_exists('collaborators',$data)) {
-            $updates[] = "collaborators = ?";
-            $params[] = json_encode($data['collaborators']);
         }
 
         if (empty($updates)) {
@@ -321,7 +314,7 @@ class TasksController {
         $payload = RBACMiddleware::requirePermission('tasks.delete');
         $schoolId = $payload['school_id'];
         $this->db->beginTransaction();
-        try{$q=$this->db->prepare('SELECT id FROM tasks WHERE id=? AND school_id=? FOR UPDATE');$q->execute([$id,$schoolId]);if(!$q->fetchColumn()){$this->db->rollBack();return $this->error('Task not found',404);}
+        try{$q=$this->db->prepare('SELECT id FROM tasks t WHERE id=? AND school_id=? AND NOT EXISTS (SELECT 1 FROM school_work_links l WHERE l.task_id=t.id AND l.school_id=t.school_id) FOR UPDATE');$q->execute([$id,$schoolId]);if(!$q->fetchColumn()){$this->db->rollBack();return $this->error('Task not found',404);}
         $this->db->prepare('DELETE FROM tasks WHERE id=? AND school_id=?')->execute([$id,$schoolId]);$this->event($payload,$id,'task.deleted',['task_id'=>(string)$id],"task:{$id}:deleted");$this->db->commit();return $this->success(null,'Task deleted successfully');
         }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }

@@ -1,3 +1,4 @@
+import { AdmissionConversations } from '@/components/chat/AdmissionConversations';
 import { canAct } from '@/config/navigationAccess';
 import {useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
@@ -13,11 +14,13 @@ export function AdmissionActions({record,reload}:{record:Row;reload:()=>Promise<
   const school=currentSchoolId??user?.school_id;
   if(!user||!canAct(user, 'admissions:review')||!['admin','master','developer','owner'].includes(user.role)||(record.school_id!=null&&Number(record.school_id)!==school))return null;
   const scope=JSON.stringify([user.id,school,user.role,record.id,record.status,record.updated_at]);
-  return <ScopedAdmission key={scope} record={record} reload={reload} scope={scope}/>;
+  return <ScopedAdmission key={scope} record={record} reload={reload} scope={scope}
+    canMessage={['owner','admin','master'].includes(user.role) && !user.school_test_role_active}/>;
 }
-function ScopedAdmission({record,reload,scope}:{record:Row;reload:()=>Promise<void>;scope:string}) {
+function ScopedAdmission({record,reload,scope,canMessage}:{record:Row;reload:()=>Promise<void>;scope:string;canMessage:boolean}) {
   const begin=useRequestLease(scope);
   const session=useRef<ReturnType<typeof begin>|null>(null),ready=useRef(false),writing=useRef(false);
+  const [messageOpen,setMessageOpen]=useState(false);
   const [open,setOpen]=useState(false),[loading,setLoading]=useState(false),[loadFailed,setLoadFailed]=useState(false);
   const [status,setStatus]=useState(String(record.status)),[currentStatus,setCurrentStatus]=useState(String(record.status)),[notes,setNotes]=useState('');
   const [error,setError]=useState(''),[rowError,setRowError]=useState(''),[pending,setPending]=useState<'review'|'enroll'|null>(null),[saving,setSaving]=useState(false);
@@ -56,8 +59,14 @@ function ScopedAdmission({record,reload,scope}:{record:Row;reload:()=>Promise<vo
     finally{writing.current=false;if(write.current())setPending(null);write.finish();}
   }
   return <>
-    <Button size="sm" variant="outline" disabled={currentStatus==='enrolled'||pending==='enroll'} onClick={()=>void show()}>Review</Button>
+    <Button size="sm" variant="outline" disabled={currentStatus==='enrolled'||pending==='enroll'} onClick={()=>void show()}>{['pending','under_review','interview_scheduled'].includes(currentStatus)?'Meet them':'Review'}</Button>
     {currentStatus==='accepted'&&<Button size="sm" disabled={pending!==null||open} onClick={()=>void enroll()}>Enroll student</Button>}
+    {canMessage&&<Button size="sm" variant="outline" onClick={()=>setMessageOpen(true)}>Message applicant</Button>}
+    <Dialog open={messageOpen} onOpenChange={setMessageOpen}>
+      <DialogContent className="max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>Message applicant</DialogTitle></DialogHeader>
+        {messageOpen && <AdmissionConversations application={String(record.id)} />}
+      </DialogContent>
+    </Dialog>
     {rowError&&<p role="alert">{rowError}</p>}
     <Dialog open={open} onOpenChange={next=>{if(!next)close();}}><DialogContent><DialogHeader><DialogTitle>Review application</DialogTitle></DialogHeader>
       {loading&&<p role="status">Loading current application…</p>}

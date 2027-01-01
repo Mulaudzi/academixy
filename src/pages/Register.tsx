@@ -65,6 +65,15 @@ const provinces = [
   "Limpopo", "Mpumalanga", "Northern Cape", "North West", "Western Cape"
 ];
 
+function campusDraft(email:string) {
+  try {
+    const draft = JSON.parse(sessionStorage.getItem('campus-start') || 'null')
+    if (draft?.expires > Date.now() && draft.schoolEmail.toLowerCase() === email.toLowerCase())
+      return { schoolEmail: email, schoolName: String(draft.schoolName).slice(0,150) }
+    sessionStorage.removeItem('campus-start')
+  } catch { /* Optional form prefill */ }
+  return {}
+}
 const emptyForm: FormData = {
   email: "", password: "", confirmPassword: "", firstName: "", lastName: "", phone: "",
   schoolName: "", schoolType: "", schoolRegistration: "", province: "", city: "", address: "",
@@ -169,7 +178,7 @@ const Register = () => {
         if (controller.signal.aborted) return;
         const draft = readRegistrationDraft(profile.email);
         setFormData({
-          ...emptyForm, firstName: profile.first_name, lastName: profile.last_name,
+          ...emptyForm, ...campusDraft(profile.email), firstName: profile.first_name, lastName: profile.last_name,
           ...draft?.fields, email: profile.email, password: "", confirmPassword: "",
         });
         if (draft) {

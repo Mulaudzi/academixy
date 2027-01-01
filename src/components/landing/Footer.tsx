@@ -15,7 +15,7 @@ const footerLinks = {
   ],
   resources: [
     { name: "Documentation", href: "/documentation" },
-    { name: "Help Center", href: "/help-center" },
+    { name: "Support", href: "/help-center" },
     { name: "Status", href: "/status" },
     { name: "Pages", href: "/pages" },
   ],

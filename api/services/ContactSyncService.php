@@ -18,11 +18,11 @@ final class ContactSyncService {
 
     public function syncSourceRecord(int $schoolId, int $actorId, string $sourceType, int $sourceId): int {
         $queries = [
-            'student' => 'SELECT s.user_id,s.first_name,s.last_name,u.email,u.phone,s.status AS source_status FROM students s LEFT JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.school_id=?',
-            'teacher' => 'SELECT user_id,first_name,last_name,email,phone,status AS source_status FROM teachers WHERE id=? AND school_id=?',
+            'student' => 'SELECT s.user_id,s.first_name,s.last_name,COALESCE(s.email,u.email) AS email,COALESCE(s.phone,u.phone) AS phone,s.status AS source_status FROM students s LEFT JOIN users u ON u.id=s.user_id AND u.school_id=s.school_id WHERE s.id=? AND s.school_id=?',
+            'teacher' => 'SELECT t.user_id,t.first_name,t.last_name,COALESCE(t.email,u.email) AS email,COALESCE(t.phone,u.phone) AS phone,t.status AS source_status FROM teachers t LEFT JOIN users u ON u.id=t.user_id AND u.school_id=t.school_id WHERE t.id=? AND t.school_id=?',
             'parent' => 'SELECT user_id,first_name,last_name,email,phone,status AS source_status FROM parents WHERE id=? AND school_id=?',
             'staff' => 'SELECT user_id,first_name,last_name,email,phone,status AS source_status FROM staff WHERE id=? AND school_id=?',
-            'driver' => 'SELECT d.user_id,u.first_name,u.last_name,u.email,u.phone,d.employment_status AS source_status FROM drivers d JOIN users u ON u.id=d.user_id WHERE d.id=? AND d.school_id=?',
+            'driver' => 'SELECT d.user_id,COALESCE(d.first_name,u.first_name) AS first_name, COALESCE(d.last_name,u.last_name) AS last_name, COALESCE(d.email,u.email) AS email, COALESCE(d.phone,u.phone) AS phone,d.employment_status AS source_status FROM drivers d LEFT JOIN users u ON u.id=d.user_id AND u.school_id=d.school_id WHERE d.id=? AND d.school_id=?',
         ];
         if (!isset($queries[$sourceType])) throw new InvalidArgumentException('Unsupported contact source');
         $find = $this->db->prepare($queries[$sourceType]);

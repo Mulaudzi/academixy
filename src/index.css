@@ -9,7 +9,7 @@
   :root {
     /* Primary - Brand Green #1FB655 */
     --primary: 145 71% 42%;
-    --primary-foreground: 0 0% 100%;
+    --primary-foreground: 140 69% 8%;
     --primary-light: 145 71% 50%;
     --primary-dark: 145 71% 35%;
     --primary-soft: 145 30% 95%;
@@ -144,6 +144,51 @@
     --sidebar-ring: 145 71% 50%;
   }
 }
+
+:root[data-school-palette="custom"]:not(.dark) {
+  --primary: var(--school-light-button);
+  --primary-foreground: var(--school-light-button-foreground);
+  --school-link: var(--school-light-link);
+  --school-banner: var(--school-light-banner);
+  --secondary: var(--school-light-quiet);
+  --secondary-foreground: var(--foreground);
+  --accent: var(--school-light-quiet);
+  --accent-foreground: var(--foreground);
+  --school-highlight: var(--school-light-highlight);
+  --sidebar-primary: var(--school-light-menu);
+  --sidebar-primary-foreground: 0 0% 0%;
+  --sidebar-ring: var(--sidebar-primary);
+  --ring: var(--school-link);
+  --primary-light: var(--school-highlight);
+  --primary-dark: var(--school-link);
+}
+
+:root.dark[data-school-palette="custom"] {
+  --primary: var(--school-dark-button);
+  --primary-foreground: var(--school-dark-button-foreground);
+  --school-link: var(--school-dark-link);
+  --school-banner: var(--school-dark-banner);
+  --secondary: var(--school-dark-quiet);
+  --secondary-foreground: var(--foreground);
+  --accent: var(--school-dark-quiet);
+  --accent-foreground: var(--foreground);
+  --school-highlight: var(--school-dark-highlight);
+  --sidebar-primary: var(--school-dark-menu);
+  --sidebar-primary-foreground: 0 0% 0%;
+  --sidebar-ring: var(--sidebar-primary);
+  --ring: var(--school-link);
+  --primary-light: var(--school-highlight);
+  --primary-dark: var(--school-link);
+}
+
+:root[data-school-palette="custom"] .text-primary {
+  color: hsl(var(--school-link) / var(--tw-text-opacity, 1));
+}
+
+:root[data-school-palette="custom"] .school-welcome {
+  background-color: hsl(var(--school-banner));
+}
+
 
 @layer base {
   * {
@@ -338,4 +383,63 @@
   .p-card {
     @apply p-5 sm:p-6;
   }
+}
+/* School pages share movement and touch behaviour. The public site is independent. */
+.school-workspace { overflow-wrap: anywhere; font-size: 15px; }
+.school-workspace .module-card img { object-fit: contain; }
+:root:not([data-school-palette]):not(.dark) .school-workspace .text-primary { color: #126d38; }
+.school-workspace nav a { min-height: 44px; align-content: center; }
+.school-workspace main .text-sm { font-size: .9375rem; }
+.school-workspace :is(h1,h2,h3) { font-family: "Bricolage Grotesque", Inter, system-ui, sans-serif; }
+@media(max-width: 767px) {
+  .school-workspace header.sticky { position: relative; }
+}
+.school-workspace :is(button, a, input, select, textarea, summary):focus-visible {
+  outline: 3px solid hsl(var(--school-link, var(--ring)));
+  outline-offset: 2px;
+}
+.school-workspace :is(main, main form, main section, main .grid > *, main .flex > *) { min-width: 0; }
+.school-workspace :is(button, select, summary, input:not([type=checkbox],[type=radio])) { min-height: 44px; }
+.school-workspace button { min-width: 44px; }
+.school-workspace summary { align-content: center; }
+.school-workspace progress { accent-color: hsl(var(--school-link, var(--primary))); }
+.school-workspace .school-welcome { background-color: hsl(var(--school-banner, var(--secondary))); }
+@media(max-width: 640px) {
+  .school-workspace :is(input, select, button, textarea, fieldset, img, video) { max-width: 100%; }
+  .school-workspace :is(button, main a) { white-space: normal; height: auto; }
+  .school-workspace main :is(.flex.justify-between, .flex.gap-2:not(td *)) { flex-wrap: wrap; }
+  .school-workspace main :is(.flex, .grid) { max-width: 100%; }
+  .school-workspace main pre { white-space: pre-wrap; }
+  .school-workspace main { font-size: 1rem; }
+}
+@media(prefers-reduced-motion: no-preference) {
+  .school-workspace main { animation: reveal-school .2s ease-out; }
+  .school-workspace .module-card { transition: transform .22s, box-shadow .22s; }
+  .school-workspace .module-card:is(:focus-visible,:hover) { transform: perspective(800px) translateY(-3px) rotateX(2deg); }
+  .school-workspace[data-level=primary] .module-card:is(:hover,:focus-visible) img,
+  .student-growth[data-level=primary] img { animation: tree-hop .55s ease-out; }
+  .school-workspace:is([data-level=high_school],[data-level=secondary]) .module-card [role=progressbar],
+  .student-growth[data-level=high] progress { animation: fill-school .42s ease-out; transform-origin: left; }
+  .school-workspace[data-level]:not([data-level=staff]) [data-module-hero] { animation: open-module .35s ease-out; }
+  .handed-in::before { content: ''; display: inline-block; width: 1.4rem; height: 1.2rem; background: currentColor; animation: paper-plane .6s both; }
+  body:has(.school-workspace[data-level=primary]) .handed-in::after { content: ' ★ ★ ★'; display:inline-block; animation: tree-hop .6s ease-out; }
+}
+@keyframes paper-plane {
+  from { clip-path: polygon(0 0,100% 0,100% 100%,50% 100%,0 100%); }
+  45% { clip-path: polygon(0 0,100% 50%,0 100%,20% 50%,70% 50%); }
+  to { clip-path: polygon(0 0,100% 50%,0 100%,20% 50%,70% 50%); transform: translate(6rem,-3rem) rotate(-30deg); opacity: 0; }
+}
+@keyframes tree-hop { 45% { transform: translateY(-9px) rotate(3deg); } 80% { transform: scale(1.05,.94); } }
+@keyframes fill-school { from { transform: scaleX(0); } }
+@keyframes reveal-school { from { transform: translateY(5px); } }
+@keyframes open-module { from { transform: scale(.86); } }
+@media(prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* Reserve the same width as the fixed desktop navigation. */
+@media (min-width: 1024px) {
+  .school-workspace > .workspace-expanded { margin-left: 16rem; }
+  .school-workspace > .workspace-compact { margin-left: 5rem; }
 }

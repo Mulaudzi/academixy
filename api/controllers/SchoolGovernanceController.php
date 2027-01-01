@@ -13,14 +13,14 @@ final class SchoolGovernanceController
         header('Cache-Control: no-store');
         $db = getDB();
         try {
-            $actor = SchoolGovernance::actor(AuthMiddleware::authenticate());
+            $actor = SchoolGovernance::actor(AuthMiddleware::governanceActor(AuthMiddleware::authenticate()));
             if ($action==='index') return ApiResponse::success($this->index($db,$actor));
             $secretHash = $action==='credential' ? $this->prepareCredential($db,$actor,$input) : null;
             $db->beginTransaction();
             $governance = new SchoolGovernance($db);
             $school = (int)$actor['school_id'];
             $governance->schoolLock($school);
-            $current = AuthMiddleware::schoolAuthority((int)$actor['user_id'],$school,true);
+            $current = AuthMiddleware::actorSchoolAuthority($actor,true);
             if (!$current || $current['role']!==$actor['role'] || $current['access_level']==='view') {
                 throw new DomainException('School authority changed. Sign in again.',403);
             }

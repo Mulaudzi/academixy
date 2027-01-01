@@ -1,5 +1,6 @@
 <?php
 /** Shared exam-score contract. Existing ambiguous results are never adjudicated here. */
+require_once __DIR__.'/CampusReadScope.php';
 require_once __DIR__.'/ApiResponse.php';
 require_once __DIR__.'/DomainEventService.php';
 class GradeWriteFailure extends RuntimeException {
@@ -31,7 +32,7 @@ class ExamGradeWriter {
         $key=strlen((string)$id)===13?'exam_code':'id';
         $q=$this->db->prepare("SELECT * FROM exams WHERE {$key}=? AND school_id=? FOR UPDATE");
         $q->execute([$id,$this->actor['school_id']]);$exam=$q->fetch(PDO::FETCH_ASSOC);
-        if(!$exam)throw new GradeWriteFailure('Exam not found',404);
+        if(!$exam)throw new GradeWriteFailure('Access denied',403);
         if(!is_numeric($exam['total_marks'])||(float)$exam['total_marks']<=0)throw new GradeWriteFailure('Exam total marks must be positive');
         $this->classAccess((int)$exam['class_id']);return $exam;
     }
@@ -41,19 +42,28 @@ class ExamGradeWriter {
         $q->execute([$this->actor['user_id'],$id]);
         if(!$q->fetch())throw new GradeWriteFailure('Class access denied',403);
     }
+    private function subjectAccess(int $classId, int $subjectId): void {
+        [$scope,$bindings] = CampusReadScope::teacherMarks($this->actor,'requested');
+        $query = $this->db->prepare("SELECT 1 FROM (SELECT ? AS school_id, ? AS class_id, ? AS subject_id) requested
+            WHERE $scope");
+        $query->execute([$this->actor['school_id'],$classId,$subjectId,...$bindings]);
+        if (!$query->fetchColumn()) throw new GradeWriteFailure('Subject access denied',403);
+    }
+
     public function context(array $data,?array $exam=null,bool $subjectPermission=false):void {
         $school=(int)$this->actor['school_id'];
         if(isset($data['school_id'])&&(int)$data['school_id']!==$school)throw new GradeWriteFailure('School access denied',403);
         foreach(['student_id','class_id','subject_id']as$key)if(empty($data[$key])||!ctype_digit((string)$data[$key]))throw new GradeWriteFailure('Invalid '.$key);
-        $this->classAccess((int)$data['class_id']);
+        if ($subjectPermission && $this->actor['role']==='teacher') {
+            $this->subjectAccess((int)$data['class_id'],(int)$data['subject_id']);
+        } else {
+            $this->classAccess((int)$data['class_id']);
+        }
         $q=$this->db->prepare('SELECT class_id FROM students WHERE id=? AND school_id=? FOR UPDATE');$q->execute([$data['student_id'],$school]);$class=$q->fetchColumn();
         if($class===false||(int)$class!==(int)$data['class_id'])throw new GradeWriteFailure('Student is not enrolled in the exam class');
         foreach(['classes'=>'class_id','subjects'=>'subject_id']as$table=>$key){$q=$this->db->prepare("SELECT id FROM {$table} WHERE id=? AND school_id=?");$q->execute([$data[$key],$school]);if(!$q->fetch())throw new GradeWriteFailure('Invalid '.$key);}
         if($exam){
             foreach(['class_id','subject_id','term','academic_year']as$key)if(isset($data[$key])&&(string)$data[$key]!== (string)$exam[$key])throw new GradeWriteFailure('Grade '.$key.' must match the exam');
-        }
-        if($subjectPermission&&$this->actor['role']==='teacher'){
-            $q=$this->db->prepare('SELECT t.id FROM teachers t JOIN teacher_subjects ts ON ts.teacher_id=t.id WHERE t.user_id=? AND ts.subject_id=?');$q->execute([$this->actor['user_id'],$data['subject_id']]);if(!$q->fetch())throw new GradeWriteFailure('Subject access denied',403);
         }
     }
     public static function score($value,float $total):array {
@@ -86,12 +96,12 @@ class ExamGradeWriter {
             $values=[$score,$percentage,$letter,$this->actor['user_id']];$remarks='';
             if(array_key_exists('remarks',$mark)){$remarks=', remarks=?';$values[]=$mark['remarks'];}
             $values[]=$existing['id'];$values[]=$this->actor['school_id'];
-            $this->db->prepare("UPDATE grades SET marks_obtained=?,percentage=?,grade_letter=?,graded_by=?,updated_at=NOW(){$remarks} WHERE id=? AND school_id=?")->execute($values);
+            $this->db->prepare("UPDATE grades SET pending_review=MD5(UUID()),marks_obtained=?,percentage=?,grade_letter=?,graded_by=?,updated_at=NOW(){$remarks} WHERE id=? AND school_id=?")->execute($values);
             $id=(int)$existing['id'];
             $this->event($id,$exam,(int)$mark['student_id'],'grade.updated',"grade:{$id}:updated:".bin2hex(random_bytes(8)));
             return $id;
         }
-        $this->db->prepare('INSERT INTO grades(school_id,student_id,exam_id,subject_id,class_id,marks_obtained,percentage,grade_letter,remarks,term,academic_year,graded_by,grade_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([$this->actor['school_id'],$mark['student_id'],$exam['id'],$exam['subject_id'],$exam['class_id'],$score,$percentage,$letter,$mark['remarks']??null,$exam['term'],$exam['academic_year'],$this->actor['user_id'],substr(bin2hex(random_bytes(7)),0,13)]);
+        $this->db->prepare('INSERT INTO grades(school_id,student_id,exam_id,subject_id,class_id,marks_obtained,percentage,grade_letter,remarks,term,academic_year,graded_by,grade_code,pending_review) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,MD5(UUID()))')->execute([$this->actor['school_id'],$mark['student_id'],$exam['id'],$exam['subject_id'],$exam['class_id'],$score,$percentage,$letter,$mark['remarks']??null,$exam['term'],$exam['academic_year'],$this->actor['user_id'],substr(bin2hex(random_bytes(7)),0,13)]);
         $id=(int)$this->db->lastInsertId();
         $this->event($id,$exam,(int)$mark['student_id'],'grade.created',"grade:{$id}:created");
         return $id;

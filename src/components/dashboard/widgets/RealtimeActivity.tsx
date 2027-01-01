@@ -5,13 +5,20 @@ import { useActivityFeed } from "@/hooks/useRealtimeUpdates";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "@/contexts/AuthContext";
+import { canOpen } from "@/config/navigationAccess";
 
 interface RealtimeActivityProps {
   limit?: number;
   onViewAll?: () => void;
 }
 
-export const RealtimeActivity = ({ limit = 10, onViewAll }: RealtimeActivityProps) => {
+export function RealtimeActivity(props: RealtimeActivityProps) {
+  const { user } = useAuth();
+  return canOpen(user, "/dashboard/activity/full") ? <AuditActivity {...props} /> : null;
+}
+
+const AuditActivity = ({ limit = 10, onViewAll }: RealtimeActivityProps) => {
   const navigate = useNavigate();
   const { activities, loading, refetch } = useActivityFeed(limit);
 

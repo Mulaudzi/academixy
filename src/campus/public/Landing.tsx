@@ -34,12 +34,10 @@ function VisitorChat() {
     setPending(true)
     setError('')
     try {
-      const response=await fetch('/api/help/assistant/public',{
-        method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({question,history:history.slice(-5).map(t=>({...t,answer:t.answer.slice(0,1200)})),page:'/',chat_version:2})
+      const {default:api}=await import('@/lib/api')
+      const {data}=await api.post<{answer:string}>('/help/assistant/public',{
+        question,history:history.slice(-5).map(t=>({...t,answer:t.answer.slice(0,1200)})),page:'/',chat_version:2
       })
-      if(!response.ok) throw Error()
-      const data=await response.json() as {answer?:unknown}
       const reply=data?.answer
       if (typeof reply !== 'string' || !reply.trim()) throw Error()
       setHistory([...history.slice(-9),{question,answer:reply}])
@@ -61,8 +59,8 @@ export default function Landing() {
     const previous=document.title
     const description=document.querySelector('meta[name="description"]')
     const old=description?.getAttribute('content') ?? ''
-    document.title='Academixy | One online campus for your whole school'
-    description?.setAttribute('content','Run learning, attendance, reports, parent access and school operations from one online campus built for South African schools.')
+    document.title='Academixy: school management system for South African schools'
+    description?.setAttribute('content','One online campus where students learn, teachers teach, parents follow and the office runs the day.')
     return ()=>{document.title=previous;description?.setAttribute('content',old)}
   },[])
   useEffect(()=>{
@@ -83,23 +81,15 @@ export default function Landing() {
   </main>
 }
 
-function Header(){
-  const [open,setOpen]=useState(false)
-  const close=()=>setOpen(false)
-  return (<header className="top">
+function Header(){return (<header className="top">
       <a className="brand" href="#top"><img src="/excellence/academixy-icon-192.png" alt="" width={192} height={192} /><span><b>Academixy</b><small>EXCELLENCE IN EDUCATION</small></span></a>
-      <button className="menu-toggle" type="button" aria-label={open?'Close menu':'Open menu'} aria-expanded={open} aria-controls="landing-menu" onClick={()=>setOpen(!open)}>
-        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d={open?'M6 6l12 12M18 6L6 18':'M4 7h16M4 12h16M4 17h16'} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
-      </button>
-      <div className="mobile-panel" id="landing-menu" data-open={open}>
-        <nav aria-label="Main">
-          <a href="#features" onClick={close}>Features</a>
-          <a href="#pricing" onClick={close}>Pricing</a>
-          <a href="#about" onClick={close}>About</a>
-          <a href="#contact" onClick={close}>Contact</a>
-        </nav>
-        <span className="auth"><a href="/login">Sign In</a><a className="btn btn-p" href="/register">Start free</a></span>
-      </div>
+      <nav aria-label="Main">
+        <a href="#features">Features</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#about">About</a>
+        <a href="#contact">Contact</a>
+      </nav>
+      <span className="auth"><a href="/login">Sign In</a><a className="btn btn-p" href="/register">Sign Up</a></span>
     </header>)}
 
 function Hero(){
@@ -110,16 +100,17 @@ function Hero(){
     <Header />
     <div className="herogrid">
       <div className="herotext">
-        <h1>Run Your Whole <em>School Day</em> in One Place</h1>
-        <p>Bring learning, attendance, reports, parent access and school operations together in one online campus.</p>
+        <span className="pill"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>South Africa's Premier School Platform</span>
+        <h1>Elevate Your <em>School's</em> Excellence</h1>
+        <p>The complete school management system. One online campus where students learn, teachers teach, parents follow and the office runs the day.</p>
         <div className="btns">
-          <a className="btn btn-p" href="/register">Start Your Free Month<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></a>
-          <a className="btn btn-s" href="#action"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M7 4l13 8-13 8z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Explore the Campus</a>
+          <a className="btn btn-p" href="/register">Start Free Trial<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></a>
+          <a className="btn btn-s" href="#action"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M7 4l13 8-13 8z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Try Free Demo</a>
         </div>
         <ul className="ticks">
-          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>POPIA-aware workflows</li>
-          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Multi-campus controls</li>
-          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Reports and exports</li>
+          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>SASAMS Compliant</li>
+          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Multi-Campus Ready</li>
+          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Real-time Analytics</li>
         </ul>
       </div>
       <div className="heroapp">
@@ -175,6 +166,14 @@ function Hero(){
               </div>
             </div>
           </div>
+        </div>
+        <div className="toast t1">
+          <span className="ibx" style={{"width": "40px", "height": "40px"}}><svg viewBox="0 0 24 24" width="20.0" height="20.0" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M5 4h14v16H5zM8 12l3 3 5-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
+          <span><b>Register taken</b><small>Class 10A, 30 of 32 here</small></span>
+        </div>
+        <div className="toast t2">
+          <span className="grade">A+</span>
+          <span><b>Maths test released</b><small>Parents can see it</small></span>
         </div>
       </div>
     </div>
@@ -932,7 +931,7 @@ function Features(){
         </svg>
         <div>
           <h3>Academic Excellence</h3>
-          <p>Gradebook, assessment records, report cards and performance analytics.</p>
+          <p>Gradebook, report cards, CAPS curriculum alignment and performance analytics.</p>
         </div>
       </article>
       <article className="feat">
@@ -1019,7 +1018,7 @@ function Features(){
         </svg>
         <div>
           <h3>Library System</h3>
-          <p>Digital catalogue, borrowing records and library stock management.</p>
+          <p>Digital catalogue, borrowing management and e-learning resources.</p>
         </div>
       </article>
       <article className="feat">
@@ -1033,8 +1032,8 @@ function Features(){
           <path d="M128 43h22v7h-22z" fill="none" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         <div>
-          <h3>Transport Management</h3>
-          <p>Keep routes, vehicles, drivers and passenger records in one operational view.</p>
+          <h3>Transport Tracking</h3>
+          <p>Route management, live GPS tracking and parent notifications for student safety.</p>
         </div>
       </article>
       <article className="feat">
@@ -1116,8 +1115,8 @@ function Features(){
           <path d="M120 56h36l-8-7M160 78h-36l8 7" fill="none" stroke="#1FB75E" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         <div>
-          <h3>SASAMS Roster Import</h3>
-          <p>Bring supported learner roster data into your onboarding workflow.</p>
+          <h3>SASAMS Integration</h3>
+          <p>Sync with the South African School Administration and Management System.</p>
         </div>
       </article>
       <article className="feat soon">
@@ -1162,7 +1161,7 @@ function SouthAfrica(){
         </div>
         <div>
           <b>30 days</b>
-          <span>free on school plans</span>
+          <span>free to try everything</span>
         </div>
       </div>
     </div>
@@ -1343,8 +1342,8 @@ function Pricing(){
   const plan=size<=300?0:size<=1000?1:2
   return (<section className="sec tint" id="pricing">
     <div className="intro">
-      <h2>Simple Pricing That <em>Scales With Your School</em></h2>
-      <p>Choose your learner count and we will highlight the best starting point. No per-module shopping list.</p>
+      <h2>Choose Your Path to <em>Excellence</em></h2>
+      <p>How big is your school? Move the slider and we point to the plan that fits.</p>
     </div>
     <div className="pricebar">
       <label className="size">
@@ -1374,8 +1373,8 @@ function Pricing(){
           </svg>
         </div>
         <div data-panel="y0" hidden={choice !== 0}><p className="amt"><b>R499</b>/month</p></div>
-        <div data-panel="y1" hidden={choice !== 1}><p className="amt"><b>R5,389</b>/year</p></div>
-        <p className="desc">Core school operations for smaller schools moving away from disconnected tools.</p>
+        <div data-panel="y1" hidden={choice !== 1}><p className="amt"><b>R4,491</b>/year</p></div>
+        <p className="desc">Perfect for smaller schools starting their digital transformation journey.</p>
         <ul>
           <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Student &amp; parent management</li>
           <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Basic attendance tracking</li>
@@ -1383,7 +1382,7 @@ function Pricing(){
           <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Student and staff records</li>
           <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>School co-branding</li>
           <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Basic reports</li>
-          <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Mobile-ready web access</li>
+          <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Mobile app access</li>
           <li className="no"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M5 12h14" fill="none" stroke="#8A968F" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Advanced timetabling</li>
           <li className="no"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M5 12h14" fill="none" stroke="#8A968F" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Library and transport</li>
           <li className="no"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M5 12h14" fill="none" stroke="#8A968F" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Custom reports</li>
@@ -1416,13 +1415,13 @@ function Pricing(){
           </svg>
         </div>
         <div data-panel="y0" hidden={choice !== 0}><p className="amt"><b>R999</b>/month</p></div>
-        <div data-panel="y1" hidden={choice !== 1}><p className="amt"><b>R10,789</b>/year</p></div>
-        <p className="desc">Broader operations, reporting and support for growing schools.</p>
+        <div data-panel="y1" hidden={choice !== 1}><p className="amt"><b>R10,791</b>/year</p></div>
+        <p className="desc">Comprehensive solution for growing private schools seeking excellence.</p>
         <ul>
           <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Everything in Essential</li>
           <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Advanced timetabling</li>
           <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Library management</li>
-          <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Transport and route management</li>
+          <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Transport tracking</li>
           <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Custom report builder</li>
           <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Analytics dashboard</li>
           <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Multi-user roles</li>
@@ -1434,7 +1433,7 @@ function Pricing(){
       <article className="plan" data-key="q2" data-on={plan === 2}>
         <div className="fits">Fits your school</div>
         <div className="ph">
-          <span><h3>Group</h3><p className="who">1,000+ students or multiple schools</p></span>
+          <span><h3>Legacy</h3><p className="who">Unlimited students</p></span>
           <svg viewBox="520 10 540 390" aria-hidden="true" className="schools">
             <polygon points="562.1,129.0 650.4,180.0 650.4,246.0 562.1,195.0" fill="#ede5d8" />
             <polygon points="728.3,135.0 650.4,180.0 650.4,246.0 728.3,201.0" fill="#ccc5ba" />
@@ -1465,8 +1464,9 @@ function Pricing(){
             <polygon points="915.4,246.0 868.6,315.0 962.2,261.0" fill="#307099" />
           </svg>
         </div>
-        <div><p className="amt custom"><b>Custom</b>scoped to your group</p></div>
-        <p className="desc">A rollout designed around your campuses, migration needs and support model.</p>
+        <div data-panel="y0" hidden={choice !== 0}><p className="amt"><b>R799</b>/month per school</p></div>
+        <div data-panel="y1" hidden={choice !== 1}><p className="amt"><b>R7,191</b>/year per school</p></div>
+        <p className="desc">For boarding schools and multi-campus institutions. Price scales with number of schools.</p>
         <ul>
           <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Everything in Prestige</li>
           <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Multi-school analytics</li>
@@ -1474,14 +1474,14 @@ function Pricing(){
           <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Health &amp; clinic module</li>
           <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Alumni management</li>
           <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Dedicated account manager</li>
-          <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Named implementation contact</li>
-          <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Integration planning</li>
-          <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Training plan by agreement</li>
+          <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>24/7 phone support</li>
+          <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Custom integrations</li>
+          <li><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 12l5 5L20 6" fill="none" stroke="#126D38" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>On-site training</li>
         </ul>
-        <a className="btn" href="#contact">Talk to us</a>
+        <a className="btn" href="/register">Start Trial</a>
       </article>
     </div>
-    <p className="fine">One free month on Essential and Prestige. Standard setup is included; complex data migration and group rollouts are quoted upfront. Prices exclude VAT. SMS and email delivery, finance, payroll and predictive analytics are planned for later releases.</p>
+    <p className="fine">First month free. Free setup and data migration on every plan. Prices exclude VAT. Finance, payroll and predictive analytics are planned for a later release.</p>
   </section>)
 }
 
@@ -1490,9 +1490,9 @@ function About(){
   return (<section className="about" id="about">
     <picture><source type="image/webp" srcSet="/excellence/teacher-student-480.webp 480w, /excellence/teacher-student-840.webp 840w, /excellence/teacher-student-1024.webp 1024w" sizes="(max-width:1100px) 100vw, 54vw" /><img src="/excellence/teacher-student.jpg" alt="Teacher helping a young learner write" width={1024} height={768} loading="lazy" decoding="async" /></picture>
     <div>
-      <h2>Built Around the Way <em>Schools Actually Work</em></h2>
-      <p>Academixy brings the school day into one connected workspace, so each role sees the tools and information it needs.</p>
-      <p>South African school workflows, multi-campus controls and practical onboarding are designed into the platform from the start.</p>
+      <h2>South Africa's Most <em>Advanced</em> School Platform</h2>
+      <p>Academixy was born from a simple observation: South African schools deserve better. While other systems force schools to adapt to generic software, we built a platform that adapts to how schools actually operate.</p>
+      <p>From SASAMS to CAPS curriculum alignment to multi-campus management, every feature is designed with South African schools in mind.</p>
       <ul>
         <li>
           <span className="ibx" style={{"width": "44px", "height": "44px"}}><svg viewBox="0 0 24 24" width="22.0" height="22.0" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
@@ -1508,7 +1508,7 @@ function About(){
         </li>
         <li>
           <span className="ibx" style={{"width": "44px", "height": "44px"}}><svg viewBox="0 0 24 24" width="22.0" height="22.0" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 13a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM2 20c0-4 3-6 6-6s6 2 6 6M15 20c0-2 1-4 3-4s4 1 4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
-          <span><b>Role-based by design</b>Separate, focused views for owners, administrators, teachers, parents and learners.</span>
+          <span><b>Community Driven</b>Shaped by school administrators, teachers and parents.</span>
         </li>
       </ul>
     </div>
@@ -1535,7 +1535,7 @@ function Contact(){
           <span><small>Office</small><b>Cape Town, South Africa</b></span>
         </li>
       </ul>
-      <button className="btn btn-o" onClick={() => setChat(!chat)} aria-expanded={chat}><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Ask Lufuno</button>{chat && <VisitorChat />}
+      <button className="btn btn-o" onClick={() => setChat(!chat)} aria-expanded={chat}><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" style={{"flex": "none", "display": "block"}}><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>Start Live Chat</button>{chat && <VisitorChat />}
     </div>
     <form onSubmit={prepareEmail}>
       <h3>Start your free month</h3>
@@ -1556,7 +1556,7 @@ function Footer(){
     <div className="fcols">
       <div className="fb">
         <img src="/excellence/academixy-logo.png" alt="Academixy" width={332} height={204} />
-        <p>One online campus for learning, families and school operations.</p>
+        <p>Empowering educators, engaging parents, and inspiring students.</p>
       </div>
       <div>
         <b>Product</b>

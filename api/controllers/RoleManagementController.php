@@ -87,9 +87,15 @@ final class RoleManagementController
 
     public function archive(string $code): array
     {
-        $actor=$this->actor('users.edit');
+        $actor=RBACMiddleware::requireSchoolPermission('users.edit',true);
         $this->db->beginTransaction();
         try {
+            require_once __DIR__.'/../services/SchoolGovernance.php';
+            (new SchoolGovernance($this->db))->schoolLock((int)$actor['school_id']);
+            if (!SchoolOperations::forActor($actor)?->roleArchiveAvailable()) {
+                $this->db->rollBack();
+                return ApiResponse::error('Ask the school owner to review this role.',403);
+            }
             $stmt=$this->db->prepare("SELECT * FROM school_custom_roles WHERE role_code=? AND school_id=? AND status='active' FOR UPDATE");
             $stmt->execute([$code,$actor['school_id']]);
             $role=$stmt->fetch(PDO::FETCH_ASSOC);
@@ -98,14 +104,24 @@ final class RoleManagementController
                 return ApiResponse::error('Role not found',404);
             }
             $id=(int)$role['id'];
+            require_once __DIR__.'/../services/DeletionApprovalService.php';
+            $decision = DeletionApprovalService::authorizeRoleArchive($actor, $code);
+            if ($decision !== null) {
+                $this->db->commit();
+                return $decision;
+            }
             if (!$this->archiveApproved($actor,$id,$role)) {
+                require_once __DIR__.'/../services/DeletionApprovalService.php';
+                DeletionApprovalService::deferClaim();
                 $this->db->commit();
                 return ApiResponse::error('Approval requested. Check Settings → Approvals and retry after approval.',409);
             }
             $this->invalidateRoleSessions($id);
             $this->db->prepare("UPDATE school_custom_roles SET status='archived' WHERE id=? AND school_id=?")->execute([$id,$actor['school_id']]);
+            $response = ApiResponse::success(null,'School role archived');
+            DeletionApprovalService::finalizeExecuted($response);
             $this->db->commit();
-            return ApiResponse::success(null,'School role archived');
+            return $response;
         } catch (DomainException $error) {
             $this->db->rollBack();
             return ApiResponse::error($error->getMessage(),$error->getCode());
@@ -182,7 +198,8 @@ final class RoleManagementController
     private function actor(string $permission): array
     {
         $actor=RBACMiddleware::requireSchoolPermission($permission,$permission!=='users.view');
-        if(!in_array($actor['role']??'',['admin','master','developer','owner'],true)){
+        if(!in_array($actor['role']??'',['admin','master','owner'],true) ||
+            ($permission!=='users.view' && !SchoolOperations::forActor($actor)?->owner)){
             http_response_code(403);header('Content-Type: application/json');echo json_encode(['success'=>false,'message'=>'Only school administrators can manage roles','data'=>null]);exit;
         }
         return $actor;

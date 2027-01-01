@@ -4,6 +4,7 @@
  * Handles all parent-related operations including linking to students
  */
 
+require_once __DIR__.'/../services/SchoolMembership.php';
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/IdentifierService.php';require_once __DIR__ . '/../middleware/RBACMiddleware.php';
@@ -80,27 +81,16 @@ class ParentController {
             SELECT p.*, s.name as school_name
             FROM parents p
             LEFT JOIN schools s ON p.school_id = s.id
-            WHERE p.id = ? AND p.school_id = ?
+            WHERE p.id = ? AND p.school_id = ? AND (?<>'parent' OR p.user_id=?)
         ");
-        $stmt->execute([$id, $payload['school_id']]);
+        $stmt->execute([$id,$payload['school_id'],$payload['role'],$payload['user_id']]);
         $parent = $stmt->fetch();
 
         if (!$parent) {
             return $this->error('Parent not found', 404);
         }
 
-        // Get linked students
-        $stmt = $this->db->prepare("
-            SELECT st.*, sp.relation, sp.is_primary, sp.is_emergency_contact, 
-                sp.can_pickup, sp.financial_responsible, c.name as class_name
-            FROM students st
-            INNER JOIN student_parents sp ON st.id = sp.student_id
-            LEFT JOIN classes c ON st.class_id = c.id
-            WHERE sp.parent_id = ?
-            ORDER BY st.last_name, st.first_name
-        ");
-        $stmt->execute([$id]);
-        $parent['students'] = $stmt->fetchAll();
+        $parent['students'] = $this->linkedStudents($payload, $id);
 
         return ApiResponse::wrap($parent, 'parents');
     }
@@ -110,6 +100,7 @@ class ParentController {
      */
     public function store($data) {
         $payload = RBACMiddleware::requirePermission('parents.create');
+        if ($issue=CoreAccount::invalidContact($data)) return $this->error($issue,422);
         
         // CRITICAL: Validate required fields
         $required = ['first_name', 'last_name'];
@@ -131,6 +122,10 @@ class ParentController {
 
         $this->db->beginTransaction();
         try {
+        if (CoreAccount::exists($this->db,(int)$payload['school_id'],'parents',$data['email']??'',true)) {
+            $this->db->rollBack();
+            return $this->error('This directory already contains this email. Review the existing record.',409);
+        }
         // Generate parent ID
         $parentId = 'PAR' . date('Y') . str_pad(rand(1, 99999), 5, '0', STR_PAD_LEFT);
 
@@ -161,8 +156,7 @@ class ParentController {
         ]);
 
         $id = $this->db->lastInsertId();
-        $accountId=CoreAccount::link($this->db,$data,$payload,'parent');
-        $this->db->prepare('UPDATE parents SET user_id=? WHERE id=?')->execute([$accountId,$id]);
+        $accountId=null;
         (new ContactSyncService($this->db))->sync((int)$payload['school_id'],(int)$payload['user_id'],'parent',(int)$id,$accountId,$data);
         $this->logAudit($payload['user_id'], 'parent_create', "Created parent: {$parentId}");
         (new DomainEventService($this->db))->append(
@@ -180,6 +174,7 @@ class ParentController {
      */
     public function update($id, $data) {
         $payload = RBACMiddleware::requirePermission('parents.update');
+        if ($issue=CoreAccount::invalidContact($data)) return $this->error($issue,422);
         
         // Check if parent exists
         $stmt = $this->db->prepare("SELECT id,user_id FROM parents WHERE id = ? AND school_id = ?");
@@ -222,7 +217,12 @@ class ParentController {
         $ownsTransaction = !$this->db->inTransaction();
         if ($ownsTransaction) $this->db->beginTransaction();
         try {
-        CoreAccount::sync($this->db, $parent['user_id'] ? (int)$parent['user_id'] : null, $data);
+        if ($issue=SchoolMembership::checkTransition($this->db,$payload,'parent',(int)$id,$data)) {
+            if ($ownsTransaction) $this->db->rollBack();
+            return $issue;
+        }
+
+
         $fields[] = "updated_at = NOW()";
         $values[] = $id;
         $values[] = $payload['school_id'];
@@ -230,6 +230,7 @@ class ParentController {
         $stmt = $this->db->prepare("UPDATE parents SET " . implode(", ", $fields) . " WHERE id = ? AND school_id = ?");
         $stmt->execute($values);
 
+        if (isset($data['status'])) SchoolMembership::holdInactive($this->db,$payload,'parent',(int)$id);
         (new ContactSyncService($this->db))->syncSourceRecord((int)$payload['school_id'], (int)$payload['user_id'], 'parent', (int)$id);
         $this->logAudit($payload['user_id'], 'parent_update', "Updated parent ID: {$id}");
         (new DomainEventService($this->db))->append(
@@ -266,6 +267,7 @@ class ParentController {
         $stmt = $this->db->prepare("UPDATE parents SET status = 'inactive', updated_at = NOW() WHERE id = ? AND school_id = ?");
         $stmt->execute([$id, $payload['school_id']]);
 
+        SchoolMembership::holdInactive($this->db,$payload,'parent',(int)$id);
         (new ContactSyncService($this->db))->setSourceActive((int)$payload['school_id'], 'parent', (int)$id, false);
         $this->logAudit($payload['user_id'], 'parent_delete', "Deleted parent: {$parent['parent_id']}");
         (new DomainEventService($this->db))->append(
@@ -285,7 +287,7 @@ class ParentController {
      * Get associations for a parent (referential integrity check)
      */
     public function getAssociations($id) {
-        $payload = RBACMiddleware::requirePermission('parents.view');
+        $payload = RBACMiddleware::requirePermission('parents.delete');
         
         $stmt = $this->db->prepare("SELECT * FROM parents WHERE id = ? AND school_id = ?");
         $stmt->execute([$id, $payload['school_id']]);
@@ -362,6 +364,12 @@ class ParentController {
     /**
      * Link parent to student
      */
+    private function schoolPair(int $school, $parent, $student): bool {
+        $query = $this->db->prepare('SELECT 1 FROM parents p JOIN students s ON s.school_id=p.school_id WHERE p.school_id=? AND p.id=? AND s.id=?');
+        $query->execute([$school,$parent,$student]);
+        return (bool)$query->fetchColumn();
+    }
+
     public function linkStudent($parentId, $data) {
         $payload = RBACMiddleware::requirePermission('parents.update');
         
@@ -369,7 +377,7 @@ class ParentController {
             return $this->error('student_id and relation are required', 400);
         }
 
-        // Generate standardized codes in PHP
+        if (!$this->schoolPair($payload['school_id'],$parentId,$data['student_id'])) return ApiResponse::error('Access denied',403);
         $studentParentCode = $this->generateCode();
         $relationshipCode = $this->generateCode();
 
@@ -408,6 +416,7 @@ class ParentController {
     public function unlinkStudent($parentId, $studentId) {
         $payload = RBACMiddleware::requirePermission('parents.update');
         
+        if (!$this->schoolPair($payload['school_id'],$parentId,$studentId)) return ApiResponse::error('Access denied',403);
         $stmt = $this->db->prepare("DELETE FROM student_parents WHERE parent_id = ? AND student_id = ?");
         $stmt->execute([$parentId, $studentId]);
 
@@ -422,19 +431,19 @@ class ParentController {
     public function getStudents($parentId) {
         $payload = RBACMiddleware::requirePermission('parents.view');
         
-        $stmt = $this->db->prepare("
-            SELECT st.*, sp.relation, sp.is_primary, sp.is_emergency_contact,
-                sp.can_pickup, sp.financial_responsible, c.name as class_name
-            FROM students st
-            INNER JOIN student_parents sp ON st.id = sp.student_id
-            LEFT JOIN classes c ON st.class_id = c.id
-            WHERE sp.parent_id = ?
-            ORDER BY st.last_name, st.first_name
-        ");
-        $stmt->execute([$parentId]);
-        $students = $stmt->fetchAll();
+        return ApiResponse::wrap($this->linkedStudents($payload, $parentId), 'parents');
+    }
 
-        return ApiResponse::wrap($students, 'parents');
+    private function linkedStudents(array $actor, $parentId): array {
+        $stmt = $this->db->prepare("SELECT st.id,st.student_id,st.student_code,st.first_name,st.last_name,st.grade,
+            st.status,sp.relation,sp.is_primary,sp.is_emergency_contact,sp.can_pickup,sp.financial_responsible,c.name AS class_name
+            FROM students st JOIN student_parents sp ON st.id=sp.student_id
+            JOIN parents p ON p.id=sp.parent_id AND p.school_id=st.school_id
+            LEFT JOIN classes c ON st.class_id=c.id AND c.school_id=st.school_id
+            WHERE p.id=? AND p.school_id=? AND (?<>'parent' OR p.user_id=?)
+            ORDER BY st.last_name,st.first_name");
+        $stmt->execute([$parentId,$actor['school_id'],$actor['role'],$actor['user_id']]);
+        return $stmt->fetchAll();
     }
 
     private function logAudit($userId, $action, $details) {

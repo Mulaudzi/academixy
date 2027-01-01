@@ -1,3 +1,4 @@
+import {useSearchParams} from 'react-router-dom';
 import { ResourcePage, type Field } from '@/components/core/ResourcePage';
 const config = {
   "title": "Timetable",
@@ -49,8 +50,11 @@ const config = {
     },
     {
       "key": "room",
-      "label": "Room"
-    }
+      "label": "Room or Online"
+    },
+    {key:"academic_year",label:"Academic year",type:"number",default:String(new Date().getFullYear()),required:true},
+    {key:"term",label:"Period number",type:"number",default:"1",required:true},
+    {key:"override_reason",label:"Administrator clash override reason",help:"Leave blank to block clashes. Overrides are logged.",importable:false}
   ],
   "columns": [
     {
@@ -79,4 +83,10 @@ const config = {
     }
   ]
 };
-export default function Timetable() { return <ResourcePage {...config} fields={config.fields as Field[]} />; }
+export default function Timetable() {const [params]=useSearchParams();
+  const query=new URLSearchParams();
+  for(const key of ['class_code','subject_code']){
+    const value=params.get(key);
+    if(value&&/^[a-z0-9]{13}$/i.test(value))query.set(key,value);
+  }
+   return <ResourcePage {...config} query={query.toString()} fields={config.fields as Field[]} />; }

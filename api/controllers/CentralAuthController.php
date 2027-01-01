@@ -69,13 +69,14 @@ final class CentralAuthController
     public function startSchoolInvitation(array $params): never
     {
         $token = $params['invitation'] ?? null;
-        if (!SchoolInvitations::enabled() || !is_string($token) || !preg_match('/\A[a-f0-9]{64}\z/', $token)) {
+        if (!is_string($token) || !preg_match('/\A[a-f0-9]{64}\z/', $token)) {
             $this->fail('invitation_invalid');
         }
         $hash = hash('sha256', $token);
         $query = getDB()->prepare('SELECT 1 FROM school_invitations WHERE token_hash=? AND expires_at>NOW() AND accepted_at IS NULL');
         $query->execute([$hash]);
         if (!$query->fetchColumn()) $this->fail('invitation_invalid');
+        if (!SchoolInvitations::enabled() && !SchoolInvitations::link(getDB(),$hash)) $this->fail('invitation_invalid');
         $pending = $this->beginFlow(['mode'=>'school_invitation','invitation_hash'=>$hash]);
         header('Cache-Control: no-store');
         $screen = ($params['signup'] ?? '') === '1' ? 'signup' : 'login';
@@ -120,7 +121,7 @@ final class CentralAuthController
         $db = getDB();
         $invitedSchool = null;
         if (($pending['mode'] ?? 'signin') === 'school_invitation') {
-            if (!SchoolInvitations::enabled()) $this->fail('invitation_invalid');
+            if (!SchoolInvitations::enabled() && !SchoolInvitations::link($db,(string)$pending['invitation_hash'])) $this->fail('invitation_invalid');
             try {
                 $invitedSchool = SchoolInvitations::accept($db, (string)$pending['invitation_hash'], $profile);
             } catch (DomainException $error) {
@@ -157,6 +158,10 @@ final class CentralAuthController
         if (!$authority && $invitedSchool === null && $default !== null) {
             $school = (int)$user['school_id'];
             $authority = AuthMiddleware::schoolAuthority($id, $school);
+        }
+        if (!$authority && $invitedSchool===null) {
+            $school=AuthMiddleware::alternativeSchool($id);
+            if ($school) $authority=AuthMiddleware::schoolAuthority($id,$school,false,true);
         }
         if (!$authority) $this->fail('local_access_missing');
         $token = AuthMiddleware::generateToken($id, (string)$user['email'], $authority['role'], $school,
@@ -262,6 +267,9 @@ final class CentralAuthController
           const [access, refresh] = $session;
           localStorage.setItem("auth_token",access);
           localStorage.setItem("refresh_token",refresh);
+          sessionStorage.removeItem("academixy_school_test_token");
+          sessionStorage.removeItem("academixy_owner_school_token");
+          try { sessionStorage.setItem("academixy:workspace-login","1"); } catch {}
           location.replace("/dashboard");
         } catch {
           location.replace("/login?sso=failed&reason=storage_unavailable");

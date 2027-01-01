@@ -99,11 +99,11 @@ export default function Documentation() {
             <div className="bg-card border border-border rounded-lg p-8">
               <h3 className="font-display text-xl font-bold mb-4">Can't Find What You Need?</h3>
               <p className="text-muted-foreground mb-4">
-                Check our Help Center for additional resources and frequently asked questions.
+                Check our Support for additional resources and frequently asked questions.
               </p>
               <Link to="/help-center">
                 <Button variant="outline" className="w-full">
-                  Visit Help Center
+                  Visit Support
                 </Button>
               </Link>
             </div>

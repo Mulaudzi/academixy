@@ -80,7 +80,7 @@ class ModuleScope {
         foreach ($references as [$table,$id]) {
             if (!is_scalar($id) || !ctype_digit((string)$id)) self::deny('Resource not found',404);
             $q=$db->prepare("SELECT id FROM `$table` WHERE id=? AND school_id=?"); $q->execute([$id,$school]);
-            if (!$q->fetchColumn()) self::deny('Resource not found',404);
+            if (!$q->fetchColumn()) self::deny('Access denied',403);
         }
     }
 }

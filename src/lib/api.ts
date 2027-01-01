@@ -124,16 +124,18 @@ class ApiService {
 
   setToken(token: string) {
     this.exitSchoolTestRole();
+    this.clearOwnerSchool();
     localStorage.setItem('auth_token', token);
   }
 
   getToken(): string | null {
     const token = localStorage.getItem('auth_token');
-    return token ? this.getSchoolTestToken() ?? token : null;
+    return token ? this.getSchoolTestToken() ?? this.getOwnerSchoolToken() ?? token : null;
   }
 
   clearToken() {
     this.exitSchoolTestRole();
+    this.clearOwnerSchool();
     localStorage.removeItem('auth_token');
     localStorage.removeItem('refresh_token');
   }
@@ -148,16 +150,70 @@ class ApiService {
     catch { /* The ordinary sign-in remains usable with storage disabled. */ }
   }
 
-  async startSchoolTestRole(role: string) {
+  getOwnerSchoolToken(): string | null {
+    try { return sessionStorage.getItem('academixy_owner_school_token'); }
+    catch { return null; }
+  }
+
+  clearOwnerSchool() {
+    try { sessionStorage.removeItem('academixy_owner_school_token'); }
+    catch { /* The ordinary sign-in remains available. */ }
+  }
+
+  async openOwnerSchool(schoolId: number) {
+    const original = localStorage.getItem('auth_token');
+    if (!original || this.getSchoolTestToken() || this.getOwnerSchoolToken()) throw new Error('Return to the platform workspace first.');
+    const { data } = await this.post<{token:string;school_id:number}>('/auth/open-school', { school_id: schoolId });
+    if (original !== localStorage.getItem('auth_token') || this.getSchoolTestToken() || this.getOwnerSchoolToken()) {
+      throw new Error('Your sign-in changed. Try again.');
+    }
+    if (typeof data?.token !== 'string' || Number(data.school_id) !== schoolId) throw new Error('School access could not be confirmed.');
+    sessionStorage.setItem('academixy_owner_school_token', data.token);
+  }
+
+  async closeOwnerSchool() {
+    const current=this.getOwnerSchoolToken();
+    try {
+      if (this.getOwnerSchoolToken()) await this.post('/auth/close-school', {});
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
+    }
+    if(current!==this.getOwnerSchoolToken()) throw new Error("Your workspace changed.");
+    this.clearOwnerSchool();
+  }
+
+  // Explicit recovery only. Never replay the request that received a 401.
+  async reopenCampus(school: number, user: number) {
+    const expired = this.getOwnerSchoolToken();
+    const original = localStorage.getItem('auth_token');
+    if (!original || !expired || this.getSchoolTestToken()) throw new Error('Sign in again.');
+    const response = await fetch(API_BASE_URL + '/auth/open-school', {
+      method: 'POST', redirect:'error', cache:'no-store',
+      headers:{Authorization:'Bearer '+original,'Content-Type':'application/json'},
+      body:JSON.stringify({school_id:school,expected_owner:user})
+    });
+    if (!response.ok) throw new Error('Please sign in again to check your school access.');
+    const {data}=await response.json();
+    if (this.getToken()!==expired || original!==localStorage.getItem('auth_token') ||
+        typeof data?.token!=='string' || !data.token || Number(data.school_id)!==school) throw new Error('Your workspace changed.');
+    sessionStorage.setItem('academixy_owner_school_token',data.token);
+  }
+
+  async startSchoolTestRole(role: string, school?:number) {
     const ownerToken = localStorage.getItem('auth_token');
-    if (!ownerToken) throw new Error('Sign in again before switching test roles.');
+    const campus = this.getOwnerSchoolToken();
+    if (!ownerToken || (campus && !school)) throw new Error('Return to your original workspace before testing roles.');
     // A deliberate role switch is authorized by the original session. Ordinary
     // requests keep using the current preview token until this switch succeeds.
     const preview = this.getSchoolTestToken();
-    const result = await this.post<{ token: string }>('/auth/test-role', { role });
+    const result = await this.post<{ token: string }>('/auth/test-role', { role, school_id:school });
     if (typeof result.data?.token !== 'string') throw new Error('This school test role is unavailable.');
-    if (ownerToken !== localStorage.getItem('auth_token') || preview !== this.getSchoolTestToken()) {
+    if (ownerToken !== localStorage.getItem('auth_token') || campus !== this.getOwnerSchoolToken() || preview !== this.getSchoolTestToken()) {
       throw new Error('Your sign-in changed. Try again.');
+    }
+    if (campus) {
+      await this.closeOwnerSchool();
+      if (ownerToken !== localStorage.getItem('auth_token') || this.getSchoolTestToken()) throw new Error('Your session changed.');
     }
     sessionStorage.setItem('academixy_school_test_token', result.data.token);
   }
@@ -212,6 +268,11 @@ class ApiService {
         body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
       });
 
+      if (response.status===401 && token && !signal?.aborted && token===this.getToken()
+          && !['/auth/login','/auth/logout','/auth/close-school','/auth/refresh'].includes(endpoint)) {
+        window.dispatchEvent(new Event('academixy:session-ended'));
+        throw new ApiError('Your session ended. Reopen your workspace to continue.',401,null);
+      }
       const responseText = await response.text();
       let data: ApiResponse<T>;
       if (!responseText.trim()) {

@@ -1,13 +1,14 @@
 import {
-  Activity, Award, BarChart3, BookOpen, Building2, ClipboardList, Code2, CreditCard, FileText,
-  HelpCircle, LayoutDashboard, MessageSquare, Send, Settings, Shield, TrendingUp, User, UserPlus, Users,
-  type LucideIcon,
+  Activity, Award, BarChart3, BookOpen, Building2, CalendarDays, ClipboardList, Code2, CreditCard,
+  FileText, GraduationCap, HelpCircle, LayoutDashboard, MessageSquare, Settings, Shield,
+  Truck, User, UserPlus, Users, type LucideIcon,
 } from 'lucide-react';
 import type { User as WorkspaceUser } from '@/contexts/auth-state';
-import { canOpen } from '@/config/navigationAccess';
+import { canAct, canOpen } from '@/config/navigationAccess';
 import { schoolTerminology } from '@/lib/schoolProfile';
 
 export interface MenuItem {
+  divider?:boolean;
   icon?: LucideIcon;
   label: string;
   href?: string;
@@ -15,65 +16,8 @@ export interface MenuItem {
 }
 
 const page = (label: string, href: string, icon?: LucideIcon): MenuItem => ({ label, href, icon });
-const workspace = (label: string, path: string, icon?: LucideIcon) => page(label, '/dashboard' + path, icon);
-
-const menuItems: MenuItem[] = [
-  workspace('Dashboard', '', LayoutDashboard),
-  { icon: Building2, label: 'Schools & Plans', children: [
-    workspace('My Schools', '/schools'),
-    workspace('School Groups', '/school-groups'),
-    workspace('Active Plans', '/subscriptions'),
-    workspace('Customer Management', '/customers'),
-  ] },
-  { icon: BarChart3, label: 'Platform Analytics', children: [
-    workspace('Revenue & Plans', '/analytics/revenue'),
-    workspace('Growth Metrics', '/analytics/growth'),
-    workspace('Platform Health', '/analytics/health'),
-  ] },
-  workspace('School Reports', '/reports', FileText),
-  { icon: Shield, label: 'Audit', children: [workspace('Activity Logs', '/activity/full')] },
-  workspace('School Inbox', '/school-inbox', MessageSquare),
-  { icon: Users, label: 'People', children: [
-    workspace('Students', '/students'), workspace('Teachers', '/teachers'), workspace('Parents', '/parents'),
-    workspace('Staff', '/staff'), workspace('Drivers', '/drivers'), workspace('Import school data', '/people-import'),
-    workspace('Roster onboarding', '/roster-onboarding'),
-  ] },
-  workspace('Admissions', '/admissions', UserPlus),
-  { icon: BookOpen, label: 'Academics', children: [
-    workspace('Classes', '/classes'), workspace('Subjects', '/subjects'), workspace('Timetable', '/timetable'),
-    workspace('Classroom', '/classroom'), workspace('Exams', '/exams'), workspace('Grades', '/grades'),
-    workspace('Assignments', '/assignments'),
-  ] },
-  workspace('Attendance', '/attendance', ClipboardList),
-  { icon: CreditCard, label: 'Finance', children: [
-    workspace('Fee Structures', '/fees'), workspace('Invoices', '/invoices'), workspace('Payments', '/payments'),
-    workspace('Payroll', '/payroll'), workspace('Accounting Ledger', '/accounting'),
-  ] },
-  { icon: Send, label: 'Communications', children: [
-    page('Hub & SMS Portal', '/communications'), workspace('Notifications', '/notifications'),
-    page('Contacts', '/communications/contacts'), page('Campaign Drafts', '/communications/campaigns'),
-    workspace('Templates', '/templates'), workspace('Bulk Messaging', '/bulk-messaging'),
-    workspace('Notification Logs', '/notification-logs'), page('Files', '/communications/files'),
-    page('Credits', '/communications/credits'), page('School Profile Setup', '/communications/profile-setup'),
-  ] },
-  { icon: Award, label: 'Campus Life', children: [
-    workspace('Book Library', '/library'), page('Digital Library', '/communications/library'),
-    workspace('Transport', '/transport'), workspace('Events', '/events'), workspace('Opportunities', '/opportunities'),
-    workspace('Health Records', '/health'), workspace('Discipline', '/discipline'),
-  ] },
-  workspace('Tasks', '/tasks', ClipboardList),
-  workspace('Alumni', '/alumni', TrendingUp),
-  ...['student', 'teacher', 'parent', 'staff', 'driver'].map(role =>
-    workspace(role === 'driver' ? 'My Driver Profile' : 'My Profile', '/' + role + '-profile', User)),
-  { icon: Activity, label: 'System', children: [workspace('Backup Manager', '/developer/backups')] },
-  { icon: Code2, label: 'Developer Tools', children: [
-    workspace('Automated Tests', '/developer/automated-tests'), workspace('Test Agent', '/developer/test-agent'),
-    workspace('API Tester', '/developer/api-tester'), workspace('Schema Editor', '/developer/schema'),
-    workspace('Seed Database', '/developer/seed'),
-  ] },
-  page('Help Center', '/help-center', HelpCircle),
-  workspace('Settings', '/settings', Settings),
-];
+const workspace = (label: string, path: string, icon?: LucideIcon): MenuItem => page(label, '/dashboard' + path, icon);
+const group = (label: string, icon: LucideIcon, children: MenuItem[]): MenuItem => ({ label, icon, children });
 
 export function filterMenu(items: readonly MenuItem[], allowed: (href: string) => boolean): MenuItem[] {
   return items.flatMap(item => {
@@ -84,15 +28,60 @@ export function filterMenu(items: readonly MenuItem[], allowed: (href: string) =
 }
 
 export function menuForSession(user: WorkspaceUser | null): MenuItem[] {
-  const terms = schoolTerminology(user?.school_type);
-  const labels: Record<string, string> = {
-    Students: terms.learnerPlural, Teachers: terms.educatorPlural, Parents: terms.guardianPlural,
-    Classes: terms.classPlural, Subjects: terms.subjectPlural, Exams: terms.assessmentPlural, Grades: terms.gradePlural,
+  if (!user) return [];
+  const terms = schoolTerminology(user.school_type);
+  const home = (label:string) => workspace(label,'',LayoutDashboard);
+  const support = page('Help','/help-center',HelpCircle);
+  const profile = workspace('My profile','/'+user.role+'-profile',User);
+  const activity = workspace('Activity','/activity/full',Shield);
+  const register = workspace('Register','/attendance',ClipboardList);
+  const events = workspace('Events','/events',CalendarDays);
+  const admissions = workspace('Admissions','/admissions',UserPlus);
+  const links = (entries:string[][]) => entries.map(([name,path])=>workspace(name,path));
+  const messages = workspace('Messages','/school-inbox',MessageSquare);
+  const people = group('People',Users,links([[terms.learnerPlural,'/students'],[terms.educatorPlural,'/teachers'],
+    [terms.guardianPlural,'/parents'],['Staff',canOpen(user,'/dashboard/staff')?'/staff':'/drivers'],['Import school data','/people-import'],['Roster onboarding','/roster-onboarding']]));
+  const life = [workspace('Library','/library'),page('Digital Library','/communications/library'),workspace('Transport','/transport'),workspace('Opportunities','/opportunities')];
+  const tests = links([['Assignments','/assignments'],[terms.assessmentPlural,'/exams'],[terms.gradePlural,'/grades']]);
+  const settings = workspace('Settings','/settings',Settings);
+  const menus: Record<WorkspaceUser['role'],MenuItem[]> = {
+    student:[home('My day'),workspace('My '+terms.subjectPlural.toLowerCase(),'/classes',BookOpen),workspace('Campus life','/campus-life',Award),messages,profile,support],
+    parent:[home('My children'),workspace('Class books','/family-books',BookOpen),group('Reports',BarChart3,[workspace('My children','/students'),workspace('Results','/grades'),register]),
+      group('Health',Shield,links([['Health records','/health'],['Discipline','/discipline']])),messages,group('School life',Award,[...life,events]),profile,support],
+    teacher:[home('My day'),workspace('My '+terms.subjectPlural.toLowerCase(),'/classes',BookOpen),register,group('Marking',ClipboardList,[...tests,workspace('Class reports','/reports')]),
+      workspace('My timetable','/timetable',CalendarDays),workspace('My '+terms.learnerPlural.toLowerCase(),'/students',Users),messages,
+      group('Campus life',Award,[workspace('Classroom','/classroom',GraduationCap),...life,events]),profile,support],
+    admin:[home('Campus today'),admissions,people,group('Academics',BookOpen,links([[terms.classPlural,'/classes'],[terms.subjectPlural,'/subjects'],['Classroom','/classroom']])),
+      workspace('Timetable','/timetable',CalendarDays),register,group('Tests and marks',ClipboardList,tests),events,messages,
+      group('Services',Award,[...life,...links([['Health','/health'],['Discipline','/discipline'],['Alumni','/alumni']])]),
+      workspace('Reports','/reports',BarChart3),group('Settings',Settings,[workspace('School settings','/settings?tab=school'),activity]),support],
+    staff:[home('My tasks'),workspace('Library desk','/library',BookOpen),workspace('Transport desk','/transport',Truck),events,messages,profile,support],
+    driver:[workspace('My route','',Truck),workspace('Passengers','/passengers',Users),workspace('My vehicle','/transport?view=vehicles',Truck),messages,profile,support],
+    master:[home('My schools'),workspace('Compare','/reports',BarChart3),admissions,people,group('Calendars',CalendarDays,[events,workspace('Timetable','/timetable')]),
+      messages,activity,group('Settings',Settings,[workspace('School groups','/school-groups'),workspace('Group settings','/settings')]),support],
+    owner:[home('My schools'),workspace('Customers','/customers',Users),group('Business',BarChart3,[
+      workspace('Schools','/schools',Building2),workspace('Plans','/subscriptions',CreditCard),...links([['Revenue','/analytics/revenue'],['Growth','/analytics/growth'],['Platform health','/analytics/health']])]),
+      messages,activity,settings,support],
+    developer:[home('System status'),workspace('Errors','?view=errors',FileText),workspace('Integrations','?view=integrations',Code2),workspace('Test a role','?view=test-roles',Users),support]
   };
-  function relabel(items: MenuItem[]): MenuItem[] {
-    return items.map(item => ({ ...item, label: labels[item.label] ?? item.label, children: relabel(item.children ?? []) }));
-  }
-  return relabel(filterMenu(menuItems, href => canOpen(user, href)));
+  const breaks:Record<WorkspaceUser['role'],string[]>={
+    student:['Campus life','My profile'],parent:['Reports','My profile'],teacher:['Register','Messages','Help'],
+    admin:['People','Events','Reports'],staff:['Library desk','Messages'],driver:['Passengers','Messages'],
+    master:['Compare','Messages'],owner:['Customers','Messages','Settings'],developer:['Errors','Help']
+  };
+  menus[user.role].splice(1,0,workspace(user.role==='parent'?'Family planner':'My family','/my-family',Users));
+  const helpIndex=menus[user.role].indexOf(support);
+  menus[user.role].splice(helpIndex<0?menus[user.role].length:helpIndex,0,workspace('My work documents','/work-documents',FileText));
+  const messagesIndex=menus[user.role].indexOf(messages);
+  if(messagesIndex!==-1)menus[user.role].splice(messagesIndex,0,workspace('Tasks','/tasks',ClipboardList),workspace('Meetings','/meetings',CalendarDays),workspace(['parent','student'].includes(user.role)?'Learner reports':'Work reports','/work-reports',FileText));
+  const adminLinks=[workspace('School setup','/school-setup'),workspace('Create user','/create-user'),workspace('Organisation & access','/organisation'),workspace('Employment profiles','/employment'),workspace('Communication credits','/communication-credits')];
+  if (canAct(user,'settings:roles')) adminLinks.push(workspace('Roles & permissions','/settings?tab=roles',Shield));
+  if (!['owner','admin','master'].includes(user.role)) adminLinks.push(activity);
+  menus[user.role].splice(1,0,group('Administration',Building2,adminLinks));
+  return filterMenu(menus[user.role],href=>canOpen(user,href)).map(item=>({
+    ...item,divider:breaks[user.role].includes(item.label),
+    href:item.href ?? '/dashboard?area='+encodeURIComponent(item.label==='Academics'?'courses':item.label.toLowerCase().replace(/ /g,'-'))
+  }));
 }
 
 export function menuDestinations(items: readonly MenuItem[]): MenuItem[] {

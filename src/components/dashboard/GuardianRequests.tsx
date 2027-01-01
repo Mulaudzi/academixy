@@ -4,10 +4,9 @@ import { useRequestLease } from '@/hooks/useRequestLease';
 import api from '@/lib/api';
 import { schoolDateLabel } from '@/lib/schoolNotices';
 
-type Kind = 'absence' | 'contact';
 type RequestRow = {
   request_code: string;
-  kind: Kind;
+  kind: string;
   learner: string;
   guardian_name: string;
   absence_date: string | null;
@@ -22,18 +21,20 @@ type RequestRow = {
 type Feed = {
   mode: 'guardian' | 'review';
   can_submit: boolean;
+  request_types?: Record<string, string>;
   children: { student_code: string; learner: string }[];
   requests: RequestRow[];
 };
 
 const endpoint = '/guardian-requests';
+const legacyTypes: Record<string, string> = { absence: 'Absence note', contact: 'Contact update' };
 const field = 'block w-full rounded-md border bg-background p-2';
 const newCode = () => crypto.randomUUID().replace(/-/g, '');
 
-export function GuardianRequests({ scope }: { scope: string }) {
+export function GuardianRequests({ scope,focus='' }: { scope: string;focus?:string }) {
   const begin = useRequestLease(scope);
   const [feed, setFeed] = useState<Feed>();
-  const [kind, setKind] = useState<Kind>('absence');
+  const [kind, setKind] = useState('absence');
   const [code, setCode] = useState(newCode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -42,7 +43,7 @@ export function GuardianRequests({ scope }: { scope: string }) {
   const load = useCallback(async () => {
     const lease = begin('load');
     try {
-      const { data } = await api.get<Feed>(endpoint, { signal: lease.signal });
+      const { data } = await api.get<Feed>(endpoint+(focus?'?focus='+encodeURIComponent(focus):''), { signal: lease.signal });
       if (lease.current()) setFeed(data);
     } catch (problem) {
       if (lease.current()) {
@@ -52,7 +53,7 @@ export function GuardianRequests({ scope }: { scope: string }) {
     } finally {
       lease.finish();
     }
-  }, [begin]);
+  }, [begin,focus]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -69,7 +70,9 @@ export function GuardianRequests({ scope }: { scope: string }) {
           request_code: code, kind, student_code: input.get('student_code'),
           ...(kind === 'absence'
             ? { absence_date: input.get('absence_date'), note: input.get('note') }
-            : { email: input.get('email'), phone: input.get('phone') }),
+            : kind === 'contact'
+              ? { email: input.get('email'), phone: input.get('phone') }
+              : { note: input.get('note') }),
         };
     setBusy(true);
     setError('');
@@ -89,6 +92,7 @@ export function GuardianRequests({ scope }: { scope: string }) {
     }
   }
 
+  const types = feed?.request_types ?? legacyTypes;
   return <section className="space-y-4" aria-labelledby="guardian-requests-title">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 id="guardian-requests-title" className="text-xl font-semibold">Guardian requests</h2>
@@ -99,7 +103,7 @@ export function GuardianRequests({ scope }: { scope: string }) {
     {!feed && !error && <p role="status">Loading requests…</p>}
     {feed?.mode === 'guardian' && feed.children.length === 0 &&
       <p>Ask the school to link your account to a learner before you submit a request.</p>}
-    {feed?.can_submit && feed.children.length > 0 && <form onSubmit={submitEvent => void submit(submitEvent)}
+    {!focus && feed?.can_submit && feed.children.length > 0 && <form onSubmit={submitEvent => void submit(submitEvent)}
       className="space-y-3 rounded-lg border bg-card p-4">
       <h3 className="font-semibold">Send a request</h3>
       <fieldset disabled={busy} className="space-y-3">
@@ -112,24 +116,26 @@ export function GuardianRequests({ scope }: { scope: string }) {
         </div>
         <div>
           <label htmlFor="guardian-request-type">Request type</label>
-          <select id="guardian-request-type" className={field} value={kind} onChange={event => setKind(event.target.value === 'contact' ? 'contact' : 'absence')}>
-            <option value="absence">Absence note</option><option value="contact">Contact update</option>
+          <select id="guardian-request-type" className={field} value={kind} onChange={event => setKind(event.target.value)}>
+            {Object.entries(types).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
           </select>
         </div>
         {kind === 'absence' ? <>
           <label>Absence date<input name="absence_date" type="date" className={field} required /></label>
           <label>Absence note<textarea name="note" className={field} rows={3} maxLength={1000} required /></label>
-        </> : <>
+        </> : kind === 'contact' ? <>
           <p className="text-sm text-muted-foreground">Enter a new email address or phone number for the school to use. Leave a field blank to keep it as it is. Your sign-in email stays the same.</p>
           <label>New contact email<input name="email" type="email" maxLength={255} className={field} /></label>
           <label>New contact phone<input name="phone" type="tel" maxLength={20} className={field} /></label>
-        </>}
+        </> : <label key={kind}>{kind === 'other' ? 'Describe your request' : 'Request details'}
+          <textarea name="note" className={field} rows={3} maxLength={1000} required />
+        </label>}
         <Button type="submit">Submit request</Button>
       </fieldset>
     </form>}
     {feed && feed.requests.length === 0 && <p>No guardian requests yet.</p>}
     {feed?.requests.map(request => <article key={request.request_code} className="space-y-2 rounded-lg border bg-card p-4">
-      <h3 className="break-words font-semibold">{request.kind === 'absence' ? 'Absence note' : 'Contact update'} · {request.learner}</h3>
+      <h3 className="break-words font-semibold">{types[request.kind] ?? 'Guardian request'} · {request.learner}</h3>
       <p className="text-sm text-muted-foreground">
         {feed.mode === 'review' && <>{request.guardian_name} · </>}
         {schoolDateLabel(request.created_at.slice(0, 10))}

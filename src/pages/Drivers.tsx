@@ -5,36 +5,24 @@ const config = {
   "endpoint": "/drivers",
   "fields": [
     {
-      "key": "user_id",
-      "label": "User account",
-      "reference": "/users",
-      "required": true,
-      "createOnly": true,
-      "importable": false
-    },
-    {
       "key": "first_name",
       "label": "First name",
-      "required": true,
-      "importOnly": true
+      "required": true
     },
     {
       "key": "last_name",
       "label": "Last name",
-      "required": true,
-      "importOnly": true
+      "required": true
     },
     {
       "key": "email",
       "label": "Email",
       "type": "email",
-      "required": true,
-      "importOnly": true
+      "required": true
     },
     {
       "key": "phone",
-      "label": "Phone",
-      "importOnly": true
+      "label": "Phone"
     },
     {
       "key": "license_number",

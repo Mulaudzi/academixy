@@ -1,0 +1,943 @@
+[
+  {
+    "title": "Getting Started with Academixy",
+    "description": "Learn the workspace and the actions available to your role",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin",
+      "teacher",
+      "student",
+      "parent",
+      "staff",
+      "driver"
+    ],
+    "steps": [
+      {
+        "title": "Welcome to Academixy",
+        "content": "Academixy connects people, academics and school operations in one role-aware workspace.",
+        "path": "/dashboard"
+      },
+      {
+        "title": "Dashboard overview",
+        "content": "Your dashboard uses records that your account is allowed to see. It never invents school figures.",
+        "path": "/dashboard"
+      },
+      {
+        "title": "Your account",
+        "content": "Review your profile picture, personal details and account settings.",
+        "path": "/dashboard/settings"
+      },
+      {
+        "title": "Help anywhere",
+        "content": "Use Help for this page in the top bar to see guidance without leaving your work.",
+        "path": "/help-center"
+      }
+    ]
+  },
+  {
+    "title": "My Simple Student Guide",
+    "description": "A short guide to the things learners use most",
+    "roles": [
+      "student"
+    ],
+    "steps": [
+      {
+        "title": "Your dashboard",
+        "content": "Start here to see the learner information connected to your account.",
+        "path": "/dashboard"
+      },
+      {
+        "title": "Your assignments",
+        "content": "Open assignments to see work shared with your class.",
+        "path": "/dashboard/assignments"
+      },
+      {
+        "title": "Attendance and grades",
+        "content": "Review your own authorized attendance and published academic results.",
+        "path": "/dashboard/grades"
+      },
+      {
+        "title": "School opportunities",
+        "content": "Find competitions, workshops and applications selected for learners.",
+        "path": "/dashboard/opportunities"
+      }
+    ]
+  },
+  {
+    "title": "Admissions and Enrollment",
+    "description": "Move applicants into accurate learner records",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin"
+    ],
+    "steps": [
+      {
+        "title": "Admissions list",
+        "content": "Review applications before creating permanent learner records.",
+        "path": "/dashboard/admissions"
+      },
+      {
+        "title": "Add or import learners",
+        "content": "Use a reviewed form or workbook so repeated data entry is reduced.",
+        "path": "/dashboard/students"
+      },
+      {
+        "title": "Connect related records",
+        "content": "Assign the learner to a class and connect guardians instead of duplicating details.",
+        "path": "/dashboard/classes"
+      }
+    ]
+  },
+  {
+    "title": "Attendance Workflow",
+    "description": "Record and review attendance safely",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin",
+      "teacher"
+    ],
+    "steps": [
+      {
+        "title": "Open attendance",
+        "content": "Confirm the date and class before marking learners.",
+        "path": "/dashboard/attendance"
+      },
+      {
+        "title": "Review patterns",
+        "content": "Use real attendance summaries rather than manually recalculating totals.",
+        "path": "/dashboard/reports"
+      }
+    ]
+  },
+  {
+    "title": "Grades and Results",
+    "description": "Create assessments, record marks and review results",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin",
+      "teacher"
+    ],
+    "steps": [
+      {
+        "title": "Subjects and assessments",
+        "content": "Create subjects and exams before entering marks so every result has the right context.",
+        "path": "/dashboard/exams"
+      },
+      {
+        "title": "Record marks",
+        "content": "Enter and review results. Duplicate assessment results are rejected by the database.",
+        "path": "/dashboard/grades"
+      },
+      {
+        "title": "Review reports",
+        "content": "Check academic summaries before sharing any result.",
+        "path": "/dashboard/reports"
+      }
+    ]
+  },
+  {
+    "title": "Import People from Excel or CSV",
+    "description": "Add learners, parents, teachers and staff with less typing",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin"
+    ],
+    "steps": [
+      {
+        "title": "Choose an import type",
+        "content": "Select the people directory you are importing and download its supported template.",
+        "path": "/dashboard/people-import"
+      },
+      {
+        "title": "Validate first",
+        "content": "Academixy validates the full workbook before committing any rows.",
+        "path": "/dashboard/people-import"
+      }
+    ]
+  },
+  {
+    "title": "School Branding",
+    "description": "Place your logo and colours alongside Academixy",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin"
+    ],
+    "steps": [
+      {
+        "title": "Open school settings",
+        "content": "Branding changes presentation only and never grant permissions.",
+        "path": "/dashboard/settings?tab=school"
+      },
+      {
+        "title": "Upload and preview",
+        "content": "Use a PNG, JPEG or WebP logo and check the co-branding preview.",
+        "path": "/dashboard/settings?tab=school"
+      }
+    ]
+  },
+  {
+    "title": "Users and Access",
+    "description": "Add people and keep permissions intentional",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin"
+    ],
+    "steps": [
+      {
+        "title": "Add users",
+        "content": "Create accounts from School settings and use the least privileged role needed.",
+        "path": "/dashboard/settings?tab=users"
+      },
+      {
+        "title": "People directories",
+        "content": "Keep person details in the matching directory so related workflows can reuse them.",
+        "path": "/dashboard/students"
+      }
+    ]
+  },
+  {
+    "title": "Communications Mastery",
+    "description": "Learn contacts, templates and reviewed campaigns",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin"
+    ],
+    "steps": [
+      {
+        "title": "Contacts",
+        "content": "Organise school-scoped contacts into clear groups.",
+        "path": "/communications/contacts"
+      },
+      {
+        "title": "Templates",
+        "content": "Use placeholders for recipient details and review the rendered message.",
+        "path": "/dashboard/templates"
+      },
+      {
+        "title": "Campaigns",
+        "content": "Choose recipients carefully and review before scheduling.",
+        "path": "/communications/campaigns"
+      }
+    ]
+  },
+  {
+    "title": "Library Management",
+    "description": "Manage resources and circulation",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin",
+      "staff"
+    ],
+    "steps": [
+      {
+        "title": "Library records",
+        "content": "Add resources with accurate identifiers and availability.",
+        "path": "/dashboard/library"
+      },
+      {
+        "title": "Circulation",
+        "content": "Record issue and return actions so stock stays accurate.",
+        "path": "/dashboard/library"
+      }
+    ]
+  },
+  {
+    "title": "Share employment documents",
+    "description": "Upload a qualification or appointment letter for the school.",
+    "roles": [
+      "owner",
+      "admin",
+      "master",
+      "teacher",
+      "staff",
+      "driver"
+    ],
+    "steps": [
+      {
+        "title": "Share a work document",
+        "content": "In My work documents select a PDF up to 2 MB. Check the name before selecting Attach PDF. Open it to check every page. To end access to a file you shared, use Withdraw and confirm. The school retains the original.",
+        "path": "/dashboard/work-documents"
+      }
+    ]
+  },
+  {
+    "title": "Finish school setup",
+    "description": "Review incomplete steps and return to each one.",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin"
+    ],
+    "steps": [
+      {
+        "title": "Finish school setup",
+        "content": "Open School setup. Start with the outstanding essentials. Confirm the school details and term dates, review approvals, then add staff, classes and subjects. Link each teacher and learner to the right class. Use Check progress when you return. Learner sign-in is optional.",
+        "path": "/dashboard/school-setup"
+      }
+    ]
+  },
+  {
+    "title": "Create a school user",
+    "description": "Invite a person through their verified IEOSUIA identity.",
+    "roles": [
+      "owner",
+      "admin",
+      "master",
+      "teacher",
+      "staff",
+      "driver"
+    ],
+    "steps": [
+      {
+        "title": "Create a school user",
+        "content": "Open Create user, enter the name and IEOSUIA email, choose a role and review access. Check for an existing membership. Confirm only the matching person. Share the one-time link privately with the intended recipient. Cancel a mistaken invitation before it is accepted.",
+        "path": "/dashboard/create-user"
+      }
+    ]
+  },
+  {
+    "title": "Set reporting lines and delegate access",
+    "description": "Choose a supervisor, appoint a deputy or check a permission.",
+    "roles": [
+      "owner",
+      "admin",
+      "master",
+      "teacher",
+      "staff",
+      "driver"
+    ],
+    "steps": [
+      {
+        "title": "Set reporting lines and delegate access",
+        "content": "In Organisation & access choose a person. The owner can set titles, a supervisor and acting dates. Check their effective rules before confirming a change. A delegate can adjust only the listed permissions for direct reports within the granted period.",
+        "path": "/dashboard/organisation"
+      }
+    ]
+  },
+  {
+    "title": "Review employment profiles",
+    "description": "Find a colleague and their reporting line.",
+    "roles": [
+      "owner",
+      "admin",
+      "master",
+      "teacher",
+      "staff",
+      "driver"
+    ],
+    "steps": [
+      {
+        "title": "Review employment profiles",
+        "content": "Search Employment profiles by staff name. Check the position and supervisor in the current school. Ask the school owner to correct an appointment. Use this view only for authorised employment work.",
+        "path": "/dashboard/employment"
+      }
+    ]
+  },
+  {
+    "title": "Assign a task or request help",
+    "description": "Send work one step down, ask your supervisor or invite a colleague.",
+    "roles": [
+      "owner",
+      "admin",
+      "master",
+      "teacher",
+      "staff",
+      "driver"
+    ],
+    "steps": [
+      {
+        "title": "Assign a task or request help",
+        "content": "In Tasks choose New task or request. Choose Assign to direct report, Ask supervisor or Invite colleague. Set a deadline and explain the result you need. Use Requests to accept, ask for details or decline with a reason. Use Submit evidence when the work is ready for review.",
+        "path": "/dashboard/tasks"
+      }
+    ]
+  },
+  {
+    "title": "Schedule a meeting and respond to invitations",
+    "description": "Invite staff, choose the right child for a family meeting and check replies.",
+    "roles": [
+      "owner",
+      "admin",
+      "master",
+      "teacher",
+      "staff",
+      "driver",
+      "parent",
+      "student"
+    ],
+    "steps": [
+      {
+        "title": "Schedule a meeting and respond to invitations",
+        "content": "Open Meetings and respond to your invitation. To host, choose Schedule meeting if available. Enter the time in South Africa, venue and agenda. Select the guests and verify the child for a family meeting. Keep private notes out of the shared agenda.",
+        "path": "/dashboard/meetings"
+      }
+    ]
+  },
+  {
+    "title": "Prepare a school message",
+    "description": "Check contact choices, preview recipients, and keep SMS and email as drafts.",
+    "roles": [
+      "owner",
+      "admin",
+      "master",
+      "teacher",
+      "staff",
+      "driver",
+      "parent",
+      "student"
+    ],
+    "steps": [
+      {
+        "title": "Prepare a school message",
+        "content": "Use Contact choices to review preferences. When composing a message, choose the channel and recipients. Review the preview for exclusions and duplicates. Confirm only an intended in-app notice. SMS and email stay off even after a separate reviewer approves a draft.",
+        "path": "/dashboard/communications-centre"
+      }
+    ]
+  },
+  {
+    "title": "Buy SMS and email credits",
+    "description": "Understand the school payer, quote and receipt.",
+    "roles": [
+      "owner",
+      "admin",
+      "master",
+      "teacher",
+      "staff",
+      "driver"
+    ],
+    "steps": [
+      {
+        "title": "Buy SMS and email credits",
+        "content": "Open Communication credits. Check the school and verified payer, select the intended use and amount, and review the exact total before confirming. Check status to verify payment. If only Prepare purchase request is available, save a request for the owner. It makes no charge. Credit purchases do not send messages.",
+        "path": "/dashboard/communication-credits"
+      }
+    ]
+  },
+  {
+    "title": "Download work reports",
+    "description": "Get a task summary, communication report or class report.",
+    "roles": [
+      "owner",
+      "admin",
+      "master",
+      "teacher",
+      "staff",
+      "driver"
+    ],
+    "steps": [
+      {
+        "title": "Download work reports",
+        "content": "In Work reports choose an available report and set your filters. For assessment evidence, choose Class and learner reports, select a class and one learner, then choose released work. Check the preview before downloading PDF, Excel or CSV. Keep copies private.",
+        "path": "/dashboard/work-reports"
+      }
+    ]
+  },
+  {
+    "title": "Use the family planner",
+    "description": "Switch children and find invitations, attendance and released results.",
+    "roles": [
+      "owner",
+      "admin",
+      "master",
+      "teacher",
+      "staff",
+      "driver",
+      "parent"
+    ],
+    "steps": [
+      {
+        "title": "Use the family planner",
+        "content": "Open Family planner or My family. Select a child, then check the timetable, attendance and upcoming dates. Under Released results choose a term and year for a school report. Change the child before reviewing another learner. Staff who are guardians use this separate family view.",
+        "path": "/dashboard/my-family"
+      }
+    ]
+  },
+  {
+    "title": "Read a class textbook",
+    "description": "Open and download assigned books.",
+    "roles": [
+      "parent"
+    ],
+    "steps": [
+      {
+        "title": "Read a class textbook",
+        "content": "In Class books choose the class and subject, then open a released textbook. Scroll through the pages or use Next page. Use Download to keep a permitted PDF. If a book is missing, ask the teacher whether it has been released.",
+        "path": "/dashboard/family-books"
+      }
+    ]
+  },
+  {
+    "title": "Review AI marking suggestions",
+    "description": "Use Lufuno to draft feedback while retaining control of marks.",
+    "roles": [
+      "teacher"
+    ],
+    "steps": [
+      {
+        "title": "Review AI marking suggestions",
+        "content": "Choose the assigned class, subject and Assessments tab. Enter an anonymous question, response and marking guide when requesting a suggestion. Check the evidence and maximum score, correct uncertain marks and review the feedback. Release results only when they are ready for families.",
+        "path": "/dashboard/classes"
+      }
+    ]
+  },
+  {
+    "title": "Send a guardian request",
+    "description": "Ask about absences, contact details, transport, a school document or another matter.",
+    "roles": [
+      "parent"
+    ],
+    "steps": [
+      {
+        "title": "School Inbox",
+        "content": "Open Guardian requests. Choose a linked learner and a request type. If none fits, select Other and describe what you need. Submit the request and use the same page to check the school’s decision.",
+        "path": "/dashboard/school-inbox"
+      }
+    ]
+  },
+  {
+    "title": "Review guardian requests",
+    "description": "Review and respond to a request from a linked guardian.",
+    "roles": [
+      "owner",
+      "admin",
+      "master"
+    ],
+    "steps": [
+      {
+        "title": "School Inbox",
+        "content": "Open Guardian requests and review the learner, request type and details. Choose Approve or Decline and save the review. Give a reason when declining. Approval of a contact update can update school contact details.",
+        "path": "/dashboard/school-inbox"
+      }
+    ]
+  },
+  {
+    "title": "View the school audit trail",
+    "description": "Review recorded actions in the selected school.",
+    "roles": [
+      "owner",
+      "admin",
+      "master",
+      "teacher",
+      "staff",
+      "driver"
+    ],
+    "steps": [
+      {
+        "title": "Activity Logs",
+        "content": "Select the correct school, then open Audit → Activity Logs. Check the action, person, record type and date.",
+        "path": "/dashboard/activity/full"
+      }
+    ]
+  },
+  {
+    "title": "Record an invoice or manual payment",
+    "description": "Use the finance tools available in the selected school.",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin"
+    ],
+    "steps": [
+      {
+        "title": "Invoices",
+        "content": "Open Finance → Invoices. Choose the learner, check the amount and due date, then save and reopen the invoice.",
+        "path": "/dashboard/invoices"
+      },
+      {
+        "title": "Payments",
+        "content": "Find the correct invoice, record the payment method and amount, then confirm the saved payment and receipt details.",
+        "path": "/dashboard/payments"
+      }
+    ]
+  },
+  {
+    "title": "Build your people directory",
+    "description": "Create and connect learners, guardians, teachers and staff.",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin"
+    ],
+    "steps": [
+      {
+        "title": "Learners",
+        "content": "Search by name or learner number before adding a record. Assign the class and check that the profile opens from the directory.",
+        "path": "/dashboard/students"
+      },
+      {
+        "title": "Parents",
+        "content": "Find or create the guardian record and link the correct learner. Reuse the same guardian for siblings.",
+        "path": "/dashboard/parents"
+      },
+      {
+        "title": "Teachers",
+        "content": "Record the staff member once. Add a sign-in separately in Settings → Users if the person needs access.",
+        "path": "/dashboard/teachers"
+      },
+      {
+        "title": "Staff",
+        "content": "Confirm the employment details and department before saving. Use People Import when you have a reviewed list.",
+        "path": "/dashboard/staff"
+      }
+    ]
+  },
+  {
+    "title": "Set up classes, subjects and timetable",
+    "description": "Create the records that attendance, assessments and lessons depend on.",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin"
+    ],
+    "steps": [
+      {
+        "title": "Classes",
+        "content": "Choose the academic year and use a distinct name or section for each group. Assign the responsible teacher where applicable.",
+        "path": "/dashboard/classes"
+      },
+      {
+        "title": "Subjects",
+        "content": "Use stable subject codes so staff can distinguish similarly named subjects and match imports.",
+        "path": "/dashboard/subjects"
+      },
+      {
+        "title": "Timetable",
+        "content": "Create a slot for the right day, class, subject and teacher. Check room and teacher conflicts against the existing schedule before saving.",
+        "path": "/dashboard/timetable"
+      }
+    ]
+  },
+  {
+    "title": "Assign work and review submissions",
+    "description": "Keep due dates, instructions and submissions together.",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin",
+      "teacher"
+    ],
+    "steps": [
+      {
+        "title": "Assignments",
+        "content": "Choose the class, subject and due date. Describe the expected work and how learners should submit it.",
+        "path": "/dashboard/assignments"
+      },
+      {
+        "title": "Assignments",
+        "content": "Review submissions from the assignment record. Confirm you have the right learner before recording feedback or marks.",
+        "path": "/dashboard/assignments"
+      }
+    ]
+  },
+  {
+    "title": "Find your child’s school information",
+    "description": "Use the family view for attendance, assignments and results.",
+    "roles": [
+      "parent"
+    ],
+    "steps": [
+      {
+        "title": "Dashboard",
+        "content": "Confirm which linked child and school you are viewing. If a child is missing, ask the school to check your guardian link.",
+        "path": "/dashboard"
+      },
+      {
+        "title": "Attendance",
+        "content": "Review the dates and statuses. Ask the school office about any entry that needs correcting.",
+        "path": "/dashboard/attendance"
+      },
+      {
+        "title": "Assignments",
+        "content": "Check due dates and instructions for your linked learner.",
+        "path": "/dashboard/assignments"
+      },
+      {
+        "title": "Grades",
+        "content": "Review the results available to your family and ask the school about anything you cannot see.",
+        "path": "/dashboard/grades"
+      }
+    ]
+  },
+  {
+    "title": "Publish an opportunity",
+    "description": "Set eligibility, audience and application dates before publishing.",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin"
+    ],
+    "steps": [
+      {
+        "title": "Opportunities",
+        "content": "Create a draft with a clear title, eligibility and, if needed, an application link. Open the link yourself before sharing it.",
+        "path": "/dashboard/opportunities"
+      },
+      {
+        "title": "Opportunities",
+        "content": "Select the intended roles and check the opening and closing dates before publishing. Readers only see published opportunities during their application window.",
+        "path": "/dashboard/opportunities"
+      },
+      {
+        "title": "Opportunities",
+        "content": "Archive listings you want to retire. Archived listings cannot be reopened.",
+        "path": "/dashboard/opportunities"
+      }
+    ]
+  },
+  {
+    "title": "Plan and review school events",
+    "description": "Keep dates, locations and audience details current.",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin",
+      "staff",
+      "teacher"
+    ],
+    "steps": [
+      {
+        "title": "Events",
+        "content": "Review the calendar for date conflicts and check the location and time. If you manage the calendar, update the existing event when plans change.",
+        "path": "/dashboard/events"
+      },
+      {
+        "title": "Events",
+        "content": "Open the event again to confirm the displayed dates and status. Share only details intended for the school audience.",
+        "path": "/dashboard/events"
+      }
+    ]
+  },
+  {
+    "title": "Manage transport and driver records",
+    "description": "Keep routes and assigned people current.",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin"
+    ],
+    "steps": [
+      {
+        "title": "Drivers",
+        "content": "Check for an existing driver profile. Update current documentation and status before assigning transport work.",
+        "path": "/dashboard/drivers"
+      },
+      {
+        "title": "Transport",
+        "content": "Confirm route names, pickup details and assignments. Recheck the route when a vehicle or driver changes.",
+        "path": "/dashboard/transport"
+      }
+    ]
+  },
+  {
+    "title": "Use your driver workspace",
+    "description": "Review your route and keep your own details current.",
+    "roles": [
+      "driver"
+    ],
+    "steps": [
+      {
+        "title": "Transport",
+        "content": "Check the route and details your school has assigned. Report any discrepancy to the transport coordinator.",
+        "path": "/dashboard/transport"
+      },
+      {
+        "title": "Driver profile",
+        "content": "Use your own profile to check your information and documents. Follow school procedures when reporting an incident.",
+        "path": "/dashboard/driver-profile"
+      }
+    ]
+  },
+  {
+    "title": "Handle health and discipline records",
+    "description": "Record necessary details and respect school access controls.",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin"
+    ],
+    "steps": [
+      {
+        "title": "Health",
+        "content": "Confirm the learner before recording essential details. Avoid copying sensitive health information into ordinary notes or group messages.",
+        "path": "/dashboard/health"
+      },
+      {
+        "title": "Discipline",
+        "content": "Record the facts, date and follow-up. Review the learner and incident details before saving.",
+        "path": "/dashboard/discipline"
+      }
+    ]
+  },
+  {
+    "title": "Review reports and dashboard figures",
+    "description": "Use the right school and filters before relying on totals.",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin"
+    ],
+    "steps": [
+      {
+        "title": "Reports",
+        "content": "Choose the report, check the date range and filters, then compare the result with the source records.",
+        "path": "/dashboard/reports"
+      },
+      {
+        "title": "Analytics",
+        "content": "Check the current school context and reporting period. Treat empty results as missing records until you check the filters and the source data.",
+        "path": "/dashboard/analytics"
+      }
+    ]
+  },
+  {
+    "title": "Prepare an SMS or email draft",
+    "description": "Build templates, review recipients and interpret delivery logs.",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin"
+    ],
+    "steps": [
+      {
+        "title": "Templates",
+        "content": "Choose SMS or email. Add a subject for email and insert tokens from the supported placeholder list.",
+        "path": "/dashboard/templates"
+      },
+      {
+        "title": "Bulk Messaging",
+        "content": "Review the exact recipients and preview the resolved text. When the banner shows draft-only mode, delivery is unavailable.",
+        "path": "/dashboard/bulk-messaging"
+      },
+      {
+        "title": "Notification Logs",
+        "content": "Use the channel and status filters to check recorded outcomes. A prepared draft is not a delivery attempt.",
+        "path": "/dashboard/notification-logs"
+      }
+    ]
+  },
+  {
+    "title": "Set roles and review access",
+    "description": "Separate school membership, permissions and school settings.",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin"
+    ],
+    "steps": [
+      {
+        "title": "Roles",
+        "content": "Start with the smallest set of permissions the person needs. Review whether the assignment applies to the school or a narrower scope before saving.",
+        "path": "/dashboard/settings?tab=roles"
+      },
+      {
+        "title": "Users",
+        "content": "Confirm the person and current school before assigning roles. Keep school access separate from IEOSUIA platform administration.",
+        "path": "/dashboard/settings?tab=users"
+      },
+      {
+        "title": "Security",
+        "content": "Review the session policy and confirm the settings apply to the intended school.",
+        "path": "/dashboard/settings?tab=security"
+      }
+    ]
+  },
+  {
+    "title": "Follow up tasks and notices",
+    "description": "Track work and review internal notifications.",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin",
+      "staff"
+    ],
+    "steps": [
+      {
+        "title": "Tasks",
+        "content": "Check the assignee, due date and status. Update the existing task as the work progresses.",
+        "path": "/dashboard/tasks"
+      },
+      {
+        "title": "Notifications",
+        "content": "Open a notice to review the details before marking it read. A read notice does not complete the related task.",
+        "path": "/dashboard/notifications"
+      }
+    ]
+  },
+  {
+    "title": "Plan your school day",
+    "description": "Check classes, attendance and events in a few steps.",
+    "roles": [
+      "student"
+    ],
+    "steps": [
+      {
+        "title": "Timetable",
+        "content": "Check the day and your scheduled classes or courses.",
+        "path": "/dashboard/timetable"
+      },
+      {
+        "title": "Attendance",
+        "content": "Review your own attendance. Ask your school if a record looks wrong.",
+        "path": "/dashboard/attendance"
+      },
+      {
+        "title": "Events",
+        "content": "Open an upcoming event to check its date, place and instructions.",
+        "path": "/dashboard/events"
+      }
+    ]
+  },
+  {
+    "title": "Maintain alumni records",
+    "description": "Keep historical records separate from current enrollment.",
+    "roles": [
+      "developer",
+      "owner",
+      "master",
+      "admin"
+    ],
+    "steps": [
+      {
+        "title": "Alumni",
+        "content": "Search before adding a record and verify the graduation year. Keep contact information limited to what your school needs and is permitted to retain.",
+        "path": "/dashboard/alumni"
+      },
+      {
+        "title": "Learners",
+        "content": "Check the existing learner record and its enrollment status before creating an alumni entry.",
+        "path": "/dashboard/students"
+      }
+    ]
+  }
+]

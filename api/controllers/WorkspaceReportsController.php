@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__.'/CoreReportsController.php';
+require_once __DIR__.'/../services/SchoolGovernanceStore.php';
 require_once __DIR__.'/../services/WorkspaceReportExport.php';
 
 final class WorkspaceReportsController
@@ -28,15 +29,60 @@ final class WorkspaceReportsController
             || !is_string($format) || !in_array($format, ['', 'csv', 'xlsx', 'pdf'], true)) {
             return ApiResponse::error('Choose a valid report, school and format.', 422);
         }
-        if (array_key_exists('school_role_test', $actor) || isset($actor['impersonated_by']) || isset($actor['impersonation'])) {
-            return ApiResponse::error('Open reports with your own school role.', 403);
+        $preview = isset($actor['school_role_test']);
+        if ($actor['role']==='owner' && AuthMiddleware::ownerWorkspaceRequired() && $kind==='school') {
+            return ApiResponse::error('Open a school to see its reports',403);
+        }
+        if (isset($actor['impersonated_by']) || isset($actor['impersonation'])
+            || ($preview && (!SchoolRoleTest::workspaceMode($actor) || !in_array($actor['role'],['admin','master','teacher'],true)
+                || $kind !== 'school' || $format !== '' || $selected !== (string)$actor['school_id']))) {
+            return ApiResponse::error('This report is unavailable for this school session.', 403);
         }
 
         $db = getDB();
         $allowed = $this->schools($db, (int)$actor['user_id'], $kind);
+        if ($kind==='school') {
+            $checks=['summary.view'];
+            foreach ($checks as $key) {
+                $scope=SchoolRolePolicy::mode($actor,$key);
+                $allowed=array_filter($allowed,static function($campus) use ($scope,$actor,$key){
+                    $local=SchoolRolePolicy::mode(['role'=>$campus['role'],'school_id'=>$campus['id']],$key);
+                    return !in_array('deny',[$scope,$local],true) && (!in_array('campus',[$scope,$local],true)
+                        || (int)$campus['id']===(int)$actor['school_id']);
+                });
+            }
+        }
+        if ($actor['role'] === 'teacher') {
+            if ($kind !== 'school' || $selected !== (string)$actor['school_id']) return ApiResponse::error('Choose your assigned classes.',403);
+            $allowed = array_filter($allowed, fn(array $school) => $school['role']==='teacher');
+        }
+        if ($preview || $actor['role']==='teacher' || isset($actor['owner_school_workspace'])) {
+            $allowed = array_filter($allowed, fn(array $school) => (int)$school['id'] === (int)$actor['school_id']);
+        }
+        if (isset($actor['owner_school_workspace']) && $kind!=='school') {
+            return ApiResponse::error('Business reports are available from the platform workspace',403);
+        }
         $selection = $selected === 'all' ? $allowed : array_filter($allowed, fn(array $school) => (string)$school['id'] === $selected);
         if (!$selection) return ApiResponse::error('You do not have access to the selected report and school.', 403);
 
+        // Use the same permission for the current selection's toolbar and its downloads.
+        // A Test Role may inspect the permitted summary, never download through this route.
+        $canExport=!$preview;
+        if ($kind==='school' && $canExport) {
+            require_once __DIR__.'/../services/SchoolOperations.php';
+            foreach ($selection as $candidate) {
+                $scopeActor=['role'=>$candidate['role'],'user_id'=>$actor['user_id'],'school_id'=>$candidate['id']];
+                $limits=[SchoolRolePolicy::mode($scopeActor,'summary.download'),SchoolRolePolicy::mode($actor,'summary.download')];
+                if (in_array('deny',$limits,true) || (in_array('campus',$limits,true) && (int)$candidate['id']!==(int)$actor['school_id'])
+                    || !SchoolOperations::forActor($scopeActor)?->allows('academic.export')) {
+                    $canExport=false;
+                    break;
+                }
+            }
+        }
+        if (!$canExport && $format!=='') {
+            return ApiResponse::error('Choose a school where you can export academic reports.',403);
+        }
         $scope = $selected === 'all' ? 'All accessible schools' : reset($selection)['name'];
         $report = match ($kind) {
             'school' => $this->schoolReport($db, $selection, (int)$actor['user_id']),
@@ -47,17 +93,31 @@ final class WorkspaceReportsController
         $report += ['title'=>self::TITLES[$kind], 'scope'=>$scope, 'generated_at'=>gmdate('c')];
         if ($format !== '') {
             try {
+                if ($format === 'pdf' && count($selection) === 1) {
+                    require_once __DIR__.'/../services/SchoolReportPdf.php';
+                    $school = reset($selection);
+                    $report['scope'] = $school['name'];
+                    $report['school_logo_path'] = SchoolReportPdf::logoForSchool($db, $school['id']);
+                    $report['school_palette'] = SchoolReportPdf::palette($db,$school['id'],$report['school_logo_path']);
+                }
                 WorkspaceReportExport::download($report, $kind, $format);
             } catch (RuntimeException $error) {
                 return ApiResponse::error('The report could not be exported in this format.', 503);
             }
         }
+        $report['can_export']=$canExport;
         $report['schools'] = array_values(array_map(fn(array $school) => ['id'=>$school['id'], 'name'=>$school['name']], $allowed));
         return ApiResponse::success($report);
     }
 
-    public static function allowsReportRole(string $role, string $kind): bool
+    public static function allowsReportRole(string $role, string $kind, int $school = 0): bool
     {
+        if ($kind==='school' && in_array($role,['admin','master','teacher'],true)) {
+            // Only assigned-class academic aggregates are available to a teacher.
+            $category = $role === 'teacher' ? 'academics' : 'finance';
+            if (!$school || !SchoolGovernanceStore::roleCategoryEnabled($school,$role,$category)) return false;
+            if ($role==='teacher') return true;
+        }
         return $kind === 'school'
             ? RBACMiddleware::hasPermission($role, 'reports.view')
             : isset(self::TITLES[$kind]) && in_array($role, self::BUSINESS_ROLES, true);
@@ -75,7 +135,7 @@ final class WorkspaceReportsController
             $authority = AuthMiddleware::schoolAuthority($userId, (int)$school['id']);
             if (!$authority) continue;
             $role = $authority['role'];
-            $permitted = self::allowsReportRole($role, $kind);
+            $permitted = self::allowsReportRole($role, $kind, (int)$school['id']);
             if ($permitted) $schools[] = ['id'=>(int)$school['id'], 'name'=>$school['name'], 'created_at'=>$school['created_at'], 'role'=>$role];
         }
         return $schools;
@@ -128,6 +188,11 @@ final class WorkspaceReportsController
             (SELECT 1 FROM user_school_access m JOIN roles r ON BINARY r.role_name=BINARY m.role_in_school
                 WHERE m.user_id=u.id AND m.school_id=? AND m.access_level IN ('view','edit','full')
                 AND (m.access_expires_at IS NULL OR m.access_expires_at>NOW())))");
+        $campuses=[];
+        $detail=$db->prepare("SELECT logo,
+          (SELECT COUNT(*) FROM students WHERE school_id=s.id AND status='active') AS learners,
+          (SELECT COUNT(*) FROM teachers WHERE school_id=s.id AND status='active') AS teachers
+          FROM schools s WHERE id=?");
         $active = $trial = 0;
         $rows = [];
         foreach ($schools as $school) {
@@ -140,6 +205,11 @@ final class WorkspaceReportsController
             $row = [$school['name'],ucfirst($plan['tier'] ?? 'No plan'),$status === '' ? 'No subscription' : ucfirst($status),
                 !empty($plan['subscription_starts_at']) ? substr((string)$plan['subscription_starts_at'],0,10) : '—', $plan['trial_ends_at'] ?? '—'];
             if ($kind === 'customers') {
+                $detail->execute([$school['id']]);
+                $info=$detail->fetch(PDO::FETCH_ASSOC);
+                $logo=$info['logo']??'';
+                $campuses[]=['id'=>$school['id'],'learners'=>$info['learners']??null,'teachers'=>$info['teachers']??null,
+                  'logo'=>preg_match('#^/api/branding/schools/'.(int)$school['id'].'/logo/[1-9][0-9]*$#D',$logo)?$logo:null];
                 $users->execute([$school['id'],$school['id']]);
                 $row[] = (int)$users->fetchColumn();
             }
@@ -147,7 +217,7 @@ final class WorkspaceReportsController
         }
         $columns = ['School','Plan','Status','Subscription started','Trial ends'];
         if ($kind === 'customers') $columns[] = 'Active accounts';
-        return ['cards'=>[['Schools',count($schools)],['Active subscriptions',$active],['Trials',$trial]],
+        return ['campuses'=>$campuses,'cards'=>[['Schools',count($schools)],['Active subscriptions',$active],['Trials',$trial]],
             'note'=>$kind === 'revenue' ? 'Recognised revenue is unavailable. The subscription records provide plan and status information; they contain no verified revenue totals.' : null,
             'tables'=>[['title'=>$kind === 'customers' ? 'School customers' : 'School subscriptions','columns'=>$columns,'rows'=>$rows]]];
     }

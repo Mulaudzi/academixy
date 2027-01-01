@@ -1,3 +1,5 @@
+import { CampusPhoto } from "./CampusPhoto";
+import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { motion } from "framer-motion";
 import { useState } from "react";
 import { 
@@ -98,8 +100,8 @@ export function RoleDemoSection() {
       <div className="container mx-auto px-4 relative z-10">
         {/* Section Header */}
         <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          whileInView={{ opacity: 1, y: 0 }}
+          initial={false}
+          animate={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.6 }}
           className="text-center max-w-3xl mx-auto mb-12"
@@ -123,9 +125,10 @@ export function RoleDemoSection() {
           {roles.map((role) => (
             <motion.button
               key={role.id}
+              aria-pressed={activeRole === role.id}
               onClick={() => setActiveRole(role.id)}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
+              initial={false}
+              animate={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
@@ -144,7 +147,7 @@ export function RoleDemoSection() {
         {/* Role Demo Content */}
         <motion.div
           key={activeRole}
-          initial={{ opacity: 0, y: 20 }}
+          initial={false}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4 }}
           className="max-w-6xl mx-auto"
@@ -152,7 +155,7 @@ export function RoleDemoSection() {
           <div className="grid lg:grid-cols-2 gap-8">
             {/* Left - Dashboard Preview */}
             <Card className="border-border/50 overflow-hidden bg-card/80 backdrop-blur-sm">
-              {/* Mock Browser Header */}
+              <CampusPhoto role={currentRole.id as "admin" | "teacher" | "parent" | "student"} />
               <div className="bg-muted/50 px-4 py-3 border-b border-border flex items-center gap-2">
                 <div className="flex gap-1.5">
                   <div className="w-2.5 h-2.5 rounded-full bg-destructive/60" />
@@ -161,7 +164,7 @@ export function RoleDemoSection() {
                 </div>
                 <div className="flex-1 mx-4">
                   <div className="bg-card rounded px-3 py-1 text-xs text-muted-foreground max-w-xs">
-                    academixy.app/{currentRole.id}-dashboard
+                    Example school · {currentRole.label}
                   </div>
                 </div>
               </div>
@@ -185,7 +188,7 @@ export function RoleDemoSection() {
                   {currentRole.stats.map((stat, index) => (
                     <motion.div
                       key={stat.label}
-                      initial={{ opacity: 0, scale: 0.9 }}
+                      initial={false}
                       animate={{ opacity: 1, scale: 1 }}
                       transition={{ duration: 0.3, delay: index * 0.1 }}
                       className="p-4 bg-muted/50 rounded-lg text-center"
@@ -202,7 +205,7 @@ export function RoleDemoSection() {
                   {currentRole.activities.map((activity, index) => (
                     <motion.div
                       key={index}
-                      initial={{ opacity: 0, x: -10 }}
+                      initial={false}
                       animate={{ opacity: 1, x: 0 }}
                       transition={{ duration: 0.3, delay: 0.3 + index * 0.1 }}
                       className="flex items-center gap-3 p-2 bg-card rounded border border-border/50"
@@ -230,7 +233,7 @@ export function RoleDemoSection() {
                 {currentRole.features.map((feature, index) => (
                   <motion.div
                     key={feature}
-                    initial={{ opacity: 0, y: 10 }}
+                    initial={false}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.4, delay: index * 0.1 }}
                     className="p-4 bg-card rounded-xl border border-border hover:border-primary/30 hover:shadow-md transition-all duration-300"
@@ -247,9 +250,21 @@ export function RoleDemoSection() {
 
               {/* CTA */}
               <div className="pt-4">
-                <Button variant="gold" size="lg" className="w-full sm:w-auto">
+                <Dialog>
+                <DialogTrigger asChild><Button variant="gold" size="lg" className="w-full sm:w-auto">
                   Try {currentRole.label} Dashboard
-                </Button>
+                </Button></DialogTrigger>
+                <DialogContent className="max-h-[85dvh] overflow-auto w-[94vw] sm:max-w-2xl">
+                  <DialogTitle>{currentRole.label} Dashboard</DialogTitle>
+                  <DialogDescription>Example school · {currentRole.description}</DialogDescription>
+                  <dl className="grid grid-cols-3 gap-2">
+                    {currentRole.stats.map(stat => <div className="rounded-lg bg-muted p-2" key={stat.label}>
+                      <dt className="text-xs">{stat.label}</dt><dd className="font-bold">{stat.value}</dd>
+                    </div>)}
+                  </dl>
+                  {currentRole.activities.map(activity => <p className="border-t pt-3" key={activity}>{activity}</p>)}
+                </DialogContent>
+                </Dialog>
               </div>
             </div>
           </div>

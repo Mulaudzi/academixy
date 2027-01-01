@@ -9,9 +9,14 @@ require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/DomainEventService.php';
+require_once __DIR__ . '/../services/CampusReadScope.php';
 
 class AttendanceController {
     private $db;
+    private const TEACHES_CLASS = "EXISTS(SELECT 1 FROM classes c JOIN teachers t ON t.school_id=c.school_id
+        LEFT JOIN teacher_classes tc ON tc.class_id=c.id AND tc.teacher_id=t.id
+        WHERE c.id=s.class_id AND c.school_id=s.school_id AND c.status='active'
+        AND t.status='active' AND t.user_id=? AND (c.class_teacher_id=t.id OR tc.class_id IS NOT NULL))";
 
     public function __construct() {
         $this->db = getDB();
@@ -29,7 +34,7 @@ class AttendanceController {
         $status = $params['status'] ?? '';
         $schoolId = $payload['school_id'];
 
-        $where = ["a.school_id = ?"];
+        $where = ["a.school_id = ?", "s.school_id = a.school_id"];
         $bindings = [$schoolId];
 
         if (!empty($date)) {
@@ -52,17 +57,9 @@ class AttendanceController {
             $bindings[] = $status;
         }
 
-        // Teacher can only see their classes
-        if ($payload['role'] === ROLE_TEACHER) {
-            $where[] = "s.class_id IN (SELECT class_id FROM teacher_classes WHERE teacher_id IN (SELECT id FROM teachers WHERE user_id = ?))";
-            $bindings[] = $payload['user_id'];
-        }
-
-        // Parent can only see their children
-        if ($payload['role'] === ROLE_PARENT) {
-            $where[] = "s.id IN (SELECT student_id FROM student_parents WHERE parent_id IN (SELECT id FROM parents WHERE user_id = ?))";
-            $bindings[] = $payload['user_id'];
-        }
+        [$scope, $scopeBindings] = $this->readScope($payload);
+        $where[] = $scope;
+        array_push($bindings, ...$scopeBindings);
 
         $whereClause = implode(' AND ', $where);
 
@@ -88,7 +85,7 @@ class AttendanceController {
             LEFT JOIN users u ON a.marked_by = u.id
             LEFT JOIN teachers t ON t.user_id = u.id
             WHERE {$whereClause}
-            ORDER BY a.date DESC, s.last_name, s.first_name
+            ORDER BY a.date DESC, s.last_name, s.first_name, a.id DESC
             LIMIT {$limit} OFFSET {$offset}
         ");
         $stmt->execute($bindings);
@@ -105,9 +102,9 @@ class AttendanceController {
     public function show($id) {
         $payload = RBACMiddleware::requirePermission('attendance.view');
         $where='a.id = ? AND a.school_id = ?';$values=[$id,$payload['school_id']];
-        if($payload['role']===ROLE_STUDENT){$where.=' AND s.user_id = ?';$values[]=$payload['user_id'];}
-        elseif($payload['role']===ROLE_PARENT){$where.=' AND s.id IN (SELECT sp.student_id FROM student_parents sp JOIN parents p ON p.id=sp.parent_id WHERE p.user_id=?)';$values[]=$payload['user_id'];}
-        elseif($payload['role']===ROLE_TEACHER){$where.=' AND s.class_id IN (SELECT tc.class_id FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE t.user_id=?)';$values[]=$payload['user_id'];}
+        [$scope, $scopeBindings] = $this->readScope($payload);
+        $where .= " AND s.school_id=a.school_id AND $scope";
+        array_push($values, ...$scopeBindings);
 
         $stmt = $this->db->prepare("
             SELECT a.*, 
@@ -122,7 +119,7 @@ class AttendanceController {
         $record = $stmt->fetch();
 
         if (!$record) {
-            return $this->error('Attendance record not found', 404);
+            return $this->error('Access denied',403);
         }
 
         return ApiResponse::wrap($record, 'attendance');
@@ -139,7 +136,7 @@ class AttendanceController {
         }
 
         // Validate status
-        $validStatuses = ['present', 'absent', 'late', 'excused'];
+        $validStatuses = ['present', 'absent', 'late', 'excused', 'half_day'];
         if (!in_array($data['status'], $validStatuses)) {
             return $this->error('Invalid status', 400);
         }
@@ -148,7 +145,7 @@ class AttendanceController {
 
         if (!$this->db->inTransaction()) throw new RuntimeException('Attendance insert requires a transaction');
         $student=$this->studentForWrite((int)$data['student_id'],$payload);
-        if(!$student)return $this->error('Student not found or class access denied',404);
+        if(!$student)return $this->error('Access denied',403);
         // Check if record already exists
         $stmt = $this->db->prepare("
             SELECT id FROM attendance 
@@ -196,7 +193,7 @@ class AttendanceController {
         $date=(string)($data['date']??date('Y-m-d'));$parsed=DateTimeImmutable::createFromFormat('!Y-m-d',$date);
         if(!$parsed||$parsed->format('Y-m-d')!==$date)return $this->error('Invalid attendance date',422);
         $classId=isset($data['class_id'])&&$data['class_id']!==''?(int)$data['class_id']:null;
-        $validStatuses=['present','absent','late','excused'];$prepared=[];$seen=[];
+        $validStatuses=['present','absent','late','excused','half_day'];$prepared=[];$seen=[];
         foreach($records as$record){
             if(!is_array($record)||empty($record['student_id'])||!ctype_digit((string)$record['student_id'])||!in_array($record['status']??null,$validStatuses,true))return $this->error('Every attendance row requires a valid student and status',422);
             $studentId=(int)$record['student_id'];if(isset($seen[$studentId]))return $this->error('A student may appear only once in a bulk attendance request',422);$seen[$studentId]=true;
@@ -211,10 +208,15 @@ class AttendanceController {
             foreach($prepared as$record){
                 $stmt=$this->db->prepare('SELECT id FROM attendance WHERE student_id=? AND date=? AND school_id=? FOR UPDATE');$stmt->execute([$record['student_id'],$date,$payload['school_id']]);$id=$stmt->fetchColumn();
                 if($id){
+                    if(!empty($data['create_only'])){
+                        if($owns)$this->db->rollBack();
+                        return $this->error('Register changed. Reload and review the saved marks.',409);
+                    }
+                    if(!RBACMiddleware::allowsPermission($payload,'attendance.update'))throw new DomainException('Updating attendance is not allowed');
                     $this->db->prepare('UPDATE attendance SET status=?,remarks=?,marked_by=?,updated_at=NOW() WHERE id=? AND school_id=?')->execute([$record['status'],$record['remarks'],$payload['user_id'],$id,$payload['school_id']]);
                     $this->event($payload,(int)$id,'attendance.updated');
                 }else{
-                    $this->db->prepare("INSERT INTO attendance(student_id,school_id,class_id,date,status,period,remarks,marked_by,created_at) VALUES(?,?,?,?,?,'full_day',?,?,NOW())")->execute([$record['student_id'],$payload['school_id'],$record['class_id'],$date,$record['status'],$record['remarks'],$payload['user_id']]);
+                    $this->db->prepare("INSERT INTO attendance(student_id,school_id,class_id,date,status,period,remarks,marked_by,attendance_code,created_at) VALUES(?,?,?,?,?,'full_day',?,?,?,NOW())")->execute([$record['student_id'],$payload['school_id'],$record['class_id'],$date,$record['status'],$record['remarks'],$payload['user_id'],$this->generateCode()]);
                     $id=$this->db->lastInsertId();$this->event($payload,(int)$id,'attendance.created');
                 }
                 if($record['status']==='absent')$this->sendAbsenceNotification($record['student_id'],$date);
@@ -231,14 +233,14 @@ class AttendanceController {
 
     public function update($id, $data) {
         $payload = RBACMiddleware::requirePermission('attendance.update');
-        if (isset($data['status']) && !in_array($data['status'],['present','absent','late','excused'],true)) return $this->error('Invalid status',400);
+        if (isset($data['status']) && !in_array($data['status'],['present','absent','late','excused','half_day'],true)) return $this->error('Invalid status',400);
 
         $stmt = $this->db->prepare("SELECT a.* FROM attendance a JOIN students s ON s.id=a.student_id WHERE a.id=? AND a.school_id=? AND (?<>'teacher' OR s.class_id IN (SELECT tc.class_id FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE t.user_id=?)) FOR UPDATE");
         $stmt->execute([$id,$payload['school_id'],$payload['role'],$payload['user_id']]);
         $record = $stmt->fetch();
 
         if (!$record) {
-            return $this->error('Attendance record not found', 404);
+            return $this->error('Access denied',403);
         }
 
         $fields = [];
@@ -288,11 +290,13 @@ class AttendanceController {
 
         if (!$record) {
             $this->db->rollBack();
-            return $this->error('Attendance record not found', 404);
+            return $this->error('Access denied',403);
         }
         if (!(new SchoolGovernance($this->db))->authorize($payload,'attendance.delete',(int)$id,$record)) {
+            require_once __DIR__.'/../services/DeletionApprovalService.php';
+            DeletionApprovalService::deferClaim();
             $this->db->commit();
-            return $this->error('Approval requested. Check Settings → Approvals and retry after approval.',409);
+            return $this->error('Approval requested. Check Settings Ã¢â€ â€™ Approvals and retry after approval.',409);
         }
         $this->event($payload,(int)$id,'attendance.deleted');
         $stmt = $this->db->prepare("DELETE FROM attendance WHERE id = ? AND school_id=?");
@@ -308,11 +312,11 @@ class AttendanceController {
 
         // Get all students in class
         $where="s.class_id=? AND s.school_id=? AND s.status='active'";$values=[$classId,$payload['school_id']];
-        if($payload['role']===ROLE_TEACHER){$where.=' AND s.class_id IN (SELECT tc.class_id FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE t.user_id=?)';$values[]=$payload['user_id'];}
-        elseif($payload['role']===ROLE_PARENT){$where.=' AND s.id IN (SELECT sp.student_id FROM student_parents sp JOIN parents p ON p.id=sp.parent_id WHERE p.user_id=?)';$values[]=$payload['user_id'];}
-        elseif($payload['role']===ROLE_STUDENT){$where.=' AND s.user_id=?';$values[]=$payload['user_id'];}
+        [$scope, $scopeBindings] = $this->readScope($payload);
+        $where .= " AND $scope";
+        array_push($values, ...$scopeBindings);
         $stmt = $this->db->prepare("
-            SELECT s.id, s.student_id, s.first_name, s.last_name,
+            SELECT s.id, s.student_code, s.student_id, s.first_name, s.last_name,
                    a.id as attendance_id, a.status, a.remarks
             FROM students s
             LEFT JOIN attendance a ON s.id=a.student_id AND a.date=? AND a.school_id=s.school_id
@@ -329,6 +333,7 @@ class AttendanceController {
             'absent' => 0,
             'late' => 0,
             'excused' => 0,
+            'half_day' => 0,
             'unmarked' => 0
         ];
 
@@ -354,9 +359,9 @@ class AttendanceController {
         $endDate = $params['end_date'] ?? date('Y-m-t');
 
         $where='a.student_id=? AND a.school_id=? AND a.date BETWEEN ? AND ?';$values=[$studentId,$payload['school_id'],$startDate,$endDate];
-        if($payload['role']===ROLE_STUDENT){$where.=' AND s.user_id=?';$values[]=$payload['user_id'];}
-        elseif($payload['role']===ROLE_PARENT){$where.=' AND s.id IN (SELECT sp.student_id FROM student_parents sp JOIN parents p ON p.id=sp.parent_id WHERE p.user_id=?)';$values[]=$payload['user_id'];}
-        elseif($payload['role']===ROLE_TEACHER){$where.=' AND s.class_id IN (SELECT tc.class_id FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE t.user_id=?)';$values[]=$payload['user_id'];}
+        [$scope, $scopeBindings] = $this->readScope($payload);
+        $where .= " AND s.school_id=a.school_id AND $scope";
+        array_push($values, ...$scopeBindings);
         $stmt = $this->db->prepare("
             SELECT a.* FROM attendance a JOIN students s ON s.id=a.student_id
             WHERE {$where}
@@ -399,8 +404,10 @@ class AttendanceController {
         $endDate = $params['end_date'] ?? date('Y-m-t');
         $classId = $params['class_id'] ?? '';
 
-        $where = ["a.school_id = ?", "a.date BETWEEN ? AND ?"];
-        $bindings = [$payload['school_id'], $startDate, $endDate];
+        if (CampusReadScope::isFamily($payload)) return $this->error('Attendance reports are limited to school staff',403);
+        [$scope, $scopeBindings] = $this->readScope($payload);
+        $where = ["a.school_id = ?", "a.date BETWEEN ? AND ?", "s.school_id=a.school_id", $scope];
+        $bindings = [$payload['school_id'], $startDate, $endDate, ...$scopeBindings];
 
         if (!empty($classId)) {
             $where[] = "s.class_id = ?";
@@ -434,8 +441,14 @@ class AttendanceController {
         ]);
     }
 
+    private function readScope(array $actor): array {
+        if (CampusReadScope::isFamily($actor)) return CampusReadScope::learner($actor, 'scope_student.id=s.id', true);
+        if ($actor['role']===ROLE_TEACHER) return [self::TEACHES_CLASS, [$actor['user_id']]];
+        return ['1=1', []];
+    }
+
     private function studentForWrite(int $studentId,array $actor,?int $classId=null):?array {
-        $stmt=$this->db->prepare("SELECT s.id,s.class_id FROM students s WHERE s.id=? AND s.school_id=? AND s.status='active' AND (?<>'teacher' OR EXISTS(SELECT 1 FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE tc.class_id=s.class_id AND t.user_id=?)) FOR UPDATE");
+        $stmt=$this->db->prepare("SELECT s.id,s.class_id FROM students s WHERE s.id=? AND s.school_id=? AND s.status='active' AND (?<>'teacher' OR ".self::TEACHES_CLASS.") FOR UPDATE");
         $stmt->execute([$studentId,$actor['school_id'],$actor['role'],$actor['user_id']]);$student=$stmt->fetch(PDO::FETCH_ASSOC);
         if(!$student||($classId!==null&&(int)$student['class_id']!==$classId))return null;
         return $student;

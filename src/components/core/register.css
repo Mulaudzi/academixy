@@ -1,0 +1,14 @@
+.rollCounts,.rollFaces{display:grid;gap:.65rem;grid-template-columns:repeat(auto-fit,minmax(80px,1fr))}
+.rollCounts span{color:#16362d;background:var(--mark,#d8e6ee);padding:.6rem;border-radius:1rem;font-size:.85rem}
+.rollCounts b{font-size:1.4rem}
+.rollFaces{padding:1rem .6rem;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));border-radius:1.4rem;background:#fff4d8;color:#142f26;text-align:center;font-size:.8rem}
+.rollFaces button{width:100%;touch-action:manipulation;user-select:none;overflow-wrap:anywhere;border-radius:.6rem;min-height:2rem}
+.rollFaces button:hover:enabled{background:#fff9}
+.rollFaces strong{display:block}
+.rollFaces .dayFace{height:4.2rem;width:4.2rem;display:block;border-radius:50%;margin:.35rem auto;padding:.3rem;border:4px solid var(--mark,#acbcb7);pointer-events:none;background:white}
+[data-mark=present]{--mark:#86deb1}
+[data-mark=late]{--mark:#ffdb78}
+[data-mark=absent]{--mark:#ffa999}
+[data-mark=half_day]{--mark:#b2d6ff}
+[data-mark=excused]{--mark:#d4b5f7}
+.rollFaces [data-mark=absent] img{opacity:.65}

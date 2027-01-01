@@ -1,6 +1,9 @@
+import { useSearchParams } from 'react-router-dom';
+import { DashboardLayout } from '@/components/dashboard/DashboardLayout';
+import { AcademicCourses } from '@/components/academics/AcademicCourses';
 import { ResourcePage, type Field } from '@/components/core/ResourcePage';
 import {useAuth} from '@/contexts/AuthContext';
-import {schoolTerminology} from '@/lib/schoolProfile';
+import {schoolTerminology,usesCourseWorkspace} from '@/lib/schoolProfile';
 const config = {
   "title": "Classes",
   "endpoint": "/classes",
@@ -61,4 +64,12 @@ const config = {
     }
   ]
 };
-export default function Classes(){const{user}=useAuth(),terms=schoolTerminology(user?.school_type),tertiary=user?.school_type==='college'||user?.school_type==='university';const fields=config.fields.map(field=>({...field,label:field.key==='grade'?(tertiary?'Level':'Grade'):field.key==='class_teacher_id'?(tertiary?'Course coordinator':'Class teacher'):field.label}));const columns=config.columns.map(column=>({...column,label:column.key==='grade'?(tertiary?'Level':'Grade'):column.key==='teacher_name'?(tertiary?'Course coordinator':'Class teacher'):column.label}));return <ResourcePage {...config} title={terms.classPlural} importable fields={fields as Field[]} columns={columns}/>;}
+export default function Classes() {
+  const {user}=useAuth();
+  const [params]=useSearchParams();
+  return !usesCourseWorkspace(user) || params.get('directory')==='1'
+    ? <ClassDirectory/>
+    : <DashboardLayout><AcademicCourses/></DashboardLayout>;
+}
+
+function ClassDirectory(){const{user}=useAuth(),terms=schoolTerminology(user?.school_type);const fields=config.fields.map(field=>({...field,label:field.key==='grade'?'Grade':field.key==='class_teacher_id'?'Class teacher':field.label}));const columns=config.columns.map(column=>({...column,label:column.key==='grade'?'Grade':column.key==='teacher_name'?'Class teacher':column.label}));return <ResourcePage {...config} title={terms.classPlural} importable fields={fields as Field[]} columns={columns}/>;}

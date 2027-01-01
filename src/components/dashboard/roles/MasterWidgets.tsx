@@ -1,6 +1,5 @@
 import { useNavigate } from "react-router-dom";
 import { useDashboard } from "@/hooks/useDashboard";
-import { ActivityList } from "../widgets/ActivityList";
 import { MetricChart } from "../widgets/MetricChart";
 import { TaskList } from "../widgets/TaskList";
 import { AlertWidget } from "../widgets/AlertWidget";
@@ -43,9 +42,6 @@ export const MasterWidgets = () => {
     { name: "Jun", value: 200 },
   ];
 
-  const masterActivity = metrics.activities.length > 0 ? metrics.activities : [
-    { id: 1, message: "Cross-school report generated", time: "2 hours ago", type: "report" },
-  ];
 
   const topSchools = [
     { id: 1, title: "School C - 96.5% attendance", due: "Top 1", status: "completed" as const },
@@ -102,11 +98,6 @@ export const MasterWidgets = () => {
         onViewAll={() => navigate("/dashboard/schools")}
       />
 
-      <ActivityList
-        title="Master Activity Log"
-        activities={masterActivity}
-        viewAllHref="/dashboard/reports"
-      />
 
       <div className="lg:col-span-2">
         <ProfileInsights

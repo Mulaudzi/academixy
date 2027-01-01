@@ -369,7 +369,7 @@ class ExportController {
                 $row['exam_name'] ?? 'N/A',
                 $row['marks_obtained'] . '/' . ($row['total_marks'] ?? 100),
                 $row['grade_letter'],
-                is_numeric($row['percentage']) ? number_format((float)$row['percentage'], 1) . '%' : '—'
+                is_numeric($row['percentage']) ? number_format((float)$row['percentage'], 1) . '%' : 'â€”'
             ];
         }, $payload['school_id']);
     }
@@ -384,18 +384,22 @@ class ExportController {
     }
 
     private function getGradesData($payload, $params) {
+        require_once __DIR__.'/../services/CampusReadScope.php';
+        [$scope,$bindings]=CampusReadScope::isFamily($payload)
+            ? CampusReadScope::learner($payload,'scope_student.id=g.student_id',true)
+            : ($payload['role']==='teacher'?CampusReadScope::teacherMarks($payload):['1=1',[]]);
         $stmt = $this->db->prepare("
             SELECT g.*, 
                    CONCAT(st.first_name, ' ', st.last_name) as student_name,
                    s.name as subject_name, e.name as exam_name, e.total_marks
-            FROM grades g
+            FROM (SELECT * FROM grades WHERE pending_review IS NULL) g
             JOIN students st ON g.student_id = st.id AND st.school_id = g.school_id
             LEFT JOIN subjects s ON g.subject_id = s.id AND s.school_id = g.school_id
             LEFT JOIN exams e ON g.exam_id = e.id AND e.school_id = g.school_id
-            WHERE g.school_id = ?
+            WHERE g.school_id = ? AND $scope
             ORDER BY st.last_name, st.first_name, s.name
         ");
-        $stmt->execute([$payload['school_id']]);
+        $stmt->execute([$payload['school_id'],...$bindings]);
         return $stmt->fetchAll();
     }
 
@@ -430,6 +434,12 @@ class ExportController {
     private function getAttendanceData($payload, $params) {
         $where = ["a.school_id = ?"];
         $bindings = [$payload['school_id']];
+        require_once __DIR__.'/../services/CampusReadScope.php';
+        if (CampusReadScope::isFamily($payload)) {
+            [$scope,$args]=CampusReadScope::learner($payload,'scope_student.id=a.student_id',true);
+            $where[]=$scope;
+            array_push($bindings,...$args);
+        }
         
         if (!empty($params['date_from'])) {
             $where[] = "a.date >= ?";
@@ -528,16 +538,10 @@ class ExportController {
     }
 
     private function getHealthData($payload, $params) {
-        $stmt = $this->db->prepare("
-            SELECT h.*, 
-                   CONCAT(s.first_name, ' ', s.last_name) as student_name
-            FROM health_records h
-            LEFT JOIN students s ON h.student_id = s.id
-            WHERE h.school_id = ?
-            ORDER BY s.last_name, s.first_name
-        ");
-        $stmt->execute([$payload['school_id']]);
-        return $stmt->fetchAll();
+        require_once __DIR__.'/HealthController.php';
+        $result=(new HealthController())->index($params);
+        if (!isset($result['data'])) throw new DomainException('Health export unavailable',403);
+        return $result['data'];
     }
 
     // ===================== DISCIPLINE =====================

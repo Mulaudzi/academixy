@@ -17,8 +17,9 @@ const config={
     },
     {
       "key": "incident_type",
-      "label": "Severity",
+      "label": "Note type",
       "options": [
+        "positive",
         "minor",
         "moderate",
         "major",

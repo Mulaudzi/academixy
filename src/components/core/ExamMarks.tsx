@@ -1,3 +1,5 @@
+import { MarkingAssistant } from '@/components/academics/MarkingAssistant';
+import {Face} from '../dashboard/CampusPictures'
 import { canAct } from '@/config/navigationAccess';
 import {useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
@@ -10,6 +12,7 @@ import {rowsFrom,type Row} from './resourceRows';
 export function ExamMarks({exam,reload}:{exam:Row;reload?:()=>Promise<void>}) {
   const {user,currentSchoolId}=useAuth();const school=currentSchoolId??user?.school_id;
   if(!user||!canAct(user, 'exams:mark')||!['admin','master','developer','owner','teacher'].includes(user.role)||(exam.school_id!=null&&Number(exam.school_id)!==school))return null;
+  if (user.role === 'teacher' && exam.can_enter_marks != null && Number(exam.can_enter_marks) !== 1) return null;
   const scope=JSON.stringify([user.id,school,user.role,exam.id,exam.class_id,exam.total_marks,exam.name,exam.updated_at]);
   return <ScopedMarks key={scope} exam={exam} scope={scope} school={school} reload={reload}/>;
 }
@@ -72,10 +75,18 @@ function ScopedMarks({exam,scope,school,reload}:{exam:Row;scope:string;school:nu
   }
   return <><Button size="sm" onClick={()=>void show()}>Enter marks</Button>{rowError&&<p role="alert">{rowError}</p>}
     <Dialog open={open} onOpenChange={next=>{if(!next)close();}}><DialogContent className="max-h-[85vh] overflow-auto"><DialogHeader><DialogTitle>Marks: {String(details?.name??exam.name)}</DialogTitle></DialogHeader>
-      <p className="text-sm">Reopening loads saved marks. Cancel discards unsaved edits. A changed result must be reloaded before retrying a conflict. Only changed marks are saved; clearing does not delete a saved mark.</p>
-      {loading&&<p role="status">Loading exam and classÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦</p>}
+      <p className="rounded-xl bg-amber-100 p-3 text-sm text-amber-950">Check the totals and the learner names before saving.</p>
+      <p className="text-sm">Marks stay private until a teacher releases them in Results. Reopening loads saved marks. Cancel discards unsaved edits. A changed result must be reloaded before retrying a conflict. Only changed marks are saved; clearing does not delete a saved mark.</p>
+      {loading&&<p role="status">Loading exam and class…</p>}
+      {!loading&&!failed&&details&&<MarkingAssistant key={String(exam.id)} kind="exam" record={Number(exam.id)} maximum={Number(details.total_marks)}/>}
       <form className="space-y-4" onSubmit={save}><fieldset disabled={loading||failed||saving} className="space-y-4">
-        {students.map(s=><div key={String(s.id)}><label htmlFor={'marks-'+s.id}>{String(s.first_name)} {String(s.last_name)}</label><input className="block border rounded p-2 bg-background" id={'marks-'+s.id} type="number" min={0} max={Math.min(Number(details?.total_marks),9999.99)} step="0.01" value={marks[String(s.id)]??''} onChange={e=>setMarks(m=>({...m,[String(s.id)]:e.target.value}))}/></div>)}
+        <p>{Object.values(marks).filter(m=>String(m).trim()).length} of {students.length} marked. Maximum {String(details?.total_marks??'')}. Press Enter for the next learner.</p>
+        {students.map((s,i)=><div key={String(s.id)} className="flex items-center gap-3 [&_img]:w-10"><Face id={Number(s.id)}/><label htmlFor={'marks-'+s.id}>{String(s.first_name)} {String(s.last_name)}</label><input className="ml-auto w-24 border rounded p-2 bg-background" id={'marks-'+s.id} onKeyDown={e=>{
+          if(e.key==='Enter'){e.preventDefault();const next=students[i+1]
+            if(next)document.getElementById('marks-'+next.id)?.focus()
+            else e.currentTarget.form?.querySelector<HTMLButtonElement>('button[type=submit]')?.focus()
+          }
+        }} type="number" min={0} max={Math.min(Number(details?.total_marks),9999.99)} step="0.01" value={marks[String(s.id)]??''} onChange={e=>setMarks(m=>({...m,[String(s.id)]:e.target.value}))}/></div>)}
       </fieldset>
       {!loading&&!failed&&!students.length&&<p>No students are currently enrolled in this class.</p>}
       {error&&<p role="alert">{error}</p>}{failed&&<Button type="button" variant="outline" onClick={()=>void show()}>Retry</Button>}

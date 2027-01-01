@@ -1,0 +1,53 @@
+.campusCollection{--wash:#e8f4e9;background:var(--wash);color:#122822;border-radius:24px;padding:clamp(12px,2vw,28px);overflow-wrap:anywhere}
+.campusCollection[data-area^="/transport"]{--wash:#cdeaf3}
+.campusCollection[data-area="/admissions"]{--wash:#ffe2bc}
+.campusCollection[data-area="/opportunities"]{--wash:#fff0b7}
+.campusCollection[data-area="/alumni"]{--wash:#ffdeed}
+.campusCollection[data-area="/health-records"]{--wash:#ffded5}
+.dark .campusCollection{background:hsl(var(--muted));color:inherit}
+.campusCollection h2,.campusCollection h3{font-size:1.125rem;font-weight:700;margin-block:10px}
+.collectionGrid,.admissionFlow{display:grid;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:16px}
+.admissionFlow{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.collectionItem,.yearPhoto,.storyLine{padding:12px;border-radius:20px;background:hsl(var(--card));color:hsl(var(--card-foreground));min-width:0}
+.admissionFlow details+details,.storyLine{margin-top:10px}
+.collectionItem summary,.yearPhoto summary{display:flex;cursor:pointer;flex-wrap:wrap;gap:10px;align-items:center;font-weight:600}
+.collectionItem summary:after,.yearPhoto>summary:after{content:'+';margin-left:auto;font-size:22px}
+.collectionItem[open]>summary:after,.yearPhoto[open]>summary:after{content:'−'}
+.collectionItem[aria-pressed=true]{outline:3px solid currentColor}
+.collectionArt{width:100%;height:108px;object-fit:contain}
+.campusCollection .dayFace,.markFace .dayFace{width:50px;height:50px;border-radius:50%;background:#cdeaf3}
+.storyLine{display:flex;gap:12px;align-items:center}
+.yearPhoto{border-radius:4px;box-shadow:0 6px 8px #33250016}
+.yearPhoto>summary>span{background:#fae6b2;border-radius:6px;padding:16px;width:100%}
+.routeRoad{position:relative;display:flex;align-items:flex-start;justify-content:space-evenly;gap:8px;flex-wrap:wrap;width:100%;padding:65px 0 14px}
+.routeRoad:before{content:'';position:absolute;top:60px;left:0;right:0;border-bottom:5px solid currentColor}
+.routeRoad>span:before{content:'';display:block;border-radius:50%;width:14px;height:14px;background:currentColor;margin:-9px auto 5px}
+.routeRoad img{position:absolute;top:0;width:76px;height:64px}
+.spines{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:6px;border-bottom:10px solid #714627;margin-bottom:24px}
+.spines details{border-radius:8px 8px 0 0;border-left:12px solid #28ac79;background:#e3fff4;color:#113126}
+.spines details:nth-child(even){background:#ede7ff;border-color:#9461d3}
+.spines summary{min-height:112px}
+.markLine{display:flex;overflow-x:auto;align-items:end;border-bottom:4px solid currentColor;padding:6px}
+.markLine>div{flex:1;min-width:46px;text-align:center}
+.markLine button{display:block;margin:auto;width:44px;height:44px;border-radius:50%;background:radial-gradient(circle,#158353 0 32%,transparent 34%)}
+.markLine button[aria-pressed=true]{outline:2px solid currentColor}
+.markLine button:hover{background-color:#84d0b374}
+@media(max-width:640px){
+ .school-workspace main{padding:14px 14px 10rem}
+ .school-workspace main :is(input:not([type=checkbox],[type=radio]),textarea,select){min-width:0;max-width:100%;font-size:16px}
+ .school-workspace main :is(button,a){white-space:normal;overflow-wrap:anywhere;height:auto}
+ .school-workspace main :is(button,summary){min-height:44px}
+ .school-workspace main [data-tour=resource-tools]>div{display:grid;width:100%;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .collectionItem,.yearPhoto{width:100%}
+ .admissionFlow{display:flex;overflow-x:auto;scroll-snap-type:x mandatory}
+ .admissionFlow section{flex:0 0 83%;scroll-snap-align:start}
+}
+@media(prefers-reduced-motion:no-preference){
+ .school-workspace .collectionItem[open]>div{animation:reveal-school .22s ease-out}
+ .school-workspace[data-level=primary] .collectionItem[open] .dayFace{animation:tree-hop .42s ease-out}
+ .school-workspace:is([data-level=high_school],[data-level=secondary]) .collectionItem{animation:collection-in .21s ease-out}
+ .school-workspace:is([data-level=high_school],[data-level=secondary]) .collectionItem:nth-child(even){animation-duration:.32s}
+ .school-workspace .collectionItem{transition:transform .2s}
+ .school-workspace .collectionItem:hover{transform:translateY(-2px)}
+}
+@keyframes collection-in{from{transform:translateY(12px);opacity:0}}

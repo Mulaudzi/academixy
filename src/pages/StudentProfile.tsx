@@ -1,3 +1,5 @@
+import {FamilyContacts} from '@/components/chat/FamilyContacts';
+import {AcademicRecordActions} from '@/components/core/AcademicRecordActions';
 import { canAct } from '@/config/navigationAccess';
 import { useAuth } from '@/contexts/AuthContext';
 import { rowsFrom, type Row } from '@/components/core/resourceRows';
@@ -236,21 +238,21 @@ const StudentProfile = () => {
   };
 
   const handleDelete = async () => {
-    if (!canDelete || !student) return;
+    if (!canDelete || !student || student.status.toLowerCase() === 'inactive') return;
     setIsDeleting(true);
     try {
       const response = await api.deleteStudent(String(student.id));
       if (response && response.success) {
-        toast.success("Student deleted successfully");
+        toast.success("Student deactivated successfully");
         navigate("/dashboard/students");
       } else {
-        toast.error("Failed to delete student");
+        toast.error("Failed to deactivate student");
         setShowDeleteConfirm(false);
         setIsDeleting(false);
       }
     } catch (err) {
-      console.error("Error deleting student:", err);
-      toast.error("Failed to delete student");
+      console.error("Error deactivating student:", err);
+      toast.error("Failed to deactivate student");
       setShowDeleteConfirm(false);
       setIsDeleting(false);
     }
@@ -343,9 +345,9 @@ const StudentProfile = () => {
                   <Edit className="w-4 h-4 mr-2" />
                   Edit Profile
                 </Button>}
-                {canDelete && <Button variant="destructive" onClick={() => setShowDeleteConfirm(true)}>
+                {canDelete && student.status.toLowerCase() !== 'inactive' && <Button variant="destructive" onClick={() => setShowDeleteConfirm(true)}>
                   <Trash2 className="w-4 h-4 mr-2" />
-                  Delete
+                  Deactivate
                 </Button>}
               </>
             )}
@@ -425,6 +427,7 @@ const StudentProfile = () => {
           </TabsContent>
 
           <TabsContent value="academic" className="space-y-6">
+            {student.id && <AcademicRecordActions key={student.id} student={student.id} />}
             <Card>
               <CardHeader>
                 <CardTitle>Academic Information</CardTitle>
@@ -443,6 +446,7 @@ const StudentProfile = () => {
           </TabsContent>
 
           <TabsContent value="parents" className="space-y-6">
+            {student.id && <FamilyContacts learner={student.id} />}
             <Card>
               <CardHeader>
                 <CardTitle>Parents/Guardians</CardTitle>
@@ -485,9 +489,9 @@ const StudentProfile = () => {
         {canDelete && showDeleteConfirm && !isEditing && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
             <div className="bg-white p-6 rounded-lg shadow-lg max-w-sm">
-              <h2 className="text-lg font-bold mb-4">Confirm Delete</h2>
+              <h2 className="text-lg font-bold mb-4">Deactivate student?</h2>
               <p className="text-gray-600 mb-6">
-                Are you sure you want to delete {student.firstName} {student.lastName}? This action cannot be undone.
+                {student.firstName} {student.lastName} will be marked inactive. Their record and history are kept, and any linked student sign-in is disabled.
               </p>
               <div className="flex gap-3 justify-end">
                 <Button
@@ -504,7 +508,7 @@ const StudentProfile = () => {
                   className="gap-2"
                 >
                   {isDeleting && <Loader2 className="w-4 h-4 animate-spin" />}
-                  Delete Student
+                  Deactivate student
                 </Button>
               </div>
             </div>

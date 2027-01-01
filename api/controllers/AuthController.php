@@ -77,6 +77,9 @@ class AuthController {
             return $this->error('Invalid credentials', 401);
         }
 
+        if ($user['school_id'] && !AuthMiddleware::schoolAuthority((int)$user['id'],(int)$user['school_id'],false,true)) {
+            return $this->error('School access denied. Use IEOSUIA sign-in to open another school.',403);
+        }
         // Generate tokens
         $token = AuthMiddleware::generateToken(
             $user['id'],
@@ -233,6 +236,8 @@ class AuthController {
             $q=$this->db->prepare("SELECT u.*,r.role_name AS role FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.id=? AND u.status='active' LIMIT 1");$q->execute([$payload['user_id']]);$user=$q->fetch();
             if(!$user||(int)$user['session_version']!==(int)($payload['session_version']??0))return $this->error('Session was invalidated',401);
             $school=$payload['school_id']??$user['school_id'];
+            if (AuthMiddleware::schoolGeneration((int)$user['id'],(int)$school)!==(int)($payload['school_generation']??0))
+                return $this->error('School access changed. Sign in again.',401);
             $authority=AuthMiddleware::schoolAuthority((int)$user['id'],(int)$school);
             if(!$authority)return $this->error('School access denied',403);
             $this->db->prepare('DELETE FROM refresh_tokens WHERE token=?')->execute([hash('sha256',$token)]);
@@ -272,7 +277,20 @@ $user['school_id']=$payload['school_id'];
         $q=$this->db->prepare('SELECT name,school_type,logo,settings FROM schools WHERE id=?');$q->execute([$payload['school_id']]);$school=$q->fetch(PDO::FETCH_ASSOC);$user['school_name']=$school['name']??null;$user['school_type']=$school['school_type']??null;$settings=json_decode($school['settings']??'{}',true);$user['branding']=$settings['branding']??[];$user['branding']['logo']=$school['logo']??null;$user['capabilities']=$settings['capabilities']??[];unset($user['school_settings'],$user['school_logo']);
         $user['role']=$payload['role'];
         $user['school_access_level']=$payload['school_access_level'];
-        $user['school_test_roles'] = SchoolRoleTest::roles($payload);
+        $user['owner_school_workspace_active']=isset($payload['owner_school_workspace']);
+        $user['school_governance_owner']=!isset($payload['school_role_test']) && !isset($payload['impersonated_by'])
+            && !isset($payload['impersonation']) && ($payload['role']!=='owner' || !AuthMiddleware::ownerWorkspaceRequired())
+            && AuthMiddleware::governanceActor($payload)['role']==='owner';
+        $user['platform_owner_workspace']=$payload['role']==='owner' && AuthMiddleware::ownerWorkspaceRequired();
+        if ($payload['role']==='owner' && !isset($payload['school_role_test'])) {
+            $user['open_admin_schools'] = array_values(array_filter(
+                $this->schoolsForActor($payload), static fn(array $school): bool => $school['can_open_as_admin']));
+        }
+        // A campus may offer the switch only for its own verified test-school owner.
+        // Entering a preview still requires the original owner bearer.
+        $sameSource = !$user['owner_school_workspace_active']
+            || (int)$payload['owner_school_workspace']['source_school'] === (int)$payload['school_id'];
+        $user['school_test_roles'] = $sameSource ? SchoolRoleTest::roles($payload) : [];
         $user['school_test_role_active'] = isset($payload['school_role_test']);
         $user['school_test_workspace_enabled'] = $user['school_test_roles'] !== [] && SchoolRoleTest::workspaceEnabled();
         $user['school_test_workspace_active'] = SchoolRoleTest::workspaceMode($payload);
@@ -304,6 +322,9 @@ $user['school_id']=$payload['school_id'];
         $headers = getallheaders();
         $bearer = preg_replace('/^Bearer\s+/i', '', $headers['Authorization'] ?? $headers['authorization'] ?? '');
         $role = $data['role'] ?? null;
+        if (isset($actor['owner_school_workspace']) || (isset($data['school_id']) && (int)$data['school_id'] !== (int)$actor['school_id'])) {
+            return ApiResponse::error('Return to the original test school first.',403);
+        }
         $token = is_string($role) ? SchoolRoleTest::start($actor, $role, $bearer) : null;
         if (!$token) return ApiResponse::error('This school test role is unavailable.', 403);
         header('Cache-Control: no-store');
@@ -311,19 +332,26 @@ $user['school_id']=$payload['school_id'];
         return ApiResponse::success(['token'=>$token]);
     }
 
-    public function schools() {
-        $user=AuthMiddleware::authenticate();
+    public function schools(): array
+    {
+        return ApiResponse::success($this->schoolsForActor(AuthMiddleware::authenticate()));
+    }
+
+    private function schoolsForActor(array $user): array
+    {
         $q=$this->db->prepare("SELECT s.id,s.name,s.school_type FROM schools s WHERE s.status='active' AND (s.id IN (SELECT school_id FROM users WHERE id=?) OR s.id IN (SELECT school_id FROM user_school_access WHERE user_id=? AND (access_expires_at IS NULL OR access_expires_at>NOW()))) ORDER BY s.name,s.id");
         $q->execute([$user['user_id'],$user['user_id']]);
         $schools=[];
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $school) {
             $id=(int)$school['id'];
-            if (isset($user['school_role_test']) && $id!==(int)$user['school_id']) continue;
-            if (!AuthMiddleware::schoolAuthority((int)$user['user_id'],$id)) continue;
+            if ((isset($user['school_role_test']) || isset($user['owner_school_workspace'])) && $id!==(int)$user['school_id']) continue;
+            $authority = AuthMiddleware::schoolAuthority((int)$user['user_id'],$id,false,true);
+            if (!$authority) continue;
             $school['id']=$id;
+            $school['can_open_as_admin'] = $user['role']==='owner' && AuthMiddleware::canOpenOwnerSchool($authority);
             $schools[]=$school;
         }
-        return ApiResponse::success($schools);
+        return $schools;
     }
     public function defaultSchool(bool $save = false): array
     {
@@ -340,9 +368,51 @@ $user['school_id']=$payload['school_id'];
         return ApiResponse::success(['school_id'=>$school]);
     }
 
+    public function openOwnerSchool(array $data): array
+    {
+        $actor = AuthMiddleware::authenticate();
+        if ($actor['role']!=='owner' || isset($actor['school_role_test']) || isset($actor['owner_school_workspace'])
+            || isset($actor['impersonated_by']) || isset($actor['impersonation'])) {
+            return ApiResponse::error('Use your platform Owner session to open a school',403);
+        }
+        if (isset($data['expected_owner']) && (int)$data['expected_owner'] !== (int)$actor['user_id']) {
+            return ApiResponse::error('Your account changed. Sign in again.',403);
+        }
+        $school = filter_var($data['school_id'] ?? null, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]);
+        if (!$school) return ApiResponse::error('Choose a valid school',422);
+        if (!AuthMiddleware::canOpenOwnerSchool(AuthMiddleware::schoolAuthority((int)$actor['user_id'],$school,false,true))) {
+            return ApiResponse::error('Administrator access is required for this school',403);
+        }
+        $headers = getallheaders();
+        $source = preg_replace('/^Bearer\s+/i', '', $headers['Authorization'] ?? $headers['authorization'] ?? '');
+        $expires = min((int)$actor['exp'], time()+1800);
+        $this->db->prepare("INSERT INTO audit_logs (school_id,user_id,action_type,action,entity_type,entity_id)
+            VALUES (?,?,'owner_school_opened','owner_school_opened','school',?)")
+            ->execute([$school,$actor['user_id'],$school]);
+        $token = AuthMiddleware::generateToken($actor['user_id'],$actor['email'],'admin',$school,$actor['central_login'] ?? null,null,[
+            'source_school'=>(int)$actor['school_id'],'source_hash'=>hash('sha256',$source),'expiry'=>$expires,
+        ]);
+        header('Cache-Control: no-store');
+        return ApiResponse::success(['token'=>$token,'school_id'=>$school]);
+    }
+
+    public function closeOwnerSchool(): array
+    {
+        $actor = AuthMiddleware::authenticate();
+        if (!isset($actor['owner_school_workspace'])) return ApiResponse::error('No Owner school session is active',403);
+        $headers = getallheaders();
+        $token = preg_replace('/^Bearer\s+/i', '', $headers['Authorization'] ?? $headers['authorization'] ?? '');
+        $this->db->prepare('INSERT IGNORE INTO revoked_access_tokens(token_hash,expires_at) VALUES (?,FROM_UNIXTIME(?))')
+            ->execute([hash('sha256',$token),$actor['exp']]);
+        return ApiResponse::success(null,'Returned to platform');
+    }
+
     public function switchSchool($data) {
         $user=AuthMiddleware::authenticate();
-        if (isset($user['school_role_test']) || isset($user['impersonated_by']) || isset($user['impersonation'])) {
+        if ($user['role']==='owner' && AuthMiddleware::ownerWorkspaceRequired()) {
+            return ApiResponse::error('Use Open a school from the platform workspace',403);
+        }
+        if (isset($user['school_role_test']) || isset($user['owner_school_workspace']) || isset($user['impersonated_by']) || isset($user['impersonation'])) {
             return $this->error('Switch schools from your own session',403);
         }
         $id=filter_var($data['school_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);

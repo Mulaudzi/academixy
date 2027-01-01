@@ -5,6 +5,46 @@ require_once __DIR__.'/../config/db.php';
 class ApplicationContractScope {
     public static function enforce(string $method, string $uri): void {
         $parts=explode('/',$uri); $resource=$parts[0];
+        // Some school controllers dispatch before CoreScope. A stale tab must
+        // never silently apply a request intended for another school here.
+        if (in_array($resource, [
+            'operations','school-invitations','integrations','staffs','imports','opportunities','assist','chat',
+            'templates','communication','logs','pdf','messages','tutorials','branding','notifications',
+            'governance','school-governance','role-management','home','admission-conversations',
+            'learning','help','learner-care','learner-sharing','school-announcements',
+            'guardian-requests','school-notices','academics'
+        ],true) && !in_array($uri,['help/assistant/public','learning/jaas-events'],true)) {
+            $body=json_decode($GLOBALS['REQUEST_BODY']??'',true);
+            foreach ([$_GET,$_POST,is_array($body)?$body:[],['school_id'=>$_SERVER['HTTP_X_SCHOOL_ID']??null]] as $source) {
+                if (!isset($source['school_id'])) continue;
+                $requested=$source['school_id'];
+                $actor=AuthMiddleware::authenticate();
+                if ((!is_int($requested) && !is_string($requested)) || !ctype_digit((string)$requested)
+                    || (int)$requested<1 || (int)$requested!==(int)$actor['school_id']) self::deny('School access denied');
+            }
+        }
+        // Reject inaccessible nested targets before input validation or file processing.
+        if (in_array($method,['POST','PUT','DELETE','PATCH'],true)) {
+            $target = null;
+            if (preg_match('~^(templates|settings/custom-fields|invoices|opportunities)/([0-9]+)(?:/issue|/void)?$~D',$uri,$m)) {
+                $table=['templates'=>'message_templates','settings/custom-fields'=>'custom_fields',
+                        'invoices'=>'invoices','opportunities'=>'opportunities'][$m[1]];
+                $target=[$table,'id',$m[2]];
+            } elseif (preg_match('~^invoices/([A-Za-z0-9]{13})(?:/issue|/void)?$~D',$uri,$m)) {
+                $target=['invoices','invoice_code',$m[1]];
+            } elseif (preg_match('~^role-management/roles/([A-Za-z0-9]{13})$~D',$uri,$m)) {
+                $target=['school_custom_roles','role_code',$m[1]];
+            } elseif (preg_match('~^role-management/users/([A-Za-z0-9]{13})/roles(?:/[A-Za-z0-9]{13})?$~D',$uri,$m)) {
+                $target=['users','user_code',$m[1]];
+            }
+            if ($target) {
+                $actor=AuthMiddleware::authenticate();
+                [$table,$column,$id]=$target;
+                $query=getDB()->prepare("SELECT 1 FROM `$table` WHERE `$column`=? AND school_id=?");
+                $query->execute([$id,$actor['school_id']]);
+                if (!$query->fetchColumn()) self::deny('Access denied');
+            }
+        }
         if(!in_array($resource,['users','rooms'],true))return;
         $user=AuthMiddleware::authenticate();
         $self=$resource==='users'&&in_array($parts[2]??'',['profile','avatar'],true)&&(string)($parts[1]??'')===(string)$user['user_id'];

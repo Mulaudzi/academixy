@@ -42,7 +42,7 @@ final class SchoolGovernance
         }
         $user = (int)($session['user_id'] ?? 0);
         $school = (int)($session['school_id'] ?? 0);
-        $current = $school && $user ? AuthMiddleware::schoolAuthority($user,$school) : null;
+        $current = $school && $user ? AuthMiddleware::actorSchoolAuthority($session) : null;
         if (!$current || $current['role'] !== ($session['role'] ?? '') || $current['access_level']==='view'
             || !isset(self::LEVEL[$current['role']])) {
             throw new DomainException('Current school membership is required.', 403);
@@ -65,7 +65,7 @@ final class SchoolGovernance
         $this->schoolLock($school);
         $rule = $this->rule($school,$action);
         if (!$rule || $rule['minimum_role'] === null) return true;
-        $session = self::actor($session);
+        $session = self::actor(AuthMiddleware::governanceActor($session,true));
         if ($session['role'] === 'owner') {
             $this->db->prepare("UPDATE school_approval_requests SET status='expired'
                 WHERE school_id=? AND action_key=? AND target_id=? AND status IN ('pending','approved')")

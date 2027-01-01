@@ -1,3 +1,4 @@
+import {SharedAcademicRecord} from './FamilyContacts';
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -27,16 +28,17 @@ import { Select,SelectContent,SelectItem,SelectTrigger,SelectValue } from '@/com
 import type { ChatThread, ChatMessage } from "@/lib/chat-types";
 
 type ChatParticipant={id:number;first_name:string;last_name:string;role:string};
-const starterRoles=['admin','master','developer','owner','teacher','staff'];
+const starterRoles=['admin','master','developer','owner','teacher','staff','parent','student'];
 
 interface ChatPanelProps {
   isOpen: boolean;
+  initialThread?: number;
   onClose: () => void;
 }
 
 const POLL_INTERVAL = 5000; // 5 seconds
 
-const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
+const ChatPanelWithPolling = ({ isOpen, onClose, initialThread }: ChatPanelProps) => {
   const { user } = useAuth();
   const { threads: apiThreads, messages: apiMessages, loading, fetchThreads, fetchMessages, sendMessage, createThread } = useChat();
   
@@ -69,13 +71,21 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
       if(starterRoles.includes(user?.role??''))api.getChatParticipants<ChatParticipant[]>(controller.signal).then(response=>{if(!controller.signal.aborted)setParticipants(response.data);}).catch(()=>{if(!controller.signal.aborted)setParticipants([]);});
     }
     return()=>controller.abort();
-  }, [isOpen, fetchThreads, user?.role, user?.school_id]);
+  }, [isOpen, initialThread, fetchThreads, user?.role, user?.school_id]);
 
   // Update local threads when API returns data
   useEffect(() => {
     setLocalThreads(apiThreads??[]);
     setActiveThread(current=>current&&(apiThreads??[]).some(thread=>thread.id===current.id)?current:null);
   }, [apiThreads]);
+
+  const openedThread=useRef<number | undefined>();
+  useEffect(()=>{
+    if(!isOpen){openedThread.current=undefined;return;}
+    if(initialThread===undefined || openedThread.current===initialThread)return;
+    const wanted=localThreads.find(thread=>Number(thread.id)===initialThread);
+    if(wanted){openedThread.current=initialThread;setActiveThread(wanted);}
+  },[isOpen,initialThread,localThreads]);
 
   // Update local messages when API returns data
   useEffect(() => {
@@ -85,7 +95,7 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
   // Scroll to bottom when messages change
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [localMessages]);
+  }, [localMessages.at(-1)?.id]);
 
   // Polling for real-time updates
   useEffect(() => {
@@ -107,7 +117,29 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
     }
   }, [isOpen, activeThread, fetchMessages]);
 
-  const threadMessages = localMessages.filter(m => m.thread_id === activeThread?.id);
+  const [older,history]=useState<ChatMessage[]>([])
+  const [earlier,more]=useState(true)
+  const previous=useRef<AbortController>()
+  const [pending,load]=useState(false)
+  useEffect(()=>{
+    history([]);more(true);load(false)
+    return ()=>previous.current?.abort()
+  },[activeThread?.id,isOpen])
+  const threadMessages = [...new Map([...older,...localMessages].filter(m=>m.thread_id===activeThread?.id).map(m=>[m.id,m])).values()]
+  async function loadEarlier(){
+    if(!activeThread||pending||!threadMessages.length)return
+    const controller=new AbortController()
+    previous.current=controller
+    load(true)
+    try{
+      const {data}=await api.getChatMessages(activeThread.id,{before:threadMessages[0].id,limit:50},controller.signal)
+      if(controller.signal.aborted)return
+      if(!Array.isArray(data))throw Error()
+      history([...data,...threadMessages])
+      more(data.length===50)
+    }catch{if(!controller.signal.aborted)toast.error('Could not load earlier messages. Please retry.')}
+    finally{if(!controller.signal.aborted)load(false)}
+  }
 
   const handleSend = useCallback(async () => {
     if (!newMessage.trim() || !activeThread) return;
@@ -247,6 +279,7 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
                   </div>
                 ) : (
                   <div className="space-y-4">
+                    {earlier&&threadMessages.length>=50&&<Button variant="outline" disabled={pending||isSending} onClick={()=>void loadEarlier()}>Load earlier messages</Button>}
                     {threadMessages.map((message, index) => {
                       const isOwn = message.sender_id === user?.id;
                       return (
@@ -254,7 +287,7 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
                           key={message.id}
                           initial={{ opacity: 0, y: 10 }}
                           animate={{ opacity: 1, y: 0 }}
-                          transition={{ delay: index * 0.03 }}
+                          transition={{ delay: Math.min(index,5) * 0.03 }}
                           className={cn("flex gap-3", isOwn && "flex-row-reverse")}
                         >
                           {!isOwn && (
@@ -277,7 +310,7 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
                                 isOwn ? "bg-primary text-primary-foreground" : "bg-muted"
                               )}
                             >
-                              {message.content}
+                              <SharedAcademicRecord content={message.content??''} />
                             </div>
                             <div className={cn("flex items-center gap-1 mt-1", isOwn && "justify-end")}>
                               <span className="text-[10px] text-muted-foreground">{message.created_at}</span>
@@ -314,7 +347,7 @@ const ChatPanelWithPolling = ({ isOpen, onClose }: ChatPanelProps) => {
           </div>
         </motion.div>
       )}
-      <Dialog open={newThreadOpen} onOpenChange={open=>{if(!isCreatingThread)setNewThreadOpen(open);}}><DialogContent><DialogHeader><DialogTitle>Start a conversation</DialogTitle></DialogHeader><fieldset disabled={isCreatingThread} className="space-y-4"><Select value={participantId} onValueChange={setParticipantId}><SelectTrigger><SelectValue placeholder="Choose a student or colleague"/></SelectTrigger><SelectContent>{participants.map(person=><SelectItem key={person.id} value={String(person.id)}>{person.first_name} {person.last_name} · {person.role}</SelectItem>)}</SelectContent></Select><Button disabled={!participantId||isCreatingThread} onClick={()=>void handleCreateThread()}>{isCreatingThread?'Starting…':'Start conversation'}</Button></fieldset></DialogContent></Dialog>
+      <Dialog open={newThreadOpen} onOpenChange={open=>{if(!isCreatingThread)setNewThreadOpen(open);}}><DialogContent><DialogHeader><DialogTitle>Start a conversation</DialogTitle></DialogHeader><fieldset disabled={isCreatingThread} className="space-y-4"><Select value={participantId} onValueChange={setParticipantId}><SelectTrigger><SelectValue placeholder="Choose a contact"/></SelectTrigger><SelectContent>{participants.map(person=><SelectItem key={person.id} value={String(person.id)}>{person.first_name} {person.last_name} · {person.role}</SelectItem>)}</SelectContent></Select><Button disabled={!participantId||isCreatingThread} onClick={()=>void handleCreateThread()}>{isCreatingThread?'Starting…':'Start conversation'}</Button></fieldset></DialogContent></Dialog>
     </AnimatePresence>
   );
 };

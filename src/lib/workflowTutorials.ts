@@ -9,7 +9,70 @@ const step = (title: string, path: string, content: string): TutorialStep => ({
   title, path, content, action: 'Open ' + title,
 });
 
+const employees: UserRole[] = ['owner', 'admin', 'master', 'teacher', 'staff', 'driver'];
+const families: UserRole[] = [...employees, 'parent'];
+const members: UserRole[] = [...families, 'student'];
+
+export const operationsTutorials: Tutorial[] = [
+  { id: 184, key: 'learner-downloads', category: 'Reporting', title: 'Download results or attendance', description: 'Save one learner’s record in PDF or Excel.', icon: '📘', duration: '1 min', roles: ['student','parent'], steps: [
+    step('Choose a learner report', '/dashboard/work-reports', 'Select Academic record or Attendance, then choose the learner. Only records shared with your account are listed. Leave dates empty to see all records, or enter dates and apply filters. Check the learner name before choosing PDF or Excel. Keep the downloaded file private.'),
+  ], },
+  { id: 42, key: 'work-documents', category: 'My school', title: 'Share employment documents', description: 'Upload a qualification or appointment letter for the school.', icon: '📄', duration: '2 min', roles: employees, steps: [
+    step('Share a work document', '/dashboard/work-documents', 'In My work documents select a PDF up to 2 MB. Check the name before selecting Attach PDF. Open it to check every page. To end access to a file you shared, use Withdraw and confirm. The school retains the original.'),
+  ]},
+  { id: 30, key: 'setup-checklist', category: 'Setup and access', title: 'Finish school setup', description: 'Review incomplete steps and return to each one.', icon: '📘', duration: '2 min', roles: leaders, steps: [
+    step('Finish school setup', '/dashboard/school-setup', 'Open School setup. Start with the outstanding essentials. Confirm the school details and term dates, review approvals, then add staff, classes and subjects. Link each teacher and learner to the right class. Use Check progress when you return. Learner sign-in is optional.'),
+  ]},
+  { id: 31, key: 'staff-invite', category: 'Setup and access', title: 'Create a school user', description: 'Invite a person through their verified IEOSUIA identity.', icon: '📘', duration: '2 min', roles: employees, steps: [
+    step('Create a school user', '/dashboard/create-user', 'Open Create user, enter the name and IEOSUIA email, choose a role and review access. Check for an existing membership. Confirm only the matching person. Share the one-time link privately with the intended recipient. Cancel a mistaken invitation before it is accepted.'),
+  ]},
+  { id: 32, key: 'reporting-lines', category: 'Setup and access', title: 'Set reporting lines and delegate access', description: 'Choose a supervisor, appoint a deputy or check a permission.', icon: '📘', duration: '2 min', roles: employees, steps: [
+    step('Set reporting lines and delegate access', '/dashboard/organisation', 'In Organisation & access choose a person. The owner can set titles, a supervisor and acting dates. Check their effective rules before confirming a change. A delegate can adjust only the listed permissions for direct reports within the granted period.'),
+  ]},
+  { id: 33, key: 'employment-records', category: 'People', title: 'Review employment profiles', description: 'Find a colleague and their reporting line.', icon: '📘', duration: '2 min', roles: employees, steps: [
+    step('Review employment profiles', '/dashboard/employment', 'Search Employment profiles by staff name. Check the position and supervisor in the current school. Ask the school owner to correct an appointment. Use this view only for authorised employment work.'),
+  ]},
+  { id: 34, key: 'work-requests', category: 'My school', title: 'Assign a task or request help', description: 'Send work one step down, ask your supervisor or invite a colleague.', icon: '📘', duration: '2 min', roles: employees, steps: [
+    step('Assign a task or request help', '/dashboard/tasks', 'In Tasks choose New task or request. Choose Assign to direct report, Ask supervisor or Invite colleague. Set a deadline and explain the result you need. Use Requests to accept, ask for details or decline with a reason. Use Submit evidence when the work is ready for review.'),
+  ]},
+  { id: 35, key: 'meeting-planner', category: 'My school', title: 'Schedule a meeting and respond to invitations', description: 'Invite staff, choose the right child for a family meeting and check replies.', icon: '📘', duration: '2 min', roles: members, steps: [
+    step('Schedule a meeting and respond to invitations', '/dashboard/meetings', 'Open Meetings and respond to your invitation. To host, choose Schedule meeting if available. Enter the time in South Africa, venue and agenda. Select the guests and verify the child for a family meeting. Keep private notes out of the shared agenda.'),
+  ]},
+  { id: 36, key: 'school-composer', category: 'Communications', title: 'Prepare a school message', description: 'Check contact choices, preview recipients, and keep SMS and email as drafts.', icon: '📘', duration: '2 min', roles: members, steps: [
+    step('Prepare a school message', '/dashboard/communications-centre', 'Use Contact choices to review preferences. When composing a message, choose the channel and recipients. Review the preview for exclusions and duplicates. Confirm only an intended in-app notice. SMS and email stay off even after a separate reviewer approves a draft.'),
+  ]},
+  { id: 37, key: 'school-credits', category: 'Communications', title: 'Buy SMS and email credits', description: 'Understand the school payer, quote and receipt.', icon: '📘', duration: '2 min', roles: employees, steps: [
+    step('Buy SMS and email credits', '/dashboard/communication-credits', 'Open Communication credits. Check the school and verified payer, select the intended use and amount, and review the exact total before confirming. Check status to verify payment. If only Prepare purchase request is available, save a request for the owner. It makes no charge. Credit purchases do not send messages.'),
+  ]},
+  { id: 38, key: 'work-reports', category: 'Reporting', title: 'Download work reports', description: 'Get a task summary, communication report or class report.', icon: '📘', duration: '2 min', roles: employees, steps: [
+    step('Download work reports', '/dashboard/work-reports', 'In Work reports choose an available report and set your filters. For assessment evidence, choose Class and learner reports, select a class and one learner, then choose released work. Check the preview before downloading PDF, Excel or CSV. Keep copies private.'),
+  ]},
+  { id: 39, key: 'family-planner', category: 'My school', title: 'Use the family planner', description: 'Switch children and find invitations, attendance and released results.', icon: '📘', duration: '2 min', roles: families, steps: [
+    step('Use the family planner', '/dashboard/my-family', 'Open Family planner or My family. Select a child, then check the timetable, attendance and upcoming dates. Under Released results choose a term and year for a school report. Change the child before reviewing another learner. Staff who are guardians use this separate family view.'),
+  ]},
+  { id: 40, key: 'class-books', category: 'My school', title: 'Read a class textbook', description: 'Open and download assigned books.', icon: '📘', duration: '2 min', roles: ['parent'], steps: [
+    step('Read a class textbook', '/dashboard/family-books', 'In Class books choose the class and subject, then open a released textbook. Scroll through the pages or use Next page. Use Download to keep a permitted PDF. If a book is missing, ask the teacher whether it has been released.'),
+  ]},
+  { id: 41, key: 'teacher-marking', category: 'Academics', title: 'Review AI marking suggestions', description: 'Use Lufuno to draft feedback while retaining control of marks.', icon: '📘', duration: '2 min', roles: ['teacher'], steps: [
+    step('Review AI marking suggestions', '/dashboard/classes', 'Choose the assigned class, subject and Assessments tab. Enter an anonymous question, response and marking guide when requesting a suggestion. Check the evidence and maximum score, correct uncertain marks and review the feedback. Release results only when they are ready for families.'),
+  ]},
+];
+
 export const workflowTutorials: Tutorial[] = [
+  ...operationsTutorials,
+  { id: 26, key: 'guardian-requests', category: 'My school', title: 'Send a guardian request', description: 'Ask about absences, contact details, transport, a school document or another matter.', icon: '✉️', duration: '3 min', roles: ['parent'], steps: [
+    step('School Inbox', '/dashboard/school-inbox', 'Open Guardian requests. Choose a linked learner and a request type. If none fits, select Other and describe what you need. Submit the request and use the same page to check the school’s decision.'),
+  ]},
+  { id: 27, key: 'review-guardian-requests', category: 'Communications', title: 'Review guardian requests', description: 'Review and respond to a request from a linked guardian.', icon: '✉️', duration: '3 min', roles: ['owner', 'admin', 'master'], steps: [
+    step('School Inbox', '/dashboard/school-inbox', 'Open Guardian requests and review the learner, request type and details. Choose Approve or Decline and save the review. Give a reason when declining. Approval of a contact update can update school contact details.'),
+  ]},
+  { id: 28, key: 'school-audit', category: 'Reporting', title: 'View the school audit trail', description: 'Review recorded actions in the selected school.', icon: '📋', duration: '3 min', roles: employees, steps: [
+    step('Activity Logs', '/dashboard/activity/full', 'Select the correct school, then open Audit → Activity Logs. Check the action, person, record type and date.'),
+  ]},
+  { id: 29, key: 'school-billing', category: 'Finance', title: 'Record an invoice or manual payment', description: 'Use the finance tools available in the selected school.', icon: '📋', duration: '4 min', roles: leaders, steps: [
+    step('Invoices', '/dashboard/invoices', 'Open Finance → Invoices. Choose the learner, check the amount and due date, then save and reopen the invoice.'),
+    step('Payments', '/dashboard/payments', 'Find the correct invoice, record the payment method and amount, then confirm the saved payment and receipt details.'),
+  ]},
   { id: 11, key: 'people-directory', category: 'People', title: 'Build your people directory', description: 'Create and connect learners, guardians, teachers and staff.', icon: '👥', duration: '6 min', roles: leaders, steps: [
     step('Learners', '/dashboard/students', 'Search by name or learner number before adding a record. Assign the class and check that the profile opens from the directory.'),
     step('Parents', '/dashboard/parents', 'Find or create the guardian record and link the correct learner. Reuse the same guardian for siblings.'),

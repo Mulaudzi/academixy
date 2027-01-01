@@ -107,15 +107,12 @@ final class WorkspaceReportExport
 
     private static function pdf(array $report): string
     {
-        require_once __DIR__.'/../vendor/tecnickcom/tcpdf/tcpdf.php';
-        $pdf = new TCPDF('L');
-        $pdf->SetCreator('Academixy');
+        require_once __DIR__.'/SchoolReportPdf.php';
+        $pdf = new SchoolReportPdf('L', $report['scope'], $report['school_logo_path'] ?? null, $report['school_palette'] ?? [22,163,74]);
         $pdf->SetTitle($report['title']);
-        $pdf->setPrintHeader(false);
-        $pdf->setPrintFooter(false);
         $pdf->AddPage();
         $pdf->SetFont('dejavusans','',10);
-        $html = '<h1>'.self::escape($report['title']).'</h1><p>'.self::escape($report['scope']).'</p>'
+        $html = '<h1>'.self::escape($report['title']).'</h1>'
             .'<p>Generated (UTC) '.self::escape($report['generated_at']).'</p>';
         if ($report['note']) $html .= '<p>'.self::escape($report['note']).'</p>';
         $tables = array_merge([['title'=>'Summary','columns'=>['Metric','Value'],'rows'=>$report['cards']]],$report['tables']);

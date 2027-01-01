@@ -1,3 +1,4 @@
+import { Link, useSearchParams } from 'react-router-dom';
 import { AssignmentActions } from '@/components/core/AssignmentActions';
 import { ResourcePage, type Field } from '@/components/core/ResourcePage';
 import { useAuth } from '@/contexts/AuthContext';
@@ -88,4 +89,20 @@ const config = {
     }
   ]
 };
-export default function Assignments() { const{user}=useAuth(),terms=schoolTerminology(user?.school_type);const fields=config.fields.map(field=>({...field,label:field.key==='subject_id'?terms.subjectSingular:field.key==='class_id'?terms.classSingular:field.key==='teacher_id'?terms.educatorSingular:field.label}));const columns=config.columns.map(column=>({...column,label:column.key==='subject_name'?terms.subjectSingular:column.key==='class_name'?terms.classSingular:column.label}));return <ResourcePage {...config} fields={fields as Field[]} columns={columns} actions={row=><AssignmentActions assignment={row} />} />; }
+export default function Assignments() {
+  const {user}=useAuth();
+  const terms=schoolTerminology(user?.school_type);
+  const [params]=useSearchParams();
+  const classCode=params.get('class_code')??'';
+  const subjectCode=params.get('subject_code')??'';
+  const subjectFilter=/^[A-Za-z0-9]{13}$/.test(subjectCode)?subjectCode:'';
+  const classFilter=/^[a-z0-9-]{1,32}$/i.test(classCode)?classCode:'';
+  const fields=config.fields.map(field=>({...field,label:field.key==='subject_id'?terms.subjectSingular:
+    field.key==='class_id'?terms.classSingular:field.key==='teacher_id'?terms.educatorSingular:field.label}));
+  const columns=config.columns.map(column=>({...column,label:column.key==='subject_name'?
+    terms.subjectSingular:column.key==='class_name'?terms.classSingular:column.label}));
+  return <ResourcePage {...config} fields={fields as Field[]} columns={columns}
+    query={new URLSearchParams({...(classFilter?{class_code:classFilter}:{}),...(subjectFilter?{subject_code:subjectFilter}:{})}).toString()}
+    headerExtra={classFilter&&<Link to="/dashboard/assignments" className="text-sm underline">Show all assignments</Link>}
+    actions={row=><AssignmentActions assignment={row} />} />;
+}

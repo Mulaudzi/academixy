@@ -34,13 +34,13 @@ final class AcademixyJaas {
         return new self($app, $kid, $key, $secret);
     }
 
-    public function ticket(string $room, string $participant, bool $moderator, int $ends): string {
+    public function ticket(string $room, string $participant, bool $moderator, int $ends, bool $recording = false): string {
         return $this->sign([
             'room'=>$room,
             'context'=>[
                 'room'=>['regex'=>false],
                 'user'=>['id'=>$participant, 'name'=>$moderator ? 'Facilitator' : 'Learner', 'moderator'=>$moderator ? 'true' : 'false'],
-                'features'=>array_fill_keys(['recording','transcription','livestreaming','outbound-call','sip-outbound-call','inbound-call','file-upload','list-visitors'], false)
+                'features'=>['recording'=>$moderator && $recording] + array_fill_keys(['transcription','livestreaming','outbound-call','sip-outbound-call','inbound-call','file-upload','list-visitors'], false)
             ],
         ], min($ends, time()+120));
     }
@@ -51,7 +51,7 @@ final class AcademixyJaas {
     }
 
     public function kick(string $room, string $endpoint): bool {
-        if (!preg_match('/\Aacx-[a-f0-9]{32}\z/', $room) || !preg_match('/\A[A-Za-z0-9_-]{1,80}\z/', $endpoint)) return false;
+        if (!preg_match('/\Aac[xq]-[a-f0-9]{32}\z/', $room) || !preg_match('/\A[A-Za-z0-9_-]{1,80}\z/', $endpoint)) return false;
         return $this->command('/v1/_jaas/conference-commands/v1/meeting', [
             'action'=>'KICK_PARTICIPANT',
             'payload'=>['conferenceFullName'=>$room.'@conference.'.$this->app.'.8x8.vc','participantId'=>$endpoint],

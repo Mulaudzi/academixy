@@ -245,7 +245,7 @@ class ReportController {
                 MIN(g.percentage) as lowest,
                 MAX(g.percentage) as highest,
                 COUNT(g.id) as student_count
-                FROM grades g
+                FROM (SELECT * FROM grades WHERE pending_review IS NULL) g
                 INNER JOIN subjects sub ON g.subject_id = sub.id
                 {$where}
                 GROUP BY sub.id
@@ -259,8 +259,8 @@ class ReportController {
         $sql = "SELECT 
                 g.grade_letter,
                 COUNT(*) as count,
-                ROUND(COUNT(*) / NULLIF((SELECT COUNT(*) FROM grades g {$where}), 0) * 100, 2) as percentage
-                FROM grades g
+                ROUND(COUNT(*) / NULLIF((SELECT COUNT(*) FROM (SELECT * FROM grades WHERE pending_review IS NULL) g {$where}), 0) * 100, 2) as percentage
+                FROM (SELECT * FROM grades WHERE pending_review IS NULL) g
                 {$where}
                 GROUP BY g.grade_letter
                 ORDER BY g.grade_letter";

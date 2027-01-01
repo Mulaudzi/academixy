@@ -3,11 +3,13 @@
  * Student Controller
  */
 
+require_once __DIR__.'/../services/SchoolMembership.php';
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/JsonTextField.php';
+require_once __DIR__ . '/../services/CampusReadScope.php';
 require_once __DIR__ . '/../services/DomainEventService.php';
 require_once __DIR__ . '/../services/ContactSyncService.php';
 
@@ -34,22 +36,15 @@ class StudentController {
         $where = ["s.school_id = ?"];
         $bindings = [$schoolId];
 
-        // Non-admin users can only see students in their scope
-        if ($payload['role'] === ROLE_TEACHER) {
-            $where[] = "s.class_id IN (SELECT class_id FROM teacher_classes WHERE teacher_id IN (SELECT id FROM teachers WHERE user_id = ?))";
-            $bindings[] = $payload['user_id'];
-        } elseif ($payload['role'] === ROLE_PARENT) {
-            $where[] = "s.id IN (SELECT student_id FROM student_parents WHERE parent_id IN (SELECT id FROM parents WHERE user_id = ?))";
-            $bindings[] = $payload['user_id'];
-        } elseif ($payload['role'] === ROLE_STUDENT) {
-            $where[] = "s.user_id = ?";
-            $bindings[] = $payload['user_id'];
-        }
+        [$scope, $scopeBindings] = $this->readScope($payload);
+        $where[] = $scope;
+        array_push($bindings, ...$scopeBindings);
+        $limitedView = in_array($payload['role'], ['teacher','parent','master'], true);
 
         if (!empty($search)) {
-            $where[] = "(s.first_name LIKE ? OR s.last_name LIKE ? OR s.student_id LIKE ? OR EXISTS (SELECT 1 FROM users search_user WHERE search_user.id=s.user_id AND search_user.school_id=s.school_id AND search_user.email LIKE ?))";
             $searchTerm = "%{$search}%";
-            $bindings = array_merge($bindings, [$searchTerm, $searchTerm, $searchTerm, $searchTerm]);
+            $where[] = '(s.first_name LIKE ? OR s.last_name LIKE ? OR s.student_id LIKE ?)';
+            array_push($bindings, $searchTerm, $searchTerm, $searchTerm);
         }
 
         if (!empty($grade)) {
@@ -78,9 +73,12 @@ class StudentController {
         $countStmt->execute($bindings);
         $total = $countStmt->fetch()['total'];
 
-        // Get students
+        // Teaching directories return academic identity without health or personal contacts.
+        $columns = $limitedView
+            ? 's.id,s.school_id,s.student_code,s.student_id,s.first_name,s.last_name,s.grade,s.class_id,s.status'
+            : 's.*, COALESCE(s.email,u.email) AS email, COALESCE(s.phone,u.phone) AS phone';
         $stmt = $this->db->prepare("
-            SELECT s.*, u.email, u.phone, c.name AS class_name
+            SELECT $columns, c.name AS class_name
             FROM students s
             LEFT JOIN users u ON u.id=s.user_id AND u.school_id=s.school_id
             LEFT JOIN classes c ON c.id=s.class_id AND c.school_id=s.school_id
@@ -90,7 +88,20 @@ class StudentController {
         ");
         $stmt->execute($bindings);
         $students = $stmt->fetchAll();
-        $students = array_map([$this, 'normalizeMedicalInfoForResponse'], $students);
+        if ($students && ($params['register_days']??'')==='1' && in_array($payload['role'],['admin','teacher','master'],true)
+            && RBACMiddleware::allowsPermission($payload,'attendance.view')) {
+            $ids=array_column($students,'id');
+            $marks=$this->db->prepare('SELECT student_id,date,status FROM (SELECT student_id,date,status,
+                ROW_NUMBER() OVER(PARTITION BY student_id ORDER BY date DESC) AS position_in_register
+                FROM attendance WHERE school_id=? AND student_id IN ('.implode(',',array_fill(0,count($ids),'?')).')
+                AND date<=CURRENT_DATE) recent WHERE position_in_register<=10 ORDER BY date DESC');
+            $marks->execute([$schoolId,...$ids]);
+            $days=[];
+            foreach($marks->fetchAll(PDO::FETCH_ASSOC) as $mark)$days[$mark['student_id']][]=['date'=>$mark['date'],'status'=>$mark['status']];
+            foreach($students as &$learner)$learner['register_days']=$days[$learner['id']]??[];
+            unset($learner);
+        }
+        if (!$limitedView) $students = array_map([$this, 'normalizeMedicalInfoForResponse'], $students);
 
         return ApiResponse::paginated(
             ApiResponse::wrap($students, 'students'),
@@ -103,37 +114,49 @@ class StudentController {
     public function show($id) {
         $payload = RBACMiddleware::requirePermission('students.view');
 
-        // Try to find student by ID first, then by student_code if needed
+        [$scope, $scopeBindings] = $this->readScope($payload);
+        $limitedView = in_array($payload['role'], ['teacher','parent','master'], true);
+        $columns = $limitedView
+            ? 's.id,s.school_id,s.student_code,s.student_id,s.first_name,s.last_name,s.grade,s.class_id,s.status'
+            : 's.*, COALESCE(s.email,u.email) AS email, COALESCE(s.phone,u.phone) AS phone, NULL AS avatar';
         $stmt = $this->db->prepare("
-            SELECT s.*, u.email, u.phone, u.avatar,
+            SELECT $columns,
                    c.name as class_name, c.grade as class_grade,
                    sch.name as school_name
             FROM students s
-            LEFT JOIN users u ON s.user_id = u.id
+            LEFT JOIN users u ON s.user_id = u.id AND u.school_id=s.school_id
             LEFT JOIN classes c ON s.class_id = c.id
             LEFT JOIN schools sch ON s.school_id = sch.id
-            WHERE (s.id = ? OR s.student_code = ?) AND s.school_id = ?
+            WHERE (s.id = ? OR s.student_code = ?) AND s.school_id = ? AND $scope
         ");
-        $stmt->execute([$id, $id, $payload['school_id']]);
+        $stmt->execute([$id, $id, $payload['school_id'], ...$scopeBindings]);
         $student = $stmt->fetch();
 
         if (!$student) {
             return $this->error('Student not found', 404);
         }
 
-        // Use the actual database ID for all subsequent queries
+        if (in_array($payload['role'],['teacher','master'],true)) return ApiResponse::wrap($student, 'students');
+        if ($payload['role'] === 'parent') {
+            [$history, $historyBindings] = CampusReadScope::learner($payload, 'scope_student.id=s.id', true);
+            $access = $this->db->prepare("SELECT 1 FROM students s WHERE s.id=? AND $history");
+            $access->execute([$student['id'], ...$historyBindings]);
+            if (!$access->fetchColumn()) return ApiResponse::wrap($student, 'students');
+        }
         $studentId = $student['id'];
 
+        if (!CampusReadScope::isFamily($payload)) {
         // Get parent info (with school_id filter for multi-tenant safety)
         $stmt = $this->db->prepare("
-            SELECT p.*, ps.relation, u.email, u.phone
+            SELECT p.*, ps.relation, COALESCE(p.email,u.email) AS email, COALESCE(p.phone,u.phone) AS phone
             FROM parents p
             JOIN student_parents ps ON p.id = ps.parent_id
-            LEFT JOIN users u ON p.user_id = u.id
+            LEFT JOIN users u ON p.user_id = u.id AND u.school_id=p.school_id
             WHERE ps.student_id = ? AND p.school_id = ?
         ");
         $stmt->execute([$studentId, $payload['school_id']]);
         $student['parents'] = $stmt->fetchAll();
+        }
 
         // Get attendance summary
         $stmt = $this->db->prepare("
@@ -143,9 +166,9 @@ class StudentController {
                 SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) as absent,
                 SUM(CASE WHEN status = 'late' THEN 1 ELSE 0 END) as late
             FROM attendance
-            WHERE student_id = ? AND YEAR(date) = YEAR(CURDATE())
+            WHERE student_id = ? AND school_id=? AND YEAR(date) = YEAR(CURDATE())
         ");
-        $stmt->execute([$studentId]);
+        $stmt->execute([$studentId,$payload['school_id']]);
         $student['attendance_summary'] = $stmt->fetch();
 
         // Get recent grades
@@ -153,14 +176,14 @@ class StudentController {
             SELECT g.id, g.student_id, g.subject_id, g.exam_id, g.marks_obtained, 
                    g.percentage, g.grade_letter as grade, g.remarks as comments, g.created_at, s.name as subject_name,
                    e.id as exam_id, e.name as exam_name, e.date as exam_date
-            FROM grades g
+            FROM (SELECT * FROM grades WHERE pending_review IS NULL) g
             JOIN subjects s ON g.subject_id = s.id
             LEFT JOIN exams e ON g.exam_id = e.id
-            WHERE g.student_id = ?
+            WHERE g.student_id = ? AND g.school_id=?
             ORDER BY g.created_at DESC
             LIMIT 10
         ");
-        $stmt->execute([$studentId]);
+        $stmt->execute([$studentId,$payload['school_id']]);
         $student['recent_grades'] = $stmt->fetchAll();
 
         $student = $this->normalizeMedicalInfoForResponse($student);
@@ -168,11 +191,30 @@ class StudentController {
         return ApiResponse::wrap($student, 'students');
     }
 
+    private function readScope(array $actor): array {
+        if (CampusReadScope::isFamily($actor)) {
+            return CampusReadScope::learner($actor, 'scope_student.id=s.id');
+        }
+        if ($actor['role'] === 'teacher') {
+            return ["EXISTS (SELECT 1 FROM teachers assigned_teacher
+                JOIN classes assigned_class ON assigned_class.id=s.class_id AND assigned_class.school_id=s.school_id
+                LEFT JOIN teacher_classes assigned_link ON assigned_link.class_id=assigned_class.id
+                    AND assigned_link.teacher_id=assigned_teacher.id
+                WHERE assigned_teacher.user_id=? AND assigned_teacher.school_id=s.school_id
+                AND assigned_teacher.status='active' AND (assigned_link.class_id IS NOT NULL
+                    OR assigned_class.class_teacher_id=assigned_teacher.id))", [(int)$actor['user_id']]];
+        }
+        return ['1=1', []];
+    }
+
     /**
      * Get parents for a specific student
      */
     public function getParents($studentId) {
         $payload = RBACMiddleware::requirePermission('students.view');
+        if (!in_array($payload['role'], ['admin','master','owner'], true)) {
+            return $this->error('School administration access required.', 403);
+        }
 
         // Verify student belongs to user's school
         $stmt = $this->db->prepare("SELECT school_id FROM students WHERE id = ?");
@@ -186,10 +228,10 @@ class StudentController {
         // Get all parents linked to this student with full details
         $stmt = $this->db->prepare("
             SELECT 
-                p.id, p.user_id, u.first_name, u.last_name, u.email, u.phone,
+                p.id, p.user_id, p.first_name, p.last_name, COALESCE(p.email,u.email) AS email, COALESCE(p.phone,u.phone) AS phone,
                 sp.relation, sp.is_primary, sp.is_emergency_contact, sp.financial_responsible
             FROM parents p
-            LEFT JOIN users u ON p.user_id = u.id
+            LEFT JOIN users u ON p.user_id = u.id AND u.school_id=p.school_id
             JOIN student_parents sp ON p.id = sp.parent_id
             WHERE sp.student_id = ? AND p.school_id = ?
             ORDER BY sp.is_primary DESC, p.id ASC
@@ -202,6 +244,7 @@ class StudentController {
 
     public function store($data) {
         $payload = RBACMiddleware::requirePermission('students.create');
+        if ($issue=CoreAccount::invalidContact($data)) return $this->error($issue,422);
 
         // CRITICAL: Validate required fields
         $required = ['first_name', 'last_name'];
@@ -227,53 +270,22 @@ class StudentController {
 
         $this->db->beginTransaction();
         try {
+        if (CoreAccount::exists($this->db,(int)$payload['school_id'],'students',$data['email']??'',true)) {
+            $this->db->rollBack();
+            return $this->error('This directory already contains this email. Review the existing record.',409);
+        }
         // Stable unique identifier independent of mutable dates and row counts.
         $studentId = 'STU' . date('Y') . strtoupper(bin2hex(random_bytes(5)));
 
-        // Create user account if email provided
-        $userId = null;
-        if (!empty($data['email'])) {
-            // CRITICAL: Check email uniqueness within school (multi-tenant)
-            $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ? AND school_id = ?");
-            $stmt->execute([$data['email'], $payload['school_id']]);
-            if ($stmt->fetch()) {
-                return $this->error('Email already exists in this school', 409);
-            }
-
-            $stmt = $this->db->prepare("
-                INSERT INTO users (email, password, first_name, last_name, phone, user_code, school_id, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'active', NOW())
-            ");
-            $defaultPassword = password_hash($data['password'] ?? bin2hex(random_bytes(64)), PASSWORD_DEFAULT);
-            $stmt->execute([
-                $data['email'],
-                $defaultPassword,
-                $data['first_name'],
-                $data['last_name'],
-                $data['phone'] ?? null,
-                $this->generateCode(),
-                $payload['school_id']
-            ]);
-            $userId = $this->db->lastInsertId();
-
-            // Assign student role
-            $roleCode = $this->generateCode();
-            $stmt = $this->db->prepare("
-                INSERT INTO user_roles (user_id, role_id, user_role_code) 
-                SELECT ?, id, ? FROM roles WHERE role_name = 'student'
-            ");
-            $stmt->execute([$userId, $roleCode]);
-        }
-
+        $userId = null; // Only verified school invitations can attach an identity.
         // Create student record
         $studentCode = $this->generateCode();
-        $roleCode = $this->generateCode();
         $stmt = $this->db->prepare("
             INSERT INTO students (
-                student_id, user_id, school_id, first_name, last_name, 
+                student_id, user_id, school_id, first_name, last_name, email, phone,
                 date_of_birth, gender, grade, class_id, address, 
                 medical_info, emergency_contact, student_code, status, admission_date, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW(), NOW())
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW(), NOW())
         ");
         $stmt->execute([
             $studentId,
@@ -281,6 +293,8 @@ class StudentController {
             $payload['school_id'],
             $data['first_name'],
             $data['last_name'],
+            $data['email'] ?? null,
+            $data['phone'] ?? null,
             $data['date_of_birth'] ?? null,
             $data['gender'] ?? null,
             $data['grade'] ?? 'Grade 1',
@@ -293,8 +307,14 @@ class StudentController {
 
         $id = $this->db->lastInsertId();
 
-        // Link to parent if provided
+        // A submitted id must belong to this school even when the selector was bypassed.
         if (!empty($data['parent_id'])) {
+            $parent=$this->db->prepare("SELECT 1 FROM parents WHERE id=? AND school_id=? AND status='active' FOR UPDATE");
+            $parent->execute([$data['parent_id'],$payload['school_id']]);
+            if (!$parent->fetchColumn()) {
+                $this->db->rollBack();
+                return $this->error('Choose an active guardian in this school.',422);
+            }
             $stmt = $this->db->prepare("
                 INSERT INTO student_parents (parent_id, student_id, relation)
                 VALUES (?, ?, ?)
@@ -302,7 +322,7 @@ class StudentController {
             $stmt->execute([$data['parent_id'], $id, $data['relationship'] ?? 'guardian']);
         }
 
-        $this->logAudit($payload['user_id'], 'student_create', "Created student: {$studentId}");
+        $this->logAudit($payload, (int)$id, 'student_create', "Created student: {$studentId}");
 
         (new ContactSyncService($this->db))->sync((int)$payload['school_id'],(int)$payload['user_id'],'student',(int)$id,$userId?(int)$userId:null,$data);
 
@@ -319,6 +339,7 @@ class StudentController {
 
     public function update($id, $data) {
         $payload = RBACMiddleware::requirePermission('students.update');
+        if ($issue=CoreAccount::invalidContact($data)) return $this->error($issue,422);
 
         // CRITICAL: Input validation
         if (isset($data['email']) && !empty($data['email']) && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
@@ -354,7 +375,7 @@ class StudentController {
         $updatable = [
             'first_name', 'last_name', 'date_of_birth', 'gender', 
             'grade', 'class_id', 'address', 'medical_info', 
-            'emergency_contact', 'status'
+            'emergency_contact', 'status', 'email', 'phone'
         ];
 
         foreach ($updatable as $field) {
@@ -366,15 +387,19 @@ class StudentController {
             }
         }
 
-        $accountOnlyUpdate = $student['user_id'] && (array_key_exists('email', $data) || array_key_exists('phone', $data));
-        if (empty($fields) && !$accountOnlyUpdate) {
+        if (empty($fields)) {
             return $this->error('No fields to update', 400);
         }
 
         $ownsTransaction = !$this->db->inTransaction();
         if ($ownsTransaction) $this->db->beginTransaction();
         try {
-        CoreAccount::sync($this->db, $student['user_id'] ? (int)$student['user_id'] : null, $data);
+        if ($issue=SchoolMembership::checkTransition($this->db,$payload,'student',(int)$id,$data)) {
+            if ($ownsTransaction) $this->db->rollBack();
+            return $issue;
+        }
+
+
         if ($fields) {
             $fields[] = "updated_at = NOW()";
             $values[] = $id;
@@ -387,22 +412,9 @@ class StudentController {
             $stmt->execute($values);
         }
 
-        // Update user account if exists
-        if ($student['user_id'] && (isset($data['first_name']) || isset($data['last_name']))) {
-            $stmt = $this->db->prepare("
-                UPDATE users SET first_name = COALESCE(?, first_name), 
-                last_name = COALESCE(?, last_name), updated_at = NOW()
-                WHERE id = ?
-            ");
-            $stmt->execute([
-                $data['first_name'] ?? null,
-                $data['last_name'] ?? null,
-                $student['user_id']
-            ]);
-        }
-
+        if (isset($data['status'])) SchoolMembership::holdInactive($this->db,$payload,'student',(int)$id);
         (new ContactSyncService($this->db))->syncSourceRecord((int)$payload['school_id'], (int)$payload['user_id'], 'student', (int)$id);
-        $this->logAudit($payload['user_id'], 'student_update', "Updated student: {$student['student_id']}");
+        $this->logAudit($payload, (int)$id, 'student_update', "Updated student: {$student['student_id']}");
         (new DomainEventService($this->db))->append(
             (int)$payload['school_id'],(int)$payload['user_id'],'student',(string)$id,'student.updated',
             ['student_id'=>(int)$id,'changed_fields'=>array_values(array_keys($data))],
@@ -436,21 +448,16 @@ class StudentController {
         $stmt = $this->db->prepare("UPDATE students SET status = 'inactive', updated_at = NOW() WHERE id = ? AND school_id = ?");
         $stmt->execute([$student['id'], $payload['school_id']]);
 
-        // Deactivate user account if exists
-        if ($student['user_id']) {
-            $stmt = $this->db->prepare("UPDATE users SET status = 'inactive' WHERE id = ?");
-            $stmt->execute([$student['user_id']]);
-        }
-
+        SchoolMembership::holdInactive($this->db,$payload,'student',(int)$student['id']);
         (new ContactSyncService($this->db))->setSourceActive((int)$payload['school_id'], 'student', (int)$student['id'], false);
-        $this->logAudit($payload['user_id'], 'student_delete', "Deleted student: {$student['student_id']}");
+        $this->logAudit($payload, (int)$student['id'], 'student_delete', "Deactivated student: {$student['student_id']}");
         (new DomainEventService($this->db))->append(
             (int)$payload['school_id'],(int)$payload['user_id'],'student',(string)$student['id'],'student.archived',
             ['student_id'=>(int)$student['id']],'student:'.$student['id'].':archived:'.bin2hex(random_bytes(8))
         );
         if ($ownsTransaction) $this->db->commit();
 
-        return $this->success(null, 'Student deleted successfully');
+        return $this->success(null, 'Student deactivated successfully');
         } catch (Throwable $e) {
             if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
             throw $e;
@@ -458,7 +465,7 @@ class StudentController {
     }
 
     public function getAssociations($id) {
-        $payload = RBACMiddleware::requirePermission('students.view');
+        $payload = RBACMiddleware::requirePermission('students.delete');
 
         // Support both ID and student_code lookup
         $stmt = $this->db->prepare("SELECT * FROM students WHERE (id = ? OR student_code = ?) AND school_id = ?");
@@ -477,7 +484,7 @@ class StudentController {
         $canDelete = true;
 
         // Check grades
-        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM grades WHERE student_id = ?");
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM grades WHERE pending_review IS NULL AND student_id = ?");
         $stmt->execute([$studentId]);
         $gradesCount = $stmt->fetch()['count'];
         if ($gradesCount > 0) {
@@ -608,15 +615,15 @@ class StudentController {
         ], "Imported {$imported} students");
     }
 
-    private function logAudit($userId, $action, $details) {
+    private function logAudit(array $actor, int $studentId, string $action, string $details): void {
         // Generate unique identifier (13 characters: alphanumeric)
         $logCode = substr(str_shuffle('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'), 0, 13);
         
         $stmt = $this->db->prepare("
-            INSERT INTO audit_logs (log_code, user_id, action, details, ip_address, created_at)
-            VALUES (?, ?, ?, ?, ?, NOW())
+            INSERT INTO audit_logs (log_code, school_id, user_id, action, entity_type, entity_id, details, ip_address, created_at)
+            VALUES (?, ?, ?, ?, 'student', ?, ?, ?, NOW())
         ");
-        $stmt->execute([$logCode, $userId, $action, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
+        $stmt->execute([$logCode, $actor['school_id'], $actor['user_id'], $action, $studentId, $details, $_SERVER['REMOTE_ADDR'] ?? 'unknown']);
     }
 
     private function success($data, $message = 'Success', $code = 200) {

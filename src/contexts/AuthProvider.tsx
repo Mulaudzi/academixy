@@ -1,12 +1,11 @@
+import { afterCentralLogin, trackWorkspace } from '@/lib/rememberWorkspace';
 import { useRequestLease } from '@/hooks/useRequestLease';
 import { useState, useEffect, useRef, useCallback, ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "@/lib/api";
 import { toast } from "sonner";
 
-import {AuthContext,type User,type UserRole} from "./auth-state";
-import type {SchoolType} from "@/lib/schoolProfile";
-import {applyBranding} from '@/lib/branding';
+import {AuthContext,type User,type UserRole,type AvailableSchool} from "./auth-state";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(() => {
@@ -37,14 +36,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSessionEpoch(value => value + 1);
     return controller;
   }, []);
+  const [ended,setEnded]=useState(false);
+  const [reopening,setReopening]=useState(false);
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    function endSession(){
+      if (/^\/(dashboard|communications|guymhan|help-center)(\/|$)/i.test(location.pathname)) setEnded(true);
+    }
+    window.addEventListener('academixy:session-ended',endSession);
+    return ()=>window.removeEventListener('academixy:session-ended',endSession);
+  },[]);
   const userId = user?.id;
   const beginSchools = useRequestLease(`${userId ?? 'anonymous'}:${currentSchoolId}:${sessionEpoch}`);
-  const [availableSchools,setAvailableSchools] = useState<{id:number;name:string;school_type:SchoolType|null}[]>([]);
+  const [availableSchools,setAvailableSchools] = useState<AvailableSchool[]>([]);
   useEffect(() => {
     setAvailableSchools([]);
     if (!userId || isLoading) return;
     const lease = beginSchools();
-    api.get<{id:number;name:string;school_type:SchoolType|null}[]>('/auth/schools', {signal: lease.signal})
+    api.get<AvailableSchool[]>('/auth/schools', {signal: lease.signal})
       .then(response => { if (lease.current()) setAvailableSchools(response.data); })
       .catch(() => { if (lease.current()) setAvailableSchools([]); })
       .finally(lease.finish);
@@ -62,7 +71,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return () => { controller.abort(); sessionRequest.current?.abort(); };
     }
     if (!api.getToken()) { setUser(null); setIsLoading(false); }
-    else api.me(controller.signal).then(response => {
+    else {
+      const initial = api.getToken();
+      api.me(controller.signal).then(async response => {
+      if (controller.signal.aborted || sessionRequest.current !== controller || initial !== api.getToken()) return;
+      const school = afterCentralLogin(response.data);
+      if (school && !api.getSchoolTestToken() && !api.getOwnerSchoolToken()) {
+        try {
+          await api.openOwnerSchool(school);
+          if (controller.signal.aborted || sessionRequest.current !== controller) return;
+          window.location.replace('/dashboard');
+          return;
+        } catch {
+          if (initial !== api.getToken() || controller.signal.aborted) return;
+          trackWorkspace(response.data.id, null);
+          toast.error('Your previous school could not open. Choose a campus to try again.');
+        }
+      }
       if (!controller.signal.aborted && sessionRequest.current === controller) {
         setUser(response.data); if (response.data.school_id) setCurrentSchoolId(response.data.school_id);
       }
@@ -70,30 +95,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!controller.signal.aborted && sessionRequest.current === controller) {
         setUser(null);
         // A failed preview stays restricted until the user chooses to leave it.
-        if (!api.getSchoolTestToken()) api.clearToken();
+        if (!api.getSchoolTestToken() && !api.getOwnerSchoolToken()) api.clearToken();
       }
-    }).finally(() => { if (!controller.signal.aborted && sessionRequest.current === controller) setIsLoading(false); });
+    }).finally(() => {
+      if (!controller.signal.aborted && sessionRequest.current === controller && (!api.getToken() || api.getToken() === initial)) setIsLoading(false);
+    });
+    }
     return () => { controller.abort(); sessionRequest.current?.abort(); };
   }, []);
 
   useEffect(() => {
     const leaveSignedOut = () => {
       const { pathname } = window.location;
-      if (pathname.startsWith('/dashboard') || pathname.startsWith('/communications')) {
+      if (pathname.startsWith('/dashboard') || pathname.startsWith('/communications') || pathname==='/guymhan') {
         beginSessionRequest();
         api.exitSchoolTestRole();
+        api.clearOwnerSchool();
         window.location.replace('/login?signed_out=1');
       }
     };
     const onStorage = (event: StorageEvent) => {
       if (event.key !== 'auth_token' || event.newValue === event.oldValue) return;
       if (!event.newValue && !api.getToken()) leaveSignedOut();
-      else if (/^\/(dashboard|communications)(\/|$)/i.test(window.location.pathname)) window.location.reload();
+      else if (/^\/(dashboard|communications|guymhan)(\/|$)/i.test(window.location.pathname)) window.location.reload();
     };
     const onPageShow = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       if (!api.getToken()) leaveSignedOut();
-      else if (/^\/(dashboard|communications)(\/|$)/i.test(window.location.pathname)) window.location.reload();
+      else if (/^\/(dashboard|communications|guymhan)(\/|$)/i.test(window.location.pathname)) window.location.reload();
     };
     window.addEventListener('storage', onStorage);
     window.addEventListener('pageshow', onPageShow);
@@ -108,19 +137,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (user) {
-      applyBranding(user.branding);
-      if (!api.getSchoolTestToken()) localStorage.setItem("academixy_user", JSON.stringify({ ...user, navigation: undefined }));
+      if (!api.getSchoolTestToken() && !api.getOwnerSchoolToken()) localStorage.setItem("academixy_user", JSON.stringify({ ...user, navigation: undefined, open_admin_schools: undefined }));
       if (!isDeveloper || user.school_test_role_active) {
         setCurrentViewRole(user.role);
       }
     } else {
-      applyBranding(null);
       localStorage.removeItem("academixy_user");
     }
   }, [user, isDeveloper]);
 
   useEffect(() => {
-    if (!api.getSchoolTestToken()) localStorage.setItem("academixy_view_role", currentViewRole);
+    if (!api.getSchoolTestToken() && !api.getOwnerSchoolToken()) localStorage.setItem("academixy_view_role", currentViewRole);
   }, [currentViewRole]);
 
   useEffect(() => {
@@ -193,7 +220,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const token = api.getToken();
     const [profile, schools] = await Promise.all([
       api.me(),
-      api.get<{id:number;name:string;school_type:SchoolType|null}[]>('/auth/schools'),
+      api.get<AvailableSchool[]>('/auth/schools'),
     ]);
     if (!token || token !== api.getToken()) return;
     setUser(profile.data);
@@ -226,6 +253,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
   };
+
+  if(ended && !isLoading) {
+    const preview=!!api.getSchoolTestToken();
+    const campus=!preview && !!api.getOwnerSchoolToken();
+    const reopen=async()=>{
+      if(!user?.owner_school_workspace_active||reopening)return;
+      setReopening(true);
+      try { await api.reopenCampus(Number(user.school_id),user.id); window.location.reload(); }
+      catch { setFailed(true); setReopening(false); }
+    };
+    return <main className="mx-auto mt-16 max-w-lg space-y-4 rounded-2xl border bg-card p-6">
+      <h1 className="text-2xl font-bold">{preview?'Test role session ended':campus?'School session ended':'Please sign in again'}</h1>
+      <p role="alert">{failed?'School access could not be confirmed. Please sign in again.':'Your session is no longer valid. Check your last change before submitting it again.'}</p>
+      <div className="flex flex-wrap gap-3">
+        {campus&&user?.owner_school_workspace_active&&!failed&&<button className="rounded-lg bg-primary p-3 text-primary-foreground" disabled={reopening} onClick={reopen}>{reopening?'Checking access…':'Reopen school'}</button>}
+        {(preview||campus)&&<button className="rounded-lg border p-3" disabled={reopening} onClick={()=>{if(preview) api.exitSchoolTestRole();else api.clearOwnerSchool();window.location.replace('/dashboard')}}>{preview?'Exit test role':'Return to platform'}</button>}
+        <button className="rounded-lg border p-3" disabled={reopening} onClick={()=>{api.clearToken();window.location.replace('/login')}}>Sign in again</button>
+      </div>
+    </main>;
+  }
 
   return (
     <AuthContext.Provider value={{

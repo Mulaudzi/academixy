@@ -38,7 +38,7 @@ interface UserProfile {
 }
 
 export const UserAccountSettings = () => {
-  const { user, currentSchoolId } = useAuth();
+  const { user, currentSchoolId, refreshUser } = useAuth();
   const userId = user?.id;
   const scope = `${userId ?? 'anonymous'}:${currentSchoolId}`;
   const begin = useRequestLease(scope);
@@ -159,6 +159,7 @@ export const UserAccountSettings = () => {
 
       if (!lease.current()) return;
       setUploadProgress(100);
+      void refreshUser?.();
 
       if (response.success && typeof response.data?.url === 'string' && new RegExp(`^/api/users/${userId}/avatar/[0-9]+$`).test(response.data.url)) {
         toast.success("Profile photo saved");

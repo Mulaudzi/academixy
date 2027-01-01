@@ -24,12 +24,6 @@ const config = {
       "label": "Phone"
     },
     {
-      "key": "password",
-      "label": "Initial account password",
-      "type": "password",
-      "createOnly": true
-    },
-    {
       "key": "department",
       "label": "Department"
     },

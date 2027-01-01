@@ -40,11 +40,6 @@ const config={
       "key": "due_date",
       "label": "Due date",
       "type": "date"
-    },
-    {
-      "key": "assignee_id",
-      "label": "Assignee",
-      "reference": "/tasks/assignees"
     }
   ],
   "columns": [

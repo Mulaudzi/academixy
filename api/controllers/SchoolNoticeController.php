@@ -26,7 +26,7 @@ final class SchoolNoticeController
             $controller = new self($db, new ClassLearningAccess($db));
             $actor = $controller->access->actor(allowTestWorkspace: true);
             return match ($action) {
-                'list' => $controller->index($actor),
+                'list' => $controller->index($actor,$input),
                 'publish' => $controller->write(fn() => $controller->publish($actor, $input)),
                 'cancel' => $controller->write(fn() => $controller->cancel($actor, $code, $input)),
                 'correct' => $controller->write(fn() => $controller->correct($actor, $code, $input)),
@@ -39,8 +39,18 @@ final class SchoolNoticeController
         }
     }
 
-    private function index(array $actor): array
+    private function index(array $actor,array $input): array
     {
+        $history=isset($input['history_page']);
+        $page=max(1,min(1000000,(int)($input['history_page']??1)));
+        $size=$history?25:100;
+        $offset=($page-1)*$size;
+        $focus=$input['focus']??'';
+        if (!is_string($focus)||($focus!==''&&!preg_match('/^[0-9a-f]{32}$/D',$focus))) throw new DomainException('Invalid message reference.',422);
+        if ($focus!=='') $offset=0;
+        $only=$focus!==''?' AND n.notice_code='.$this->db->quote($focus):'';
+        $familySize=$history?25:200;
+        $order=$history?'n.published_at':'n.reply_by';
         $school = (int)$actor['school_id'];
         if ($actor['role'] === 'parent') {
             $authority = $this->requireParent($actor);
@@ -55,7 +65,7 @@ final class SchoolNoticeController
                 JOIN classes c ON c.id=n.class_id AND c.school_id=? AND c.status='active'
                 JOIN students s ON s.id=r.student_id AND s.school_id=c.school_id AND s.class_id=c.id AND s.status='active'
                 ".self::GUARDIAN_JOIN."
-                ORDER BY n.reply_by DESC, n.notice_code, s.student_code LIMIT 200");
+                WHERE 1=1 $only ORDER BY $order DESC, n.notice_code, s.student_code LIMIT $familySize OFFSET $offset");
             $stmt->execute([$school, $actor['user_id']]);
             return ApiResponse::success([
                 'mode'=>'guardian', 'can_reply'=>$authority['access_level'] !== 'view',
@@ -73,7 +83,7 @@ final class SchoolNoticeController
                 FROM school_class_notices n JOIN classes c ON c.id=n.class_id AND c.school_id=?
                 LEFT JOIN school_class_notice_cancellations cancelled ON cancelled.notice_code=n.notice_code
                 WHERE BINARY c.class_code IN ($placeholders)
-                ORDER BY n.published_at DESC,n.notice_code LIMIT 100");
+                $only ORDER BY n.published_at DESC,n.notice_code LIMIT $size OFFSET $offset");
             $stmt->execute([$actor['user_id'], (int)$this->isLeadership($actor), $school, ...array_column($classes, 'class_code')]);
             $notices = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
@@ -160,7 +170,7 @@ final class SchoolNoticeController
             WHERE r.notice_code=? AND BINARY s.student_code=? FOR UPDATE");
         $stmt->execute([$actor['school_id'], $notice['class_id'], $actor['user_id'], $code, $learner]);
         $recipient = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$recipient) throw new DomainException('Permission slip not found.', 404);
+        if (!$recipient) throw new DomainException('Access denied',403);
         if ($this->cancellation($code)) throw new DomainException('This trip has been cancelled.', 409);
         if ($recipient['decision'] === $decision) {
             $corrected = $this->db->prepare("SELECT 1 FROM school_class_notice_corrections WHERE notice_code=? AND student_id=? LIMIT 1 FOR UPDATE");
@@ -272,7 +282,7 @@ final class SchoolNoticeController
             WHERE r.notice_code=? AND BINARY s.student_code=?".($lock ? ' FOR UPDATE' : ''));
         $query->execute([$actor['school_id'], $code, $learner]);
         $recipient = $query->fetch(PDO::FETCH_ASSOC);
-        if (!$recipient) throw new DomainException('Permission slip not found.', 404);
+        if (!$recipient) throw new DomainException('Access denied',403);
         return $recipient;
     }
 
@@ -299,14 +309,14 @@ final class SchoolNoticeController
             WHERE n.notice_code=?".($lock ? ' FOR UPDATE' : ''));
         $stmt->execute([$actor['school_id'], $code]);
         $notice = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$notice) throw new DomainException('Permission slip not found.', 404);
+        if (!$notice) throw new DomainException('Access denied',403);
         return $notice;
     }
 
     private function requireClass(array $actor, int $class, bool $lock = false): void
     {
         if ($this->access->access($actor, $class, $lock) !== 'facilitator') {
-            throw new DomainException('Permission slip not found for your classes.', 404);
+            throw new DomainException('Access denied',403);
         }
     }
 
@@ -319,7 +329,7 @@ final class SchoolNoticeController
 
     private function requireParent(array $actor, bool $lock = false): array
     {
-        $authority = AuthMiddleware::schoolAuthority((int)$actor['user_id'], (int)$actor['school_id'], $lock);
+        $authority = AuthMiddleware::actorSchoolAuthority($actor, $lock);
         if ($actor['role'] !== 'parent' || ($authority['role'] ?? null) !== 'parent') {
             throw new DomainException('A linked guardian account is required.', 403);
         }

@@ -17,6 +17,20 @@ final class LearningPdf {
         return $bytes;
     }
 
+    /** @return array{string,string,string} Actual bytes, display name and duplicate key. */
+    public static function document(string $field='file'): array
+    {
+        $bytes=self::upload($field,2);
+        $name=$_FILES[$field]['name'] ?? '';
+        if (!$bytes || !is_string($name) || !preg_match('/\.pdf$/iD',$name)
+            || !preg_match('/\A%PDF-[12]\.\d[\r\n]/',$bytes) || !preg_match('/%%EOF\s*\z/',substr($bytes,-1024))) {
+            throw new DomainException('Choose a complete PDF up to 2 MB.',422);
+        }
+        $digest=hash('sha256',$bytes);
+        $label=mb_substr(preg_replace('/[^\pL\pN ._-]/u','_',substr($name,0,-4)) ?? 'document',0,120).'.pdf';
+        return [$bytes,$label,$digest];
+    }
+
     public static function download(string $bytes, string $name): never {
         header('Cache-Control: no-store');
         header('Content-Type: application/pdf');

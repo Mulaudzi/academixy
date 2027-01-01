@@ -20,15 +20,14 @@ export const ActivityList = ({ title, activities, viewAllHref }: ActivityListPro
   const navigate = useNavigate();
   
   const handleViewAll = () => {
-    // Always navigate to the full activity log page
-    navigate("/dashboard/activity/full");
+    if (viewAllHref && viewAllHref !== "#") navigate(viewAllHref);
   };
 
   return (
     <Card className="border-border h-full">
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle className="font-display text-lg">{title}</CardTitle>
-        {viewAllHref && (
+        {viewAllHref && viewAllHref !== "#" && (
           <Button variant="ghost" size="sm" className="text-primary" onClick={handleViewAll}>
             View All
             <ArrowUpRight className="w-4 h-4 ml-1" />

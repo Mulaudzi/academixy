@@ -32,7 +32,9 @@ class PeopleImportController {
     public function __construct(){ $this->db=getDB(); }
 
     public function preview(string $resource,array $data): array {
-        $spec=$this->spec($resource);if(!$spec)return $this->fail('Import resource not found',404);$actor=RBACMiddleware::requirePermission($spec['permission']);
+        $spec=$this->spec($resource);if(!$spec)return $this->fail('Import resource not found',404);$actor=RBACMiddleware::requireSchoolPermission($spec['permission'],true);
+        if (SchoolRolePolicy::blocked($actor,'import.'.$resource)) return $this->fail('School import disabled',403);
+        
         $csv=$data['csv']??null;
         if(!is_string($csv)||$csv==='')return $this->fail('CSV content is required',422);
         if(strlen($csv)>self::MAX_BYTES)return $this->fail('The CSV must be 1 MB or smaller',413);
@@ -71,10 +73,13 @@ class PeopleImportController {
 
     /** Preview all workbook sections as one immutable, all-or-nothing operation. */
     public function previewWorkbook(array $data): array {
-        $actor=RBACMiddleware::requirePermission('settings.update');$sections=$data['sections']??null;
+        $actor=RBACMiddleware::requireSchoolPermission('settings.update',true);$sections=$data['sections']??null;
         if(!is_array($sections)||$sections===[])return $this->fail('At least one workbook section is required',422);
         $unknown=array_values(array_diff(array_keys($sections),array_keys(self::SPECS)));
         if($unknown)return $this->fail('Unknown workbook sections: '.implode(', ',$unknown),422);
+        foreach (array_keys($sections) as $resource) {
+            if (SchoolRolePolicy::blocked($actor,'import.'.$resource) || !RBACMiddleware::allowsPermission($actor,self::SPECS[$resource]['permission'])) return $this->fail('Access denied',403);
+        }
         $bytes=0;$totalRows=0;$parsedSections=[];$errors=[];$canonical=[];$emails=[];$identities=[];
         foreach(self::WORKBOOK_ORDER as$resource){
             if(!array_key_exists($resource,$sections))continue;$csv=$sections[$resource];
@@ -113,7 +118,9 @@ class PeopleImportController {
     }
 
     public function commit(string $resource,array $data): array {
-        $spec=$this->spec($resource);if(!$spec)return $this->fail('Import resource not found',404);$actor=RBACMiddleware::requirePermission($spec['permission']);$token=$data['token']??'';
+        $spec=$this->spec($resource);if(!$spec)return $this->fail('Import resource not found',404);$actor=RBACMiddleware::requireSchoolPermission($spec['permission'],true);
+        if (SchoolRolePolicy::blocked($actor,'import.'.$resource)) return $this->fail('School import disabled',403);
+        $token=$data['token']??'';
         if(!is_string($token)||!preg_match('/^[0-9a-f-]{36}$/D',$token))return $this->fail('A valid import token is required',422);
         $lock='people-import:'.hash('sha256',$token);$lockStatement=$this->db->prepare('SELECT GET_LOCK(?,10)');$lockStatement->execute([$lock]);
         if((int)$lockStatement->fetchColumn()!==1)return $this->fail('This import is already being committed',409);
@@ -121,7 +128,7 @@ class PeopleImportController {
             $this->db->beginTransaction();
             $query=$this->db->prepare('SELECT * FROM people_imports WHERE import_token=? AND actor_user_id=? AND school_id=? AND resource=? FOR UPDATE');
             $query->execute([$token,$actor['user_id'],$actor['school_id'],$resource]);$receipt=$query->fetch(PDO::FETCH_ASSOC);
-            if(!$receipt){$this->db->rollBack();return $this->fail('Import preview not found',404);}
+            if(!$receipt){$this->db->rollBack();return $this->fail('Access denied',403);}
             if($receipt['state']!=='PREVIEWED'){$response=json_decode($receipt['response_json'],true,512,JSON_THROW_ON_ERROR);$this->db->commit();http_response_code((int)$response['status']);return $response['body'];}
             $preview=json_decode($receipt['preview_json'],true,512,JSON_THROW_ON_ERROR);$created=[];
             try{
@@ -149,15 +156,21 @@ class PeopleImportController {
 
     /** Commit every reviewed workbook section in one transaction. */
     public function commitWorkbook(array $data): array {
-        $actor=RBACMiddleware::requirePermission('settings.update');$token=$data['token']??'';
+        $actor=RBACMiddleware::requireSchoolPermission('settings.update',true);$token=$data['token']??'';
         if(!is_string($token)||!preg_match('/^[0-9a-f-]{36}$/D',$token))return $this->fail('A valid import token is required',422);
         $lock='people-import:'.hash('sha256',$token);$lockStatement=$this->db->prepare('SELECT GET_LOCK(?,10)');$lockStatement->execute([$lock]);
         if((int)$lockStatement->fetchColumn()!==1)return $this->fail('This workbook import is already being committed',409);
         try{
             $this->db->beginTransaction();$query=$this->db->prepare("SELECT * FROM people_imports WHERE import_token=? AND actor_user_id=? AND school_id=? AND resource='workbook' FOR UPDATE");$query->execute([$token,$actor['user_id'],$actor['school_id']]);$receipt=$query->fetch(PDO::FETCH_ASSOC);
-            if(!$receipt){$this->db->rollBack();return$this->fail('Workbook preview not found',404);}
+            if(!$receipt){$this->db->rollBack();return$this->fail('Access denied',403);}
             if($receipt['state']!=='PREVIEWED'){$response=json_decode($receipt['response_json'],true,512,JSON_THROW_ON_ERROR);$this->db->commit();http_response_code((int)$response['status']);return$response['body'];}
             $preview=json_decode($receipt['preview_json'],true,512,JSON_THROW_ON_ERROR);$sections=$preview['sections']??[];$ids=[];$created=[];$deferred=[];
+            foreach (array_keys($sections) as $resource) {
+                if (!isset(self::SPECS[$resource]) || SchoolRolePolicy::blocked($actor,'import.'.$resource) || !RBACMiddleware::allowsPermission($actor,self::SPECS[$resource]['permission'])) {
+                    $this->db->rollBack();
+                    return $this->fail('Access denied',403);
+                }
+            }
             try{
                 foreach(self::WORKBOOK_ORDER as$resource)foreach($sections[$resource]??[]as$item){
                     $values=&$item['values'];
@@ -182,7 +195,7 @@ class PeopleImportController {
         header('Cache-Control: private, no-store, max-age=0');header('Pragma: no-cache');
         $query=$this->db->prepare('SELECT state,response_json FROM people_imports WHERE import_token=? AND actor_user_id=? AND school_id=? AND resource=?');
         $query->execute([$token,$actor['user_id'],$actor['school_id'],$resource]);$receipt=$query->fetch(PDO::FETCH_ASSOC);
-        if(!$receipt)return $this->fail('Import preview not found',404);
+        if(!$receipt)return $this->fail('Access denied',403);
         if($receipt['state']==='PREVIEWED')return ApiResponse::success(['token'=>$token,'outcome'=>'PREVIEWED','retryable'=>true],'No committed receipt was found; retry the same import token');
         if($receipt['state']!=='COMMITTED'||!is_string($receipt['response_json'])||$receipt['response_json']==='')return $this->fail('Import receipt is invalid',500);
         try{$stored=json_decode($receipt['response_json'],true,512,JSON_THROW_ON_ERROR);}catch(JsonException $error){return $this->fail('Import receipt is invalid',500);}
@@ -208,7 +221,11 @@ class PeopleImportController {
         foreach($limits as $field=>$limit)if(($row[$field]??'')!==''&&$this->length($row[$field])>$limit)$errors[]="{$field} must be {$limit} characters or fewer";
         if(($row['email']??'')!==''){
             $row['email']=strtolower($row['email']);if(!filter_var($row['email'],FILTER_VALIDATE_EMAIL))$errors[]='Email is invalid';
-            elseif(isset($emails[$row['email']]))$errors[]='Email is duplicated in this CSV';else{$emails[$row['email']]=true;$q=$this->db->prepare('SELECT id FROM users WHERE email=?');$q->execute([$row['email']]);if($q->fetch())$errors[]='Email already belongs to an account';}
+            elseif(isset($emails[$resource][$row['email']])) $errors[]='Email is duplicated in this directory';
+            else {
+                $emails[$resource][$row['email']]=true;
+                if(CoreAccount::exists($this->db,$school,$resource,$row['email'])) $errors[]='This directory already contains this email';
+            }
         }
         if(($row['parent_email']??'')!==''){$row['parent_email']=strtolower($row['parent_email']);if(!filter_var($row['parent_email'],FILTER_VALIDATE_EMAIL))$errors[]='parent_email is invalid';}
         foreach(['date_of_birth','hire_date','license_expiry_date','employment_date'] as $field)if(($row[$field]??'')!==''&&!$this->date($row[$field]))$errors[]="{$field} must use YYYY-MM-DD";
@@ -244,11 +261,13 @@ class PeopleImportController {
             (new DomainEventService($this->db))->append($school,(int)$actor['user_id'],'admission',(string)$id,'admission.created',['admission_id'=>$id,'status'=>'pending'],"academic-import:{$token}:row:{$item['row']}:admission.created");
             return ['row'=>$item['row'],'code'=>$code,'record_id'=>$application];
         }
-        if(($data['email']??'')!==''){$existing=$this->db->prepare('SELECT id FROM users WHERE email=? FOR UPDATE');$existing->execute([$data['email']]);if($existing->fetch())throw new DomainException('An email from this import now belongs to an account; preview the CSV again');}
-        $user=CoreAccount::link($this->db,$data,$actor,rtrim($resource,'s'));
+        if(CoreAccount::exists($this->db,$school,$resource,$data['email']??'',true)) {
+            throw new DomainException('This directory already contains an email from the import. Review the file again.');
+        }
+        $user=null; // Record-only import, including for drivers.
         if($resource==='students'){
-            $number='STU'.date('Y').strtoupper(bin2hex(random_bytes(5)));$q=$this->db->prepare("INSERT INTO students(student_id,user_id,school_id,first_name,last_name,date_of_birth,gender,grade,class_id,address,medical_info,emergency_contact,student_code,status,admission_date,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'active',NOW(),NOW())");
-            $q->execute([$number,$user,$school,$data['first_name'],$data['last_name'],$data['date_of_birth']?:null,$data['gender']?:null,$data['grade']?:'Grade 1',$data['class_id']??null,$data['address']?:null,JsonTextField::encodeNullable($data['medical_info']?:null),$data['emergency_contact']?:null,$code]);$id=(int)$this->db->lastInsertId();
+            $number='STU'.date('Y').strtoupper(bin2hex(random_bytes(5)));$q=$this->db->prepare("INSERT INTO students(student_id,user_id,school_id,first_name,last_name,email,phone,date_of_birth,gender,grade,class_id,address,medical_info,emergency_contact,student_code,status,admission_date,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active',NOW(),NOW())");
+            $q->execute([$number,$user,$school,$data['first_name'],$data['last_name'],$data['email']?:null,$data['phone']?:null,$data['date_of_birth']?:null,$data['gender']?:null,$data['grade']?:'Grade 1',$data['class_id']??null,$data['address']?:null,JsonTextField::encodeNullable($data['medical_info']?:null),$data['emergency_contact']?:null,$code]);$id=(int)$this->db->lastInsertId();
             if(!empty($data['parent_id']))$this->db->prepare('INSERT INTO student_parents(student_id,parent_id,relation) VALUES(?,?,?)')->execute([$id,$data['parent_id'],$data['relationship']?:'guardian']);
             (new ContactSyncService($this->db))->sync($school,(int)$actor['user_id'],'student',$id,$user,$data);
             $this->personEvent($actor,$token,$item,'student',$id,['class_id'=>$data['class_id']??null,'parent_id'=>$data['parent_id']??null]);
@@ -267,8 +286,8 @@ class PeopleImportController {
             return ['row'=>$item['row'],'code'=>$code,'record_id'=>$number];
         }
         if($resource==='drivers'){
-            $q=$this->db->prepare("INSERT INTO drivers(user_id,school_id,license_number,license_class,license_expiry_date,blood_type,emergency_contact_name,emergency_contact_phone,employment_date,employment_status,years_experience,drivers_code,created_at) VALUES(?,?,?,?,?,?,?,?,?,'active',?,?,NOW())");
-            $q->execute([$user,$school,$data['license_number'],$data['license_class']?:'C',$data['license_expiry_date'],$data['blood_type']?:null,$data['emergency_contact_name'],$data['emergency_contact_phone'],$data['employment_date']?:date('Y-m-d'),$data['years_experience']?:0,$code]);
+            $q=$this->db->prepare("INSERT INTO drivers(user_id,school_id,first_name,last_name,email,phone,license_number,license_class,license_expiry_date,blood_type,emergency_contact_name,emergency_contact_phone,employment_date,employment_status,years_experience,drivers_code,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'active',?,?,NOW())");
+            $q->execute([$user,$school,$data['first_name'],$data['last_name'],$data['email'],$data['phone']?:null,$data['license_number'],$data['license_class']?:'C',$data['license_expiry_date'],$data['blood_type']?:null,$data['emergency_contact_name'],$data['emergency_contact_phone'],$data['employment_date']?:date('Y-m-d'),$data['years_experience']?:0,$code]);
             $id=(int)$this->db->lastInsertId();(new ContactSyncService($this->db))->sync($school,(int)$actor['user_id'],'driver',$id,$user,$data);$this->personEvent($actor,$token,$item,'driver',$id);return ['row'=>$item['row'],'code'=>$code,'record_id'=>(string)$id];
         }
         $number='STF'.date('Y').strtoupper(bin2hex(random_bytes(5)));$q=$this->db->prepare("INSERT INTO staff(employee_id,user_id,school_id,first_name,last_name,email,phone,department,position,hire_date,address,staff_code,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'active',NOW())");

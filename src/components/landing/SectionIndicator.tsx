@@ -6,9 +6,8 @@ const sections = [
   { id: "demo-preview", label: "Demo" },
   { id: "roles", label: "Roles" },
   { id: "features", label: "Features" },
-  { id: "stats", label: "Stats" },
+  { id: "stats", label: "Campus" },
   { id: "pricing", label: "Pricing" },
-  { id: "testimonials", label: "Reviews" },
   { id: "about", label: "About" },
   { id: "contact", label: "Contact" },
 ];
@@ -42,13 +41,13 @@ export function SectionIndicator() {
   const scrollToSection = (id: string) => {
     const element = document.getElementById(id);
     if (element) {
-      element.scrollIntoView({ behavior: "smooth" });
+      element.scrollIntoView({ behavior: "auto" });
     }
   };
 
   return (
     <motion.div
-      initial={{ opacity: 0, x: 20 }}
+      initial={false}
       animate={{ opacity: 1, x: 0 }}
       transition={{ duration: 0.6, delay: 1 }}
       className="fixed right-6 top-1/2 -translate-y-1/2 z-40 hidden xl:flex flex-col items-center gap-1"
@@ -84,7 +83,7 @@ export function SectionIndicator() {
             
             {/* Label */}
             <motion.span
-              initial={{ opacity: 0, x: -10 }}
+              initial={false}
               whileHover={{ opacity: 1, x: -5 }}
               className="absolute right-6 px-2 py-1 text-xs font-medium text-foreground bg-card border border-border rounded shadow-lg whitespace-nowrap"
             >

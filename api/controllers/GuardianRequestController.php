@@ -10,6 +10,17 @@ final class GuardianRequestController
 {
     private const GUARDIAN_RELATIONS = "('father','mother','guardian')";
 
+    private const TYPES = [
+        'absence' => 'Absence note',
+        'contact' => 'Contact update',
+        'planned_leave' => 'Planned leave',
+        'attendance_correction' => 'Attendance correction',
+        'appointment' => 'Meeting with the school',
+        'transport' => 'School transport',
+        'school_documents' => 'School document request',
+        'other' => 'Other',
+    ];
+
     public function __construct(private PDO $db) {}
 
     public static function dispatch(string $action, array $input, ?string $code = null): array
@@ -20,7 +31,7 @@ final class GuardianRequestController
             $actor = (new ClassLearningAccess($db))->actor($action === 'list', allowTestWorkspace: true);
             $controller = new self($db);
             return match ($action) {
-                'list' => $controller->index($actor),
+                'list' => $controller->index($actor,$input),
                 'submit' => $controller->submit($actor, $input),
                 'review' => $controller->review($actor, $code, $input),
             };
@@ -32,7 +43,7 @@ final class GuardianRequestController
     private function access(array $actor, bool $write = false): string
     {
         $role = $actor['role'];
-        $current = AuthMiddleware::schoolAuthority((int)$actor['user_id'], (int)$actor['school_id'], $write);
+        $current = AuthMiddleware::actorSchoolAuthority($actor, $write);
         if (!$current || $current['role'] !== $role || ($write && $current['access_level'] === 'view')) {
             throw new DomainException('School access denied.', 403);
         }
@@ -61,14 +72,23 @@ final class GuardianRequestController
         return $query->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    private function index(array $actor): array
+    private function index(array $actor,array $input): array
     {
+        $history=isset($input['history_page']);
+        $page=max(1,min(1000000,(int)($input['history_page']??1)));
+        $size=$history?25:100;
+        $offset=($page-1)*$size;
+        $focus=$input['focus']??'';
+        if (!is_string($focus)||($focus!==''&&!preg_match('/^[0-9a-f]{32}$/D',$focus))) throw new DomainException('Invalid message reference.',422);
+        if ($focus!=='') $offset=0;
         $mode = $this->access($actor);
         $guardian = $mode === 'guardian';
         $filter = $guardian ? " AND r.requested_by=? AND p.user_id=r.requested_by
             AND p.status='active' AND s.status='active' AND EXISTS (
                 SELECT 1 FROM student_parents sp WHERE sp.parent_id=p.id AND sp.student_id=s.id
                     AND sp.relation IN ".self::GUARDIAN_RELATIONS.")" : '';
+        if ($focus!=='') $filter.=' AND r.request_code='.$this->db->quote($focus);
+        $order=$history?'':"(r.status='pending') DESC,";
         $query = $this->db->prepare("SELECT r.request_code,r.kind,r.absence_date,r.note,r.proposed_email,
                 r.proposed_phone,r.status,r.created_at,r.reviewed_at,r.review_note,
                 CONCAT_WS(' ',s.first_name,s.last_name) AS learner,
@@ -77,7 +97,7 @@ final class GuardianRequestController
             JOIN students s ON s.id=r.student_id AND s.school_id=r.school_id
             JOIN parents p ON p.id=r.parent_id AND p.school_id=r.school_id
             WHERE r.school_id=? $filter
-            ORDER BY (r.status='pending') DESC,r.created_at DESC,r.request_code DESC LIMIT 100");
+            ORDER BY {$order}r.created_at DESC,r.request_code DESC LIMIT $size OFFSET $offset");
         $query->execute($guardian ? [$actor['school_id'],$actor['user_id']] : [$actor['school_id']]);
         $children = $guardian ? array_map(
             static fn(array $row): array => ['student_code'=>$row['student_code'],'learner'=>$row['learner']],
@@ -85,6 +105,7 @@ final class GuardianRequestController
         ) : [];
         return ApiResponse::success([
             'mode'=>$mode,
+            'request_types'=>self::TYPES,
             'can_submit'=>$guardian && ($actor['school_access_level'] ?? 'full') !== 'view',
             'children'=>$children,
             'requests'=>$query->fetchAll(PDO::FETCH_ASSOC),
@@ -109,11 +130,11 @@ final class GuardianRequestController
             $kind = $input['kind'] ?? null;
             if (!is_string($code) || !preg_match('/\A[a-f0-9]{32}\z/', $code)
                 || !is_string($child) || !preg_match('/\A[A-Za-z0-9]{13}\z/', $child)
-                || !in_array($kind, ['absence','contact'], true)) {
+                || !is_string($kind) || !isset(self::TYPES[$kind])) {
                 throw new DomainException('Choose a linked learner and request type.', 422);
             }
             $matches = $this->children($actor, $child);
-            if (count($matches) !== 1) throw new DomainException('Learner not found.', 404);
+            if (count($matches) !== 1) throw new DomainException('Access denied',403);
             $linked = $matches[0];
             $absenceDate = $note = $email = $phone = null;
             if ($kind === 'absence') {
@@ -123,7 +144,7 @@ final class GuardianRequestController
                 if (!$date || $date->format('Y-m-d') !== $absenceDate || (int)$date->format('Y') < 1000 || $note === '') {
                     throw new DomainException('Enter a valid absence date and note.', 422);
                 }
-            } else {
+            } elseif ($kind === 'contact') {
                 $email = strtolower($this->text($input['email'] ?? '', 255)) ?: null;
                 $phone = $this->text($input['phone'] ?? '', 20) ?: null;
                 if (($email === null && $phone === null) || ($email !== null && !filter_var($email, FILTER_VALIDATE_EMAIL))
@@ -131,6 +152,9 @@ final class GuardianRequestController
                         || strlen(preg_replace('/\D/', '', $phone)) < 7))) {
                     throw new DomainException('Enter a valid contact email or phone number.', 422);
                 }
+            } else {
+                $note = $this->text($input['note'] ?? null, 1000);
+                if ($note === '') throw new DomainException('Describe what you need from the school.', 422);
             }
             $query = $this->db->prepare('SELECT * FROM guardian_requests WHERE request_code=? FOR UPDATE');
             $query->execute([$code]);
@@ -171,7 +195,7 @@ final class GuardianRequestController
             $query = $this->db->prepare('SELECT * FROM guardian_requests WHERE school_id=? AND request_code=? FOR UPDATE');
             $query->execute([$actor['school_id'],$code]);
             $request = $query->fetch(PDO::FETCH_ASSOC);
-            if (!$request) throw new DomainException('Request not found.', 404);
+            if (!$request) throw new DomainException('Access denied',403);
             if ($request['status'] !== 'pending') {
                 if ($request['status'] !== $decision || $request['review_note'] !== $note
                     || (int)$request['reviewed_by'] !== (int)$actor['user_id']) {

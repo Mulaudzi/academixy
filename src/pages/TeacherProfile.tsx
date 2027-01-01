@@ -82,10 +82,11 @@ interface TeacherWire {
   designation?: TeacherData["designation"];
   status?: TeacherData["status"];
   photo?: TeacherData["photo"];
-  qualifications?: TeacherData["qualifications"] | string;
-  certifications?: TeacherData["certifications"] | string;
-  subjects?: TeacherData["subjects"] | string;
-  classes?: TeacherData["classes"] | string;
+  qualification?: string | null;
+  qualifications?: unknown;
+  certifications?: unknown;
+  subjects?: unknown;
+  classes?: unknown;
   years_experience?: TeacherData["yearsExperience"];
   salary?: TeacherData["salary"];
   performance_reviews?: TeacherData["performanceReviews"];
@@ -93,6 +94,44 @@ interface TeacherWire {
   notes?: TeacherData["notes"];
 }
 
+function profileList(value: unknown): unknown[] {
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (!text) return [];
+    try {
+      const decoded: unknown = JSON.parse(text);
+      return Array.isArray(decoded) ? decoded : decoded == null ? [] : [decoded];
+    } catch {
+      return [text];
+    }
+  }
+  return Array.isArray(value) ? value : value == null ? [] : [value];
+}
+
+function profileText(value: unknown): string {
+  return typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+}
+
+function profileNames(value: unknown): string[] {
+  return [...new Set(profileList(value).flatMap(item =>
+    typeof item === 'string' ? item.split(',').map(profileText)
+      : item && typeof item === 'object' && 'name' in item ? [profileText(item.name)] : []
+  ).filter(Boolean))];
+}
+
+function profileQualifications(value: unknown, legacy: string | null | undefined): TeacherData['qualifications'] {
+  const parsed = profileList(value).flatMap(item => {
+    if (typeof item === 'string' && item.trim()) return [{ degree: item.trim(), institution: '', year: '' }];
+    if (!item || typeof item !== 'object' || !('degree' in item)) return [];
+    const degree = profileText(item.degree);
+    return degree ? [{
+      degree,
+      institution: 'institution' in item ? profileText(item.institution) : '',
+      year: 'year' in item ? profileText(item.year) : '',
+    }] : [];
+  });
+  return parsed.length || !legacy?.trim() ? parsed : [{ degree: legacy.trim(), institution: '', year: '' }];
+}
 
 const TeacherProfile = () => <ProfileScope>{session=><ScopedTeacherProfile key={session.key} session={session}/>}</ProfileScope>;
 const ScopedTeacherProfile = ({session}:{session:ProfileSession}) => {
@@ -141,10 +180,10 @@ const ScopedTeacherProfile = ({session}:{session:ProfileSession}) => {
             designation: data.designation || 'Teacher',
             status: data.status || 'Active',
             photo: data.photo || '',
-            qualifications: data.qualifications ? (typeof data.qualifications === 'string' ? JSON.parse(data.qualifications) : data.qualifications) : [],
-            certifications: data.certifications ? (typeof data.certifications === 'string' ? data.certifications.split(',') : data.certifications) : [],
-            subjects: data.subjects ? (typeof data.subjects === 'string' ? data.subjects.split(',') : data.subjects) : [],
-            classes: data.classes ? (typeof data.classes === 'string' ? data.classes.split(',') : data.classes) : [],
+            qualifications: profileQualifications(data.qualifications, data.qualification),
+            certifications: profileNames(data.certifications),
+            subjects: profileNames(data.subjects),
+            classes: profileNames(data.classes),
             yearsExperience: data.years_experience || 0,
             salary: data.salary && typeof data.salary === 'object' && (['basic','allowances','deductions','net'] as const).every(key=>data.salary[key]!=null) ? data.salary : undefined,
             performanceReviews: data.performance_reviews || [],
@@ -539,8 +578,8 @@ const ScopedTeacherProfile = ({session}:{session:ProfileSession}) => {
                       teacher.qualifications.map((qual, index) => (
                         <div key={index} className="p-4 rounded-lg border bg-muted/50">
                           <p className="font-medium">{qual.degree}</p>
-                          <p className="text-sm text-muted-foreground">{qual.institution}</p>
-                          <Badge variant="outline" className="mt-2">{qual.year}</Badge>
+                          {qual.institution && <p className="text-sm text-muted-foreground">{qual.institution}</p>}
+                          {qual.year && <Badge variant="outline" className="mt-2">{qual.year}</Badge>}
                         </div>
                       ))
                     ) : (
@@ -614,7 +653,6 @@ const ScopedTeacherProfile = ({session}:{session:ProfileSession}) => {
                       <div key={cls} className="p-4 rounded-lg border bg-muted/50 text-center">
                         <BookOpen className="w-8 h-8 mx-auto mb-2 text-primary" />
                         <p className="font-medium">{cls}</p>
-                        <p className="text-sm text-muted-foreground">Students</p>
                       </div>
                     ))
                   ) : (

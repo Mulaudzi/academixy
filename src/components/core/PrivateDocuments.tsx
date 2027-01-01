@@ -1,3 +1,4 @@
+import { PrivatePdfDialog, type PrivatePdf } from '@/components/core/PrivatePdfDialog';
 import { canAct } from '@/config/navigationAccess';
 import { useConfirmAction } from "@/components/ui/confirm-action";
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -16,6 +17,7 @@ export function PrivateDocuments({entityType,entityId}:{entityType:string;entity
 }
 function ScopedDocuments({entityType,entityId,scope,token,userId,role,storageKey}:{entityType:string;entityId:string|number;scope:string;token:string;userId:number;role:string;storageKey:string}) {
   const confirmAction = useConfirmAction();
+  const [preview,setPreview]=useState<PrivatePdf>();
   const { user } = useAuth();
   const mayUpload = canAct(user, 'uploads.create');
   const mayDelete = canAct(user, 'uploads.delete');
@@ -79,7 +81,7 @@ function ScopedDocuments({entityType,entityId,scope,token,userId,role,storageKey
   }catch{if(current(lease))retainRecoveryError();}
   finally{finish(lease);}
  }
- async function download(row:Row){
+ async function download(row:Row,view=false){
   const lease=start('download');if(!lease)return;
   try{
    const id=Number(row.id);if(!Number.isSafeInteger(id)||id<1)throw Error('Invalid document');
@@ -89,6 +91,7 @@ function ScopedDocuments({entityType,entityId,scope,token,userId,role,storageKey
    const type=response.headers.get('Content-Type')?.split(';',1)[0].trim().toLowerCase();
    if(typeof row.mime_type==='string'&&type!==row.mime_type.split(';',1)[0].trim().toLowerCase())throw Error('Download response did not match the selected document');
    const blob=await response.blob();if(!current(lease))return;
+   if(view){if(type!=='application/pdf')throw Error('Only PDFs can be viewed here.');setPreview({file:blob,title:String(row.file_name)});return;}
    const url=URL.createObjectURL(blob);try{const a=document.createElement('a');a.href=url;a.download=String(row.file_name);document.body.appendChild(a);try{a.click();}finally{a.remove();}}finally{URL.revokeObjectURL(url);}
   }catch(e){if(current(lease))setError(e instanceof Error?e.message:'Download failed');}
   finally{finish(lease);}
@@ -101,11 +104,12 @@ function ScopedDocuments({entityType,entityId,scope,token,userId,role,storageKey
  }
  const canDelete=(row:Row)=>mayDelete&&(['admin','master','owner','developer'].includes(role)||Number(row.uploaded_by)===userId);
  return <section className="space-y-4 border rounded-lg p-4"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Private documents</h2><Button variant="outline" disabled={loading||!!busy} onClick={()=>void load()}>Refresh documents</Button></div>
-  {mayUpload&&<><label htmlFor={inputId}>Upload a document</label><input id={inputId} type="file" disabled={!ready||!!busy||!!recovery||recoveryBlocked} accept=".pdf,.txt,.jpg,.jpeg,.png,.doc,.docx" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void upload(file);}}/></>}
+  <PrivatePdfDialog value={preview} close={()=>setPreview(undefined)}/>
+  {mayUpload&&<><label htmlFor={inputId}>Upload a document</label><p className="text-sm text-muted-foreground">PDF, text, JPEG, PNG, DOC or DOCX up to 50 MB each. Private to authorised viewers of this record.</p><input id={inputId} type="file" disabled={!ready||!!busy||!!recovery||recoveryBlocked} accept=".pdf,.txt,.jpg,.jpeg,.png,.doc,.docx" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void upload(file);}}/></>}
   {recoveryBlocked&&<p role="alert">Upload recovery record is unavailable. Do not resubmit this document.</p>}
   {mayUpload&&recovery&&<div className="space-y-2"><p role="status">An upload may still be pending: {recovery.name}. A missing response does not prove failure.</p><Button variant="outline" disabled={!!busy||recoveryBlocked} onClick={()=>void reconcile()}>Check upload status</Button>{lastFile.current&&<Button variant="outline" disabled={!!busy||recoveryBlocked} onClick={()=>{if(lastFile.current)void upload(lastFile.current,true);}}>Resume same upload</Button>}<label htmlFor={inputId+'-resume'}>Choose the same file to resume</label><input id={inputId+'-resume'} type="file" disabled={!!busy||recoveryBlocked} onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void upload(file,true);}}/></div>}
-  {loading&&<p role="status">Loading documents...</p>}{busy&&<p role="status">{busy==='upload'?'Uploading...':busy==='delete'?'Deleting...':busy==='reconcile'?'Checking upload status...':'Downloading...'}</p>}{message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}
+  {loading&&<p role="status">Loading documents...</p>}{busy&&<p role="status"><progress className="block w-full"/>{busy==='upload'?'Uploading...':busy==='delete'?'Deleting...':busy==='reconcile'?'Checking upload status...':'Downloading...'}</p>}{message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}
   {!ready&&!loading&&<Button variant="outline" disabled={!!busy} onClick={()=>void load()}>Retry documents</Button>}
-  <ul>{rows.map(row=><li key={String(row.id)} className="flex gap-3 items-center py-2"><span>{String(row.file_name)}</span><Button size="sm" variant="outline" disabled={!ready||!!busy} onClick={()=>void download(row)}>Download</Button>{canDelete(row)&&<Button size="sm" variant="outline" disabled={!ready||!!busy} onClick={()=>void remove(row)}>Delete</Button>}</li>)}</ul>{ready&&!rows.length&&<p>No documents uploaded.</p>}
+  <ul>{rows.map(row=><li key={String(row.id)} className="flex flex-wrap gap-3 items-center py-2"><span className="break-all">{String(row.file_name)}</span>{row.mime_type==='application/pdf'&&<Button size="sm" variant="outline" disabled={!ready||!!busy} onClick={()=>void download(row,true)}>View PDF</Button>}<Button size="sm" variant="outline" disabled={!ready||!!busy} onClick={()=>void download(row)}>Download</Button>{canDelete(row)&&<Button size="sm" variant="outline" disabled={!ready||!!busy} onClick={()=>void remove(row)}>Delete</Button>}</li>)}</ul>{ready&&!rows.length&&<p>No documents uploaded.</p>}
  </section>;
 }

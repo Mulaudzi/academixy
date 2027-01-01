@@ -51,6 +51,11 @@ def check_navigation(base, fixture, profile_only=False):
     auth_paths = {"/dashboard/" + page: endpoint for page, endpoint in auth_paths.items()}
     auth_paths.update({"/dashboard/" + page: "/reports/workspace?type=" + kind for page, kind in reports.items()})
     auth_paths.update({"/communications" + page: endpoint for page, endpoint in communications.items()})
+    auth_paths.update({"/dashboard/"+name:"/operations/"+path for name,path in {
+        "school-setup":"setup", "organisation":"organisation", "work-reports":"report-options",
+        "communication-credits":"credits", "create-user":"members", "meetings":"meetings",
+        "communications-centre":"communications", "work-documents":"employment/files",
+        "my-family":"family", "employment":"employment"}.items()})
     auth_paths["/dashboard/classroom"] = "/learning/library"
     auth_paths["/dashboard/bulk-messaging"] = "/communication/delivery-status"
 
@@ -64,7 +69,17 @@ def check_navigation(base, fixture, profile_only=False):
             assert access["role"] == role and access["test_role"] == (mode == "test")
             pages, actions = access["pages"], access["actions"]
             assert len(set(pages)) == len(pages)
-            assert "/dashboard" in pages and "/dashboard/school-inbox" in pages
+            assert "/dashboard" in pages, (mode,role)
+            if role == "developer":
+                assert set(pages) == {"/dashboard", "/help-center"}
+                request("/school-announcements", token, (403,))
+                request("/dashboard/activity", token, (403,))
+            else:
+                assert "/dashboard/school-inbox" in pages, (mode,role)
+            if mode=="test" or role!="owner":
+                assert "/dashboard/activity/full" not in pages
+                request("/dashboard/activity",token,(403,))
+            assert "/communications/credits" not in pages
             profiles[mode + ":" + role] = access
             if profile_only:
                 continue
@@ -78,6 +93,12 @@ def check_navigation(base, fixture, profile_only=False):
             for page, endpoint in auth_paths.items():
                 if page in pages:
                     try:
+                        if page=='/dashboard/tasks' and 'work:board' in actions:
+                            request('/operations/work',token)
+                            if role=='driver':
+                                assert 'read:/tasks' not in actions
+                                request(endpoint,token,expect_denied)
+                                continue
                         request(endpoint, token)
                     except AssertionError as error:
                         raise AssertionError(f"{mode} {role} opens {page}: {error}") from error
@@ -85,8 +106,10 @@ def check_navigation(base, fixture, profile_only=False):
                     # The same read endpoint can represent several pages. A
                     # feature or membership constraint may also hide a page
                     # whose underlying read remains independently available.
-                    if endpoint in ("/invoices", "/payments", "/credits/balance"):
+                    if endpoint in ("/invoices", "/payments"):
                         request(endpoint, token, expect_denied | {503})
+                    if endpoint=="/credits/balance":
+                        request(endpoint,token,expect_denied|{410,503})
             try:
                 request("/export/grades/csv", token, (200,) if "export:grades:csv" in actions else expect_denied)
             except AssertionError as error:
@@ -176,8 +199,22 @@ def check_write_roles(base, fixture, set_role_writes):
         assert profile["school_test_role_active"] is True and profile["role"] == role
         current = access["test:"+role] = profile["navigation"]
         assert set(current["actions"]) & relevant == set(normal[role]["actions"]) & relevant, role
-        assert "/dashboard/developer" not in current["pages"] and "/dashboard/settings" not in current["pages"]
-        assert "/dashboard/people-import" not in current["pages"]
+        assert "/dashboard/developer" not in current["pages"] and "/dashboard/activity/full" not in current["pages"],role
+        # Master and admin can inspect the Settings shell. Only the admin has read-only school
+        # configuration and import preview. Neither role can publish an import or manage identities.
+        assert ("/dashboard/settings" in current["pages"]) == (role in {"admin","master"}),role
+        assert ("/dashboard/people-import" in current["pages"]) == (role=="admin"),role
+        assert ("settings:school" in current["actions"]) == (role=="admin"),role
+        assert ("import:preview:/students" in current["actions"]) == (role=="admin"),role
+        assert "import:commit" not in current["actions"],role
+        assert not ({"settings:users","settings:roles","settings:write","settings:security","settings:users-create",
+                     "settings:roles-write","settings:roles-archive","directory:restore","audit:history"} & set(current["actions"])),role
+        assert not ({"/dashboard/organisation","/dashboard/create-user","/dashboard/communication-credits"} & set(current["pages"])),role
+        request("/imports/students/commit",token,403,{"token":"0"*32})
+        request("/settings/school/"+str(fixture["profileSchools"][0]),token,403,{},"PUT")
+        request("/operations/credits",token,403)
+        request("/operations/organisation",token,403)
+        request("/dashboard/activity",token,403)
         assert request("/auth/schools", token) is not None
 
         request("/students/" + str(fixture["students"]["outsider"]), token, (403,404))
@@ -225,7 +262,9 @@ def check_write_roles(base, fixture, set_role_writes):
     child = next(row["student_code"] for row in guardian["children"])
     absence = {"student_code":child, "request_code":uuid4().hex, "kind":"absence",
                "absence_date":"2026-12-02", "note":"Test-role guardian absence note"}
-    request("/guardian-requests", parent, 404, absence | {"student_code":fixture["studentCodes"]["learner"]})
+    assert fixture["studentCodes"]["learner"] != child
+    request("/guardian-requests", parent, 403, absence | {"student_code":fixture["studentCodes"]["learner"]})
+    assert request("/guardian-requests",parent)["requests"]==guardian["requests"]
     request("/guardian-requests", parent, 201, absence)
     request("/guardian-requests/"+absence["request_code"]+"/review", parent, 403, {"decision":"approved"})
 
@@ -235,8 +274,11 @@ def check_write_roles(base, fixture, set_role_writes):
     assert "driver-incidents:report" not in access["test:parent"]["actions"]
     path = f"/drivers/{learner['driver']}/incidents"
     key = {"Idempotency-Key":uuid4().hex}
-    request(f"/drivers/{learner['otherDriver']}/incidents", driver, 404, incident, **key)
-    request(f"/drivers/{learner['otherDriver']}/incidents", driver, 404)
+    # CoreScope denies the other driver before the incident handler sees any details.
+    assert learner['otherDriver']!=learner['driver']
+    request(f"/drivers/{learner['otherDriver']}/incidents", driver, 403, incident, **key)
+    request(f"/drivers/{learner['otherDriver']}/incidents", driver, 403)
+    assert not any(item['description']==incident['description'] for item in request(path,driver))
     request(path, role_tokens["parent"], 403, incident, **key)
     request(path, driver, 422, incident)
     created = request(path, driver, 201, incident, **key)

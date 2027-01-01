@@ -147,6 +147,20 @@ class SchoolController {
 
         if (!in_array($params['school_type'] ?? '', RegistrationValidator::SCHOOL_TYPES, true)) return $this->apiResponse->error('Invalid school type', 422);
 
+        if (isset($params['school_group_id'])) {
+            $sql="SELECT 1 FROM school_groups sg WHERE sg.id=? AND sg.status='active'";
+            $values=[$params['school_group_id']];
+            if ($actor['role']===ROLE_MASTER) {
+                $sql.=" AND EXISTS (SELECT 1 FROM schools s WHERE s.school_group_id=sg.id AND s.status='active'
+                  AND (s.id=? OR EXISTS (SELECT 1 FROM user_school_access m WHERE m.school_id=s.id AND m.user_id=?
+                    AND m.role_in_school IN ('master','owner','admin')
+                    AND (m.access_expires_at IS NULL OR m.access_expires_at>NOW()))))";
+                array_push($values,$actor['school_id'],$actor['user_id']);
+            }
+            $group=$this->db->prepare($sql);
+            $group->execute($values);
+            if (!$group->fetchColumn()) return $this->apiResponse->error('School group unavailable',403);
+        }
         $this->db->beginTransaction();
         try {
             $stmt = $this->db->prepare("

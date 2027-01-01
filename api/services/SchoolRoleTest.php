@@ -34,7 +34,7 @@ final class SchoolRoleTest
             '/(?:school-announcements/'.self::NOTICE.'/acknowledge|guardian-requests/'.self::NOTICE.'/review)',
             '/school-notices/'.self::NOTICE.'/(?:respond|cancel|correct)',
         ],
-        'PUT'=>['/(?:tutorials/progress|admissions/'.self::RECORD.'/status)'],
+        'PUT'=>['/events/'.self::RECORD.'/answer','/(?:tutorials/progress|admissions/'.self::RECORD.'/status)'],
         'DELETE'=>['/(?:notifications(?:/'.self::RECORD.')?|parents/'.self::RECORD.'/unlink-student/'.self::RECORD.')'],
     ];
 
@@ -46,6 +46,34 @@ final class SchoolRoleTest
     public static function workspaceMode(array $actor): bool
     {
         return self::workspaceEnabled() && ($actor['school_role_test']['workspace'] ?? false) === true;
+    }
+
+    public static function liveClassroomMode(array $actor): bool
+    {
+        return self::workspaceMode($actor) && in_array($actor['role'], ['teacher','student'], true);
+    }
+
+    public static function liveClassroomClass(array $actor): ?int
+    {
+        if (!self::liveClassroomMode($actor)) return null;
+        $profiles = self::profiles();
+        $school = (int)$actor['school_id'];
+        $teacher = self::profile($profiles['teacher'] ?? '', $school, 'teacher');
+        $learner = self::profile($profiles['student'] ?? '', $school, 'student');
+        if (!$teacher || !$learner) return null;
+        // Resolve the shared class of the two configured synthetic profiles. Never
+        // list every class the Test Teacher can access through their other assignments.
+        $query = getDB()->prepare("SELECT DISTINCT c.id FROM classes c
+            JOIN schools sch ON sch.id=c.school_id AND sch.status='active' AND BINARY sch.school_code=?
+            JOIN students s ON s.school_id=c.school_id AND s.class_id=c.id
+            JOIN teachers t ON t.school_id=c.school_id
+            LEFT JOIN teacher_classes tc ON tc.teacher_id=t.id AND tc.class_id=c.id
+            WHERE c.school_id=? AND c.status='active' AND c.class_code IS NOT NULL
+            AND s.user_id=? AND s.status='active' AND t.user_id=? AND t.status='active'
+            AND (t.id=c.class_teacher_id OR tc.class_id IS NOT NULL) LIMIT 2");
+        $query->execute([self::SCHOOL, $school, $learner['id'], $teacher['id']]);
+        $classes = $query->fetchAll(PDO::FETCH_COLUMN);
+        return count($classes) === 1 ? (int)$classes[0] : null;
     }
 
     public static function roles(array $actor): array
@@ -83,7 +111,62 @@ final class SchoolRoleTest
 
     public static function allowsEndpoint(string $role, string $method, string $path, bool $workspace = false): bool
     {
+        if ($method==='GET' && $path==='/home/'.$role) return true;
+        if ($workspace && in_array($role,['teacher','admin','master','staff','driver','parent','student'],true)) {
+            if ($path==='/operations/teaching' && $method==='GET' && $role==='teacher') return true;
+            if ($path==='/operations/meetings' && in_array($method,['GET','POST'],true)) return true;
+            if ($path==='/operations/work' && !in_array($role,['parent','student'],true) && in_array($method,['GET','POST','PUT'],true)) return true;
+        }
+        if (!in_array($role,['student','driver'],true) && in_array($method,['GET','POST'],true)
+            && $path==='/help/assistant') return true;
+        if ($workspace && $role==='student' && $path==='/learner-sharing' && in_array($method,['GET','POST'],true)) return true;
+        if ($role==='developer' && $method==='GET' && $path==='/health/detailed') return true;
+        if ($workspace && in_array($role,['admin','parent','student','teacher','driver','staff'],true)
+            && in_array($method,['GET','POST'],true) && $path==='/learner-care') return true;
+        if ($workspace && in_array($role,['admin','teacher','master'],true) && $method==='POST' && $path==='/school-announcements/tools') return true;
+        if ($workspace && $role==='student' && $method==='POST' && $path==='/notifications/sync') return true;
+        if ($workspace && $role==='teacher' && $method==='POST' && preg_match('~^/academics/courses/[A-Za-z0-9]{13}/time$~D',$path)) return true;
+        if ($workspace && $role==='parent' && $method==='GET'
+            && preg_match('~\A/academics/courses(?:/[A-Za-z0-9]{13}(?:/materials)?)?\z~D',$path)) return true;
+        if ($workspace && in_array($role, ['teacher','student'], true)) {
+            if (($method==='GET' || ($method==='POST' && $role==='teacher'))
+                && preg_match('~^/academics/courses/[A-Za-z0-9]{13}/materials$~D',$path)) return true;
+            if (($method==='GET' || ($method==='PUT' && $role==='teacher'))
+                && preg_match('~^/academics/courses/[A-Za-z0-9]{13}/guide$~D',$path)) return true;
+            if ($method === 'GET' && preg_match('~\A/academics/(?:courses(?:/[A-Za-z0-9]{13})?|recordings/[a-f0-9]{32}|quizzes(?:/[a-f0-9]{32})?)\z~D',$path)) return true;
+            if ($role === 'student' && $method === 'POST'
+                && preg_match('~\A/academics/quizzes/[a-f0-9]{32}/(?:attempt|suggest)\z~D',$path)) return true;
+            if ($role === 'teacher') {
+                $academic = match ($method) {
+                    'GET' => '(?:courses/[A-Za-z0-9]{13}/cover-search|quizzes/[a-f0-9]{32}/review)',
+                    'POST' => '(?:courses/[A-Za-z0-9]{13}/recording|quizzes(?:/import|/[a-f0-9]{32}/(?:publish|review))?)',
+                    'PUT' => '(?:courses/[A-Za-z0-9]{13}/cover|quizzes/[a-f0-9]{32})',
+                    default => null,
+                };
+                if ($academic && preg_match('~\A/academics/'.$academic.'\z~D',$path)) return true;
+            }
+            if ($method === 'GET' && in_array($path, ['/learning/library','/learning/classrooms'], true)) return true;
+            if ($method === 'POST' && preg_match('~\A/learning/classrooms/ac[qr]-[a-f0-9]{32}/join\z~', $path)) return true;
+            if ($method === 'GET' && preg_match('~\A/learning/classrooms/ac[qr]-[a-f0-9]{32}/status\z~', $path)) return true;
+            if ($role === 'teacher') {
+                if ($method === 'POST' && ($path === '/learning/classrooms'
+                    || preg_match('~\A/learning/classrooms/ac[qr]-[a-f0-9]{32}/(?:remove|end)\z~', $path))) return true;
+                if ($method === 'GET' && preg_match('~\A/learning/classrooms/ac[qr]-[a-f0-9]{32}/roster\z~', $path)) return true;
+            }
+        }
+        if ($workspace && in_array($role, ['owner','admin','master'], true)
+            && $method === 'GET' && $path === '/dashboard/activity') return true;
+        if ($workspace && $role === 'admin') {
+            if ($method === 'GET' && (in_array($path, ['/reports/workspace','/communication/delivery-status',
+                '/communication/recipients/options','/templates','/templates/placeholders','/contacts',
+                '/contact-groups','/campaigns'], true)
+                || preg_match('~\A/settings/school/[1-9][0-9]{0,9}(?:/readiness)?\z~D', $path))) return true;
+            if ($method === 'POST' && preg_match('~\A/imports/(?:teachers|staff|parents|drivers|students|classes|subjects|admissions|workbook)/preview\z~D', $path)) return true;
+        }
+        if ($role === 'driver' && $method === 'GET' && $path === '/transport/passengers') return true;
+        if ($workspace && in_array($role,['master','teacher'],true) && $method === 'GET' && $path === '/reports/workspace') return true;
         if ($workspace && $role === 'driver') {
+            if ($method === 'POST' && $path === '/transport/trips') return true;
             if ($method === 'POST' && ($path === '/uploads/file' || preg_match('~\A/drivers/[1-9][0-9]{0,9}/documents\z~', $path))) return true;
             if ($method === 'GET' && ($path === '/uploads/user'
                 || preg_match('~\A/uploads/(?:entity/driver|download)/[1-9][0-9]{0,9}\z~', $path)

@@ -11,6 +11,7 @@ require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/DomainEventService.php';
 require_once __DIR__ . '/../services/LearningPdf.php';
+require_once __DIR__ . '/../services/CampusReadScope.php';
 
 class AssignmentController {
     private $db;
@@ -34,8 +35,6 @@ class AssignmentController {
 
         // MANDATORY: Always enforce school_id from authenticated payload
         $schoolId = $payload['school_id'];
-        $userRole = $payload['role'];
-        $userId = $payload['user_id'];
 
         $where = "WHERE a.school_id = ?";
         $bindParams = [$schoolId];
@@ -55,27 +54,22 @@ class AssignmentController {
             $bindParams[] = $status;
         }
 
-        // Role-based filtering
-        if ($userRole == ROLE_STUDENT) {
-            $where .= " AND a.class_id IN (SELECT class_id FROM students WHERE user_id = ?)";
-            $bindParams[] = $userId;
-        } elseif ($userRole == ROLE_PARENT) {
-            $where .= " AND a.class_id IN (SELECT st.class_id FROM students st JOIN student_parents sp ON sp.student_id=st.id JOIN parents p ON p.id=sp.parent_id WHERE p.user_id=?)";
-            $bindParams[]=$userId;
-        } elseif ($userRole == ROLE_TEACHER) {
-            $where .= " AND a.teacher_id = (SELECT id FROM teachers WHERE user_id = ?)";
-            $bindParams[] = $userId;
-        }
+        [$scope, $scopeBindings] = CampusReadScope::assignment($payload);
+        $where .= $scope;
+        array_push($bindParams, ...$scopeBindings);
 
         $countSql = "SELECT COUNT(*) as total FROM assignments a LEFT JOIN classes c ON c.id=a.class_id LEFT JOIN subjects s ON s.id=a.subject_id {$where}";
         $countStmt = $this->db->prepare($countSql);
         $countStmt->execute($bindParams);
         $total = $countStmt->fetch(PDO::FETCH_ASSOC)['total'];
 
+        $progress = CampusReadScope::isFamily($payload) ? 'NULL AS graded_count, NULL AS submissions_count'
+          : '(SELECT COUNT(*) FROM assignment_submissions x WHERE x.assignment_id=a.id AND x.marks_obtained IS NOT NULL) AS graded_count,
+             (SELECT COUNT(*) FROM assignment_submissions x WHERE x.assignment_id=a.id) AS submissions_count';
         $sql = "SELECT a.*, 
                 s.name as subject_name, c.name as class_name,
                 CONCAT(t.first_name, ' ', t.last_name) as teacher_name,
-                (SELECT COUNT(*) FROM assignment_submissions asub WHERE asub.assignment_id = a.id) as submissions_count
+                {$progress}
                 FROM assignments a
                 LEFT JOIN subjects s ON a.subject_id = s.id
                 LEFT JOIN classes c ON a.class_id = c.id
@@ -109,12 +103,13 @@ class AssignmentController {
                 LEFT JOIN teachers t ON a.teacher_id = t.id
                 WHERE a.id = ? AND a.school_id = ?";
         
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute([$id, $payload['school_id']]);
+        [$scope, $scopeBindings] = CampusReadScope::assignment($payload);
+        $stmt = $this->db->prepare($sql.$scope);
+        $stmt->execute([$id, $payload['school_id'], ...$scopeBindings]);
         $assignment = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if (!$assignment || ($assignment['status'] === 'draft' && in_array($payload['role'], ['student','parent'], true))) {
-            return $this->error('Assignment not found', 404);
+        if (!$assignment) {
+            return $this->error('Access denied',403);
         }
 
         // Get submissions
@@ -122,15 +117,28 @@ class AssignmentController {
                 EXISTS(SELECT 1 FROM assignment_submission_documents d WHERE d.submission_id=asub.id) AS has_document
                 FROM assignment_submissions asub
                 INNER JOIN students st ON asub.student_id = st.id
-                WHERE asub.assignment_id = ?
+                WHERE asub.assignment_id = ? AND st.school_id=?
                 ORDER BY asub.submitted_at DESC";
         
-        $values=[$id];
-        if($payload['role']==='student'){$sql=str_replace('ORDER BY asub.submitted_at DESC','AND asub.student_id IN (SELECT id FROM students WHERE user_id=?) ORDER BY asub.submitted_at DESC',$sql);$values[]=$payload['user_id'];}
-        elseif($payload['role']==='parent'){$sql=str_replace('ORDER BY asub.submitted_at DESC','AND asub.student_id IN (SELECT sp.student_id FROM student_parents sp JOIN parents p ON p.id=sp.parent_id WHERE p.user_id=?) ORDER BY asub.submitted_at DESC',$sql);$values[]=$payload['user_id'];}
+        $values=[$id,$payload['school_id']];
+        if (CampusReadScope::isFamily($payload)) {
+            [$submissionScope, $scopeBindings] = CampusReadScope::learner($payload, 'scope_student.id=st.id', true);
+            $sql = str_replace('ORDER BY asub.submitted_at DESC', "AND $submissionScope ORDER BY asub.submitted_at DESC", $sql);
+            array_push($values, ...$scopeBindings);
+        }
         $stmt = $this->db->prepare($sql);
         $stmt->execute($values);
         $assignment['submissions'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (CampusReadScope::isFamily($payload)) {
+            foreach ($assignment['submissions'] as &$submission) {
+                if (!empty($submission['pending_review'])) {
+                    foreach (['marks_obtained','feedback','graded_at','graded_by'] as $key) $submission[$key]=null;
+                    $submission['status']='submitted';
+                }
+                unset($submission['pending_review']);
+            }
+            unset($submission);
+        }
 
         return ApiResponse::wrap($assignment, 'assignments');
     }
@@ -201,10 +209,11 @@ class AssignmentController {
             $data['total_marks'] = $this->markValue($newTotal);
         }
         $result = $this->assignmentTransaction(function() use ($id, $data, $user, $newTotal) {
-            $q = $this->db->prepare('SELECT * FROM assignments WHERE id=? AND school_id=? FOR UPDATE');
-            $q->execute([$id, $user['school_id']]);
+            [$scope,$bindings]=CampusReadScope::assignment($user);
+            $q = $this->db->prepare("SELECT * FROM assignments a WHERE a.id=? AND a.school_id=? $scope FOR UPDATE");
+            $q->execute([$id, $user['school_id'],...$bindings]);
             $current = $q->fetch(PDO::FETCH_ASSOC);
-            if (!$current) return $this->error('Assignment not found', 404);
+            if (!$current) return $this->error('Access denied',403);
             $references=[
                 'subject_id'=>$data['subject_id']??$current['subject_id'],
                 'class_id'=>$data['class_id']??$current['class_id'],
@@ -247,9 +256,10 @@ class AssignmentController {
     public function destroy($id) {
         $user=RBACMiddleware::requirePermission('assignments.delete');
         return $this->assignmentTransaction(function() use ($id,$user) {
-            $stmt=$this->db->prepare('SELECT id,status FROM assignments WHERE id=? AND school_id=? FOR UPDATE');
-            $stmt->execute([$id,$user['school_id']]);$assignment=$stmt->fetch(PDO::FETCH_ASSOC);
-            if(!$assignment)return $this->error('Assignment not found',404);
+            [$scope,$bindings]=CampusReadScope::assignment($user);
+            $stmt=$this->db->prepare("SELECT id,status FROM assignments a WHERE a.id=? AND a.school_id=? $scope FOR UPDATE");
+            $stmt->execute([$id,$user['school_id'],...$bindings]);$assignment=$stmt->fetch(PDO::FETCH_ASSOC);
+            if(!$assignment)return $this->error('Access denied',403);
             if($assignment['status']!=='closed'){
                 $stmt=$this->db->prepare("UPDATE assignments SET status='closed',updated_at=NOW() WHERE id=? AND school_id=?");
                 $stmt->execute([$id,$user['school_id']]);
@@ -307,6 +317,19 @@ class AssignmentController {
 
     public function grade($submissionId, $data) {
         $user = RBACMiddleware::requirePermission('assignments.grade');
+        if (isset($data['release'])) {
+            if ($user['role']!=='teacher'||!is_string($data['release'])) return $this->error('Teacher review required',403);
+            return $this->assignmentTransaction(function()use($submissionId,$user,$data){
+                [$scope,$bindings]=CampusReadScope::assignment($user);
+                $q=$this->db->prepare("UPDATE assignment_submissions sub JOIN assignments a ON a.id=sub.assignment_id
+                    SET sub.pending_review=NULL WHERE sub.id=? AND BINARY sub.pending_review=? AND a.school_id=? $scope");
+                $q->execute([$submissionId,$data['release'],$user['school_id'],...$bindings]);
+                if (!$q->rowCount()) return $this->error('Review the current submission before release.',409);
+                (new DomainEventService($this->db))->append((int)$user['school_id'],(int)$user['user_id'],'assignment_submission',(string)$submissionId,'assignment.released',
+                    ['submission_id'=>(string)$submissionId],'assignment-release:'.$submissionId.':'.$data['release']);
+                return $this->success(null,'Result released');
+            });
+        }
         if (!isset($data['marks_obtained'])) return $this->error('marks_obtained is required', 400);
         $marks = $this->markUnits($data['marks_obtained'], true);
         if ($marks === null) return $this->error('Invalid marks', 422);
@@ -314,22 +337,18 @@ class AssignmentController {
             // Discover identity without taking a child lock, then use the common parent-first order.
             $q = $this->db->prepare('SELECT assignment_id FROM assignment_submissions WHERE id=?');
             $q->execute([$submissionId]); $assignmentId = $q->fetchColumn();
-            if (!$assignmentId) return $this->error('Submission not found', 404);
-            $q = $this->db->prepare('SELECT total_marks,class_id FROM assignments WHERE id=? AND school_id=? FOR UPDATE');
-            $q->execute([$assignmentId, $user['school_id']]); $assignment = $q->fetch(PDO::FETCH_ASSOC);
-            if (!$assignment) return $this->error('Submission not found', 404);
-            if ($user['role'] === 'teacher') {
-                $q = $this->db->prepare('SELECT tc.class_id FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE tc.class_id=? AND t.user_id=?');
-                $q->execute([$assignment['class_id'], $user['user_id']]);
-                if (!$q->fetch()) return $this->error('Class access denied', 403);
-            }
+            if (!$assignmentId) return $this->error('Access denied',403);
+            [$scope,$bindings]=CampusReadScope::assignment($user);
+            $q = $this->db->prepare("SELECT total_marks,class_id FROM assignments a WHERE a.id=? AND a.school_id=? $scope FOR UPDATE");
+            $q->execute([$assignmentId, $user['school_id'],...$bindings]); $assignment = $q->fetch(PDO::FETCH_ASSOC);
+            if (!$assignment) return $this->error('Access denied',403);
             $q = $this->db->prepare('SELECT id FROM assignment_submissions WHERE id=? AND assignment_id=? FOR UPDATE');
             $q->execute([$submissionId, $assignmentId]);
-            if (!$q->fetch()) return $this->error('Submission not found', 404);
+            if (!$q->fetch()) return $this->error('Access denied',403);
             $total = $this->markUnits($assignment['total_marks'], false);
             if ($total === null) return $this->error('Assignment does not have a positive marking total', 422);
             if ($marks > $total) return $this->error('Invalid marks', 422);
-            $q = $this->db->prepare("UPDATE assignment_submissions SET marks_obtained=?,feedback=?,graded_at=NOW(),graded_by=?,status='graded' WHERE id=? AND assignment_id=?");
+            $q = $this->db->prepare("UPDATE assignment_submissions SET pending_review=MD5(UUID()),marks_obtained=?,feedback=?,graded_at=NOW(),graded_by=?,status='graded' WHERE id=? AND assignment_id=?");
             $q->execute([$this->markValue($marks), $data['feedback'] ?? null, $user['user_id'], $submissionId, $assignmentId]);
             (new DomainEventService($this->db))->append(
                 (int)$user['school_id'],(int)$user['user_id'],'assignment_submission',(string)$submissionId,'assignment.graded',
@@ -342,30 +361,27 @@ class AssignmentController {
 
     public function downloadSubmission($assignment, $submission): array {
         $actor = RBACMiddleware::requirePermission('assignments.view');
-        if (!ctype_digit((string)$submission)) return $this->error('Document not found',404);
+        if (!ctype_digit((string)$submission)) return $this->error('Access denied',403);
         $sql = "SELECT d.pdf FROM assignment_submission_documents d
             JOIN assignment_submissions a ON a.id=d.submission_id JOIN assignments w ON w.id=a.assignment_id
             JOIN students s ON s.id=a.student_id AND s.school_id=w.school_id
             WHERE w.school_id=? AND w.id=? AND a.id=?";
         $values = [$actor['school_id'],$assignment,$submission];
-        if ($actor['role'] === 'student') {
-            $sql .= " AND w.status<>'draft' AND s.status='active' AND s.user_id=? AND s.class_id=w.class_id";
-            $values[] = $actor['user_id'];
-        } elseif ($actor['role'] === 'parent') {
-            $sql .= " AND w.status<>'draft' AND s.class_id=w.class_id AND EXISTS(SELECT 1 FROM student_parents sp
-                JOIN parents p ON p.id=sp.parent_id AND p.school_id=w.school_id WHERE sp.student_id=s.id AND p.user_id=?)";
-            $values[] = $actor['user_id'];
-        } elseif ($actor['role'] === 'teacher') {
-            $sql .= " AND EXISTS(SELECT 1 FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id
-                WHERE tc.class_id=w.class_id AND t.school_id=w.school_id AND t.status='active' AND t.user_id=?)";
-            $values[] = $actor['user_id'];
-        } elseif (!in_array($actor['role'],['owner','admin','master','developer'],true)) {
-            return $this->error('Document not found',404);
+        if (CampusReadScope::isFamily($actor)) {
+            [$scope,$bindings]=CampusReadScope::learner($actor,'scope_student.id=s.id',true);
+            $sql.=" AND w.status<>'draft' AND s.class_id=w.class_id AND $scope";
+            array_push($values,...$bindings);
+        } elseif ($actor['role']==='teacher') {
+            [$scope,$bindings]=CampusReadScope::assignment($actor);
+            $sql.=" AND EXISTS (SELECT 1 FROM assignments a WHERE a.id=w.id $scope)";
+            array_push($values,...$bindings);
+        } elseif (!in_array($actor['role'],['admin','master'],true)) {
+            return $this->error('Access denied',403);
         }
         $query = $this->db->prepare($sql);
         $query->execute($values);
         $bytes = $query->fetchColumn();
-        if (!is_string($bytes)) return $this->error('Document not found',404);
+        if (!is_string($bytes)) return $this->error('Access denied',403);
         LearningPdf::download($bytes,'assignment-submission.pdf');
     }
 

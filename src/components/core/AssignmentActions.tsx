@@ -1,3 +1,4 @@
+import { MarkingAssistant } from '@/components/academics/MarkingAssistant';
 import { canAct } from '@/config/navigationAccess';
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -102,6 +103,16 @@ function ScopedAssignment({ assignment, scope, token, role }: { assignment: Row;
     } catch (e) { if (current(modal)) setError(e instanceof Error ? e.message : 'Unable to confirm grading. Refresh before retrying.'); }
     finally { writing.current = false; setBusy(false); }
   }
+  async function release(s:Row) {
+    const modal=session.current
+    if (!modal || !current(modal) || !ready.current || writing.current || !canGrade || role!=='teacher' || !s.pending_review) return
+    writing.current=true; setBusy(true); setError(''); setNotice('')
+    try {
+      await api.post(`/assignments/submissions/${s.id}/grade`,{release:s.pending_review},{signal:modal.signal})
+      if(current(modal)){setNotice('Grade released.'); await load(modal)}
+    } catch(e){if(current(modal)) setError(e instanceof Error?e.message:'Refresh and review this mark again.')}
+    finally {writing.current=false; setBusy(false)}
+  }
   async function downloadDocument(submission: Row) {
     const modal = session.current;
     if (!modal || !current(modal)) return;
@@ -124,11 +135,13 @@ function ScopedAssignment({ assignment, scope, token, role }: { assignment: Row;
         <DialogDescription>{canGrade ? 'Review submitted work and record marks and feedback.' : 'View the instructions, rubric and submitted work.'}</DialogDescription>
       </DialogHeader>
       {error && <p role="alert" className="text-destructive">{error}</p>}
-      {(busy || notice) && <p role="status">{busy ? 'Saving assignment changes…' : notice}</p>}
+      {(busy || notice) && <p role="status" className={!busy && notice==='Assignment submitted.' ? 'handed-in' : undefined}>{busy ? 'Saving assignment changes…' : notice}</p>}
       {loading && <p role="status">Loading submissions...</p>}
       {failed && <Button type="button" variant="outline" onClick={() => void show()}>Retry</Button>}
       {!loading && !failed && details && <>
         <p>Due: {String(details.due_date ?? '')}{details.due_time ? ' ' + String(details.due_time) : ''}</p>
+        {canGrade&&gradeable&&<p className="rounded-xl bg-amber-100 p-3 text-sm text-amber-950">Saved marks and feedback stay private until a teacher releases them.</p>}
+        {gradeable && <p>Maximum marks: {total}</p>}
         {Boolean(details.description) && <section><h2 className="font-semibold">Instructions</h2><p className="whitespace-pre-wrap">{String(details.description)}</p></section>}
         {Boolean(details.rubric) && <section><h2 className="font-semibold">Marking rubric</h2><p className="whitespace-pre-wrap">{String(details.rubric)}</p></section>}
         {canSubmit && role === 'student' && !submissions.length && details.status === 'published' && <form onSubmit={submit} className="space-y-3"><label htmlFor="assignment-answer">Your answer</label><textarea id="assignment-answer" className="w-full border rounded p-2 bg-background" value={answer} onChange={e => setAnswer(e.target.value)} /><label className="block">PDF attachment (up to 5 MB)<input className="block max-w-full" name="document" type="file" accept="application/pdf" /></label><Button type="submit" disabled={busy}>Submit assignment</Button></form>}
@@ -145,8 +158,11 @@ function ScopedAssignment({ assignment, scope, token, role }: { assignment: Row;
           </Button>}
           {s.marks_obtained != null && <p>Marks: {String(s.marks_obtained)} / {String(details.total_marks)}</p>}
           {Boolean(s.feedback) && <p>Feedback: {String(s.feedback)}</p>}
+          {canGrade && Boolean(s.pending_review) && <div>Awaiting teacher release {role==='teacher' && <Button disabled={busy} onClick={()=>void release(s)}>Release saved grade</Button>}</div>}
+          {canGrade && gradeable && role==='teacher' && <MarkingAssistant kind="assignment" record={Number(s.id)}
+            prompt={String(details.description??details.title??'')} answer={String(s.submission_text??'')} maximum={Number(total)}/>}
           {canGrade && gradeable && <form onSubmit={e => void grade(e, s)} className="space-y-2">
-            <label>Marks<input aria-label={'Marks for ' + s.student_name} className="w-full rounded border bg-background p-2" name="marks" type="number" min={0} max={total} step="0.01" required defaultValue={String(s.marks_obtained ?? '')} /></label>
+            <label>Marks out of {String(total)}<input aria-label={'Marks for ' + s.student_name} className="w-full rounded border bg-background p-2" name="marks" type="number" min={0} max={total} step="0.01" required defaultValue={String(s.marks_obtained ?? '')} /></label>
             <label>Feedback<textarea className="w-full rounded border bg-background p-2" name="feedback" defaultValue={String(s.feedback ?? '')} /></label>
             <Button type="submit" disabled={busy}>Save grade</Button>
           </form>}

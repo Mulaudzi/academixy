@@ -12,7 +12,7 @@ class SchoolGroupController {
     }
 
     public function index($params = []) {
-        RBACMiddleware::requireRole([ROLE_MASTER, ROLE_DEVELOPER]);
+        $actor = RBACMiddleware::requireRole([ROLE_MASTER, ROLE_DEVELOPER]);
 
         $page = max(1, (int)($params['page'] ?? 1));
         $limit = min(MAX_PAGE_SIZE, max(1, (int)($params['limit'] ?? DEFAULT_PAGE_SIZE)));
@@ -21,11 +21,23 @@ class SchoolGroupController {
         $status = trim((string)($params['status'] ?? ''));
         $where = [];
         $bindings = [];
+        $memberScope = '';
+        $memberBindings = [];
+        if ($actor['role'] === ROLE_MASTER) {
+            // Scope both pagination and the displayed count, including mixed groups.
+            $memberScope = " AND s.status='active' AND (s.id=? OR EXISTS (
+                SELECT 1 FROM user_school_access m WHERE m.school_id=s.id AND m.user_id=?
+                AND m.role_in_school IN ('master','owner','admin')
+                AND (m.access_expires_at IS NULL OR m.access_expires_at>NOW())))";
+            $memberBindings = [(int)$actor['school_id'], (int)$actor['user_id']];
+            $where[] = "EXISTS (SELECT 1 FROM schools s WHERE s.school_group_id=sg.id $memberScope)";
+            $bindings = $memberBindings;
+        }
 
         if ($search !== '') {
             $where[] = '(sg.name LIKE ? OR sg.group_code LIKE ? OR sg.code LIKE ? OR sg.city LIKE ? OR sg.province LIKE ?)';
             $term = "%{$search}%";
-            $bindings = [$term, $term, $term, $term, $term];
+            array_push($bindings, $term, $term, $term, $term, $term);
         }
         if ($status !== '') {
             $where[] = 'sg.status = ?';
@@ -42,18 +54,18 @@ class SchoolGroupController {
                    sg.subscription_tier, sg.province, sg.city, sg.address, sg.status,
                    COUNT(DISTINCT s.id) AS member_schools
             FROM school_groups sg
-            LEFT JOIN schools s ON s.school_group_id = sg.id
+            LEFT JOIN schools s ON s.school_group_id = sg.id {$memberScope}
             {$whereClause}
             GROUP BY sg.id
             ORDER BY sg.name ASC
             LIMIT {$limit} OFFSET {$offset}
         ");
-        $query->execute($bindings);
+        $query->execute([...$memberBindings, ...$bindings]);
         return ApiResponse::paginated($query->fetchAll(PDO::FETCH_ASSOC), $total, $page, $limit, 'school_groups');
     }
 
     public function store($params) {
-        RBACMiddleware::requireRole([ROLE_MASTER, ROLE_DEVELOPER]);
+        RBACMiddleware::requireRole(['owner']);
         $name = trim((string)($params['name'] ?? ''));
         if ($name === '') return ApiResponse::error('Group name is required', 422);
 
@@ -76,7 +88,7 @@ class SchoolGroupController {
     }
 
     public function update($id, $params) {
-        RBACMiddleware::requireRole([ROLE_MASTER, ROLE_DEVELOPER]);
+        RBACMiddleware::requireRole(['owner']);
         $groupId = $this->numericId($id);
         if (!$this->find($groupId)) return ApiResponse::error('School group not found', 404);
 

@@ -14,7 +14,14 @@ function academixyCapturesMail(): bool {
     return in_array(getenv('APP_ENV'), ['local', 'staging'], true) && getenv('MAIL_TRANSPORT') === 'log';
 }
 $localCapture = academixyCapturesMail();
-$smtpConfigured = true;
+// Configured credentials alone never authorize outbound school email.
+function academixySmtpAllowed(string|false $transport, string|false $messaging, string|false $email): bool {
+    return $transport === 'smtp' && $messaging === 'true' && $email === 'true';
+}
+function academixyMailEnabled(): bool {
+    return academixySmtpAllowed(getenv('MAIL_TRANSPORT'), getenv('MESSAGING_MODULE_ENABLED'), getenv('EMAIL_ENABLED'));
+}
+$smtpConfigured = academixyMailEnabled();
 foreach (['SMTP_HOST','SMTP_USERNAME','SMTP_PASSWORD','SMTP_FROM_EMAIL'] as $requiredMailSetting) {
     if (trim((string)(getenv($requiredMailSetting) ?: '')) === '') $smtpConfigured = false;
 }
@@ -56,6 +63,7 @@ class EmailService {
 
     public static function isConfigured(): bool {
         if (academixyCapturesMail()) return true;
+        if (!academixyMailEnabled()) return false;
         foreach (['SMTP_HOST','SMTP_USERNAME','SMTP_PASSWORD','SMTP_FROM_EMAIL'] as $name) {
             if (trim((string)(getenv($name) ?: '')) === '') return false;
         }
@@ -95,6 +103,7 @@ class EmailService {
             return ['success' => true, 'transport' => 'synthetic-log', 'delivered' => false, 'message' => 'Email captured locally in the synthetic environment; no external delivery.'];
         }
         try {
+            if (!academixyMailEnabled()) return ['success'=>false,'delivered'=>false,'message'=>'Email disabled'];
             $this->mailer->clearAddresses();
             $this->mailer->clearAttachments();
             $this->mailer->clearCCs();

@@ -20,8 +20,8 @@ function landingDocument(): Plugin {
         path.resolve(import.meta.dirname, 'src/campus/public/Landing.tsx'), {configFile:false}
       )
       const page = renderToString(createElement(module.default))
-      const title = 'Academixy | One online campus for your whole school'
-      const description = 'Run learning, attendance, reports, parent access and school operations from one online campus built for South African schools.'
+      const title = 'Academixy: school management system for South African schools'
+      const description = 'One online campus where students learn, teachers teach, parents follow and the office runs the day.'
       const source = String(entry.source)
         .replace('</title>', '</title><link rel="preload" as="font" type="font/woff2" crossorigin href="/excellence/inter-latin-700-normal.woff2"><link rel="preload" as="font" type="font/woff2" crossorigin href="/excellence/inter-latin-400-normal.woff2">')
         .replaceAll('Academixy - One online campus',title)

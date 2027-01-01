@@ -10,6 +10,8 @@ require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/DomainEventService.php';
 
+require_once __DIR__.'/../services/CampusReadScope.php';
+
 class LibraryController {
     private $db;
     private $auth;
@@ -309,20 +311,14 @@ class LibraryController {
                 CASE WHEN li.student_id IS NOT NULL THEN CONCAT(s.first_name, ' ', s.last_name) ELSE CONCAT(t.first_name, ' ', t.last_name) END as borrower_name,
                 DATEDIFF(CURDATE(), li.due_date) as days_overdue
                 FROM library_issues li
-                LEFT JOIN library_books lb ON li.book_id = lb.id
-                LEFT JOIN students s ON li.student_id = s.id
-                LEFT JOIN teachers t ON li.teacher_id = t.id
+                LEFT JOIN library_books lb ON li.book_id = lb.id AND lb.school_id=li.school_id
+                LEFT JOIN students s ON li.student_id = s.id AND s.school_id=li.school_id
+                LEFT JOIN teachers t ON li.teacher_id = t.id AND t.school_id=li.school_id
                 WHERE li.school_id = ? AND li.status = 'issued' AND li.due_date < CURDATE()";
         $values = [$user['school_id']];
-        // Match getIssues: students and teachers read their own borrower records only.
-        if ($user['role'] === 'student') {
-            $sql .= ' AND li.student_id IN (SELECT id FROM students WHERE user_id=? AND school_id=?)';
-            $values[] = $user['user_id']; $values[] = $user['school_id'];
-        }
-        if ($user['role'] === 'teacher') {
-            $sql .= ' AND li.teacher_id IN (SELECT id FROM teachers WHERE user_id=? AND school_id=?)';
-            $values[] = $user['user_id']; $values[] = $user['school_id'];
-        }
+        [$scope, $scopeBindings] = $this->borrowerScope($user);
+        $sql .= " AND $scope";
+        array_push($values, ...$scopeBindings);
         $sql .= ' ORDER BY li.due_date';
         
         $stmt = $this->db->prepare($sql);
@@ -334,14 +330,28 @@ class LibraryController {
 
     public function getIssues($params = []) {
         $user=RBACMiddleware::requirePermission('library.view');
-        $sql="SELECT i.*, b.title, CONCAT(s.first_name,' ',s.last_name) AS student_name FROM library_issues i JOIN library_books b ON b.id=i.book_id LEFT JOIN students s ON s.id=i.student_id WHERE i.school_id=?";$values=[$user['school_id']];
-        if($user['role']==='student'){$sql.=' AND i.student_id IN (SELECT id FROM students WHERE user_id=? AND school_id=?)';$values[]=$user['user_id'];$values[]=$user['school_id'];}
-        if($user['role']==='teacher'){$sql.=' AND i.teacher_id IN (SELECT id FROM teachers WHERE user_id=? AND school_id=?)';$values[]=$user['user_id'];$values[]=$user['school_id'];}
-        $q=$this->db->prepare($sql.' ORDER BY i.id DESC');$q->execute($values);return ApiResponse::success($q->fetchAll());
+        [$scope, $bindings] = $this->borrowerScope($user);
+        $query = $this->db->prepare("SELECT li.*,li.status='issued' AND li.due_date<CURDATE() AS overdue,b.title,CONCAT(s.first_name,' ',s.last_name) AS student_name
+            FROM library_issues li JOIN library_books b ON b.id=li.book_id AND b.school_id=li.school_id
+            LEFT JOIN students s ON s.id=li.student_id AND s.school_id=li.school_id
+            WHERE li.school_id=? AND $scope ORDER BY li.id DESC");
+        $query->execute([$user['school_id'], ...$bindings]);
+        return ApiResponse::success($query->fetchAll(PDO::FETCH_ASSOC));
     }
+    private function borrowerScope(array $actor): array {
+        if (CampusReadScope::isFamily($actor)) return CampusReadScope::learner($actor, 'scope_student.id=li.student_id');
+        if ($actor['role']==='teacher') {
+            return ["EXISTS (SELECT 1 FROM teachers t WHERE t.id=li.teacher_id AND t.school_id=li.school_id
+                AND t.status='active' AND t.user_id=?)", [$actor['user_id']]];
+        }
+        return [in_array($actor['role'], ['staff','admin','master','owner'], true) ? '1=1' : '1=0', []];
+    }
+
     public function getStats($schoolId) {
         $payload = RBACMiddleware::requirePermission('library.view');
-        if ($payload['school_id'] != $schoolId) return $this->error('Unauthorized', 403);
+        if ($payload['school_id'] != $schoolId || !in_array($payload['role'], ['staff','admin','master','owner'], true)) {
+            return $this->error('School library desk access is required',403);
+        }
 
         // One consistent read: total_books counts catalogue titles, not physical copies.
         // Overdue matches the existing endpoint: status issued and due before CURDATE().

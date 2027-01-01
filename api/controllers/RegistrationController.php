@@ -233,13 +233,13 @@ class RegistrationController {
             error_log("Created user ID: $userId");
 
             // ========================================
-            // 9. ASSIGN FOUNDING OWNER ROLE & ACCESS
+            // 9. ASSIGN SCHOOL ADMIN ROLE & ACCESS
             // ========================================
-            // Get the school owner role ID
-            $stmt = $this->db->prepare("SELECT id FROM roles WHERE role_name = 'owner'");
+            // Get the school administrator role ID
+            $stmt = $this->db->prepare("SELECT id FROM roles WHERE role_name = 'admin'");
             $stmt->execute();
             $roleResult = $stmt->fetch();
-            if (!$roleResult) throw new RuntimeException('School owner role is missing');
+            if (!$roleResult) throw new RuntimeException('School administrator role is missing');
 
             // Assign role
             $stmt = $this->db->prepare("
@@ -252,12 +252,12 @@ class RegistrationController {
             $stmt = $this->db->prepare("
                 INSERT INTO user_school_access (
                     user_id, school_id, role_in_school, is_primary, access_level
-                ) VALUES (?, ?, 'owner', TRUE, 'full')
+                ) VALUES (?, ?, 'admin', TRUE, 'full')
             ");
             $stmt->execute([$userId, $schoolId]);
 
             if ($dbe) $directory->persist((int)$schoolId,(int)$userId,$dbe,$documents);
-            error_log("Assigned owner role and school access to user $userId");
+            error_log("Assigned administrator role and school access to user $userId");
 
             // ========================================
             // 10. FOR LEGACY: ADD GROUP ADMIN ROLE

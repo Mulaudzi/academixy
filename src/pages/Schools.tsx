@@ -75,4 +75,11 @@ const config = {
     }
   ]
 };
-export default function Schools() { return <ResourcePage {...config} fields={config.fields as Field[]} />; }
+import {useSearchParams} from 'react-router-dom'
+export default function Schools() {
+  const [params]=useSearchParams()
+  const id=params.get('group')
+  const fields:Field[]=config.fields as Field[]
+  if(!id || !/^[1-9][0-9]*$/.test(id)) return <ResourcePage {...config} fields={fields}/>
+  return <ResourcePage key={id} {...config} title="Schools" fields={[{key:'school_group_id',label:'School group',reference:'/school-groups',createOnly:true,required:true,default:id,importable:false},...fields]}/>
+}

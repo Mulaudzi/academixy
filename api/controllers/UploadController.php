@@ -111,9 +111,28 @@ class UploadController {
         } finally { imagedestroy($image); }
     }
 
+    public function teacherPhoto($userId) {
+        require_once __DIR__.'/../services/FamilyChatAccess.php';
+        $actor=RBACMiddleware::requirePermission('chat.send');
+        if ($actor['role']!=='student' || !ctype_digit((string)$userId) || (int)$userId<1)
+            return ApiResponse::error('Access denied',403);
+        foreach ((new FamilyChatAccess($this->db))->peers($actor,null,(int)$userId) as $peer) {
+            if ($peer['role']!=='teacher' || !$peer['photo']) continue;
+            $q=$this->db->prepare("SELECT f.* FROM uploaded_files f
+                JOIN users u ON u.school_id=f.school_id AND u.id=f.user_id AND u.status='active'
+                JOIN teacher_contact_cards c ON c.school_id=u.school_id AND c.user_id=u.id AND BINARY c.shared_avatar=BINARY u.avatar
+                WHERE f.school_id=? AND f.user_id=? AND f.entity_type='user' AND f.entity_id=u.id
+                AND u.avatar=CONCAT('/api/users/',u.id,'/avatar/',f.id)
+                AND f.file_category='profile' AND f.access_level='private' AND f.mime_type='image/png' AND f.deleted_at IS NULL");
+            $q->execute([$actor['school_id'],$userId]);
+            if ($file=$q->fetch(PDO::FETCH_ASSOC)) return $this->streamPrivateFile($file,$actor,true);
+        }
+        return ApiResponse::error('Access denied',403);
+    }
+
     public function downloadAvatar($userId,$fileId) {
         $actor=AuthMiddleware::authenticate();CoreScope::entityAccess($this->db,$actor,'user',$userId);
-        if ((int)$userId!==(int)$actor['user_id'] && !in_array($actor['role'],['admin','master','developer','owner'],true)) return ApiResponse::error('Access denied',403);
+        if ((int)$userId!==(int)$actor['user_id']) return ApiResponse::error('Access denied',403);
         if (!ctype_digit((string)$fileId)) return ApiResponse::error('Photo not found',404);
         $url='/api/users/'.(int)$userId.'/avatar/'.(int)$fileId;
         $q=$this->db->prepare("SELECT f.* FROM uploaded_files f JOIN users u ON u.id=f.entity_id AND u.avatar=? AND u.status<>'inactive' WHERE f.id=? AND f.school_id=? AND f.user_id=? AND f.entity_type='user' AND f.entity_id=? AND f.file_category='profile' AND f.access_level='private' AND f.deleted_at IS NULL");$q->execute([$url,$fileId,$actor['school_id'],$userId,$userId]);$file=$q->fetch(PDO::FETCH_ASSOC);
@@ -270,6 +289,7 @@ class UploadController {
             );
 
             $files=array_values(array_filter($files,fn($f)=>
+                ($f['file_category']!=='profile'||(int)$f['user_id']===(int)$payload['user_id']) &&
                 (!$this->isDriverActor($payload) || $this->isPrivateDriverDocument($f['entity_type'] ?? null, $f['file_category'] ?? null, $f['access_level'] ?? null)) &&
                 ($f['access_level']==='school'||(int)$f['user_id']===(int)$payload['user_id']||in_array($payload['role'],['admin','master','owner','developer'],true))
             ));
@@ -344,16 +364,19 @@ class UploadController {
             $file = $stmt->fetch(PDO::FETCH_ASSOC);
 
             if (!$file) {
-                return ApiResponse::error('File not found', 404);
+                return ApiResponse::error('Access denied', 403);
             }
 
             if ($this->isDriverActor($payload) && (!$this->isPrivateDriverDocument($file['entity_type'] ?? null, $file['file_category'] ?? null, $file['access_level'] ?? null) || (int)$file['user_id'] !== (int)$this->userId)) {
                 return ApiResponse::error('Unauthorized', 403);
             }
-            if ($this->isDriverActor($payload)) CoreScope::entityAccess($this->db, $payload, 'driver', $file['entity_id']);
+            if ($file['file_category']==='profile' && (int)$file['user_id']!==(int)$this->userId)
+                return ApiResponse::error('Access denied',403);
+            if ($file['entity_type']!=='school' || $file['access_level']!=='school')
+                CoreScope::entityAccess($this->db,$payload,$file['entity_type'],$file['entity_id']);
 
             // Only creator or admin can delete
-            if ($file['uploaded_by'] != $this->userId && !in_array($payload['role'], ['admin','master','owner','developer'], true)) {
+            if ($file['uploaded_by'] != $this->userId && !in_array($payload['role'], ['admin'], true)) {
                 return ApiResponse::error('Unauthorized', 403);
             }
 
@@ -388,13 +411,16 @@ class UploadController {
             $file = $stmt->fetch(PDO::FETCH_ASSOC);
 
             if (!$file) {
-                return ApiResponse::error('File not found', 404);
+                return ApiResponse::error('Access denied', 403);
             }
 
             if ($this->isDriverActor($payload) && (!$this->isPrivateDriverDocument($file['entity_type'] ?? null, $file['file_category'] ?? null, $file['access_level'] ?? null) || (int)$file['user_id'] !== (int)$this->userId)) {
                 return ApiResponse::error('Access denied', 403);
             }
-            if ($this->isDriverActor($payload)) CoreScope::entityAccess($this->db, $payload, 'driver', $file['entity_id']);
+            if ($file['file_category']==='profile' && (int)$file['user_id']!==(int)$this->userId)
+                return ApiResponse::error('Access denied',403);
+            if ($file['entity_type']!=='school' || $file['access_level']!=='school')
+                CoreScope::entityAccess($this->db,$payload,$file['entity_type'],$file['entity_id']);
 
             // Check access level
             if ($file['access_level'] === 'private' && $file['user_id'] != $this->userId && !in_array($payload['role'], ['admin','master','owner','developer'], true)) {

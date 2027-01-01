@@ -10,6 +10,7 @@ require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/ExamGradeWriter.php';
+require_once __DIR__ . '/../services/CampusReadScope.php';
 require_once __DIR__ . '/../services/DomainEventService.php';
 
 class GradeController {
@@ -40,15 +41,15 @@ class GradeController {
         $bindParams = [$userSchoolId];
 
         // Role-based filtering
-        if ($userRole === ROLE_STUDENT) {
-            $where .= " AND g.student_id IN (SELECT id FROM students WHERE user_id = ?)";
-            $bindParams[] = $userId;
-        } elseif ($userRole === ROLE_PARENT) {
-            $where .= " AND g.student_id IN (SELECT student_id FROM student_parents WHERE parent_id IN (SELECT id FROM parents WHERE user_id = ?))";
-            $bindParams[] = $userId;
+        if (CampusReadScope::isFamily($payload)) {
+            $where .= ' AND g.pending_review IS NULL';
+            [$scope, $scopeBindings] = CampusReadScope::learner($payload, 'scope_student.id=g.student_id', true);
+            $where .= " AND $scope";
+            array_push($bindParams, ...$scopeBindings);
         } elseif ($userRole === ROLE_TEACHER) {
-            $where .= " AND g.class_id IN (SELECT class_id FROM teacher_classes WHERE teacher_id IN (SELECT id FROM teachers WHERE user_id = ?))";
-            $bindParams[] = $userId;
+            [$scope, $scopeBindings] = CampusReadScope::teacherMarks($payload);
+            $where .= " AND $scope";
+            array_push($bindParams, ...$scopeBindings);
         }
 
         if ($studentId) {
@@ -83,10 +84,10 @@ class GradeController {
                 c.name as class_name,
                 e.name as exam_name, e.exam_type
                 FROM grades g
-                LEFT JOIN students st ON g.student_id = st.id
-                LEFT JOIN subjects s ON g.subject_id = s.id
-                LEFT JOIN classes c ON g.class_id = c.id
-                LEFT JOIN exams e ON g.exam_id = e.id
+                LEFT JOIN students st ON g.student_id = st.id AND st.school_id=g.school_id
+                LEFT JOIN subjects s ON g.subject_id = s.id AND s.school_id=g.school_id
+                LEFT JOIN classes c ON g.class_id = c.id AND c.school_id=g.school_id
+                LEFT JOIN exams e ON g.exam_id = e.id AND e.school_id=g.school_id
                 {$where}
                 ORDER BY st.last_name, st.first_name, s.name";
         $stmt = $this->db->prepare($sql);
@@ -109,33 +110,33 @@ class GradeController {
                 s.name as subject_name, c.name as class_name,
                 e.name as exam_name, e.total_marks
                 FROM grades g
-                LEFT JOIN students st ON g.student_id = st.id
-                LEFT JOIN subjects s ON g.subject_id = s.id
-                LEFT JOIN classes c ON g.class_id = c.id
-                LEFT JOIN exams e ON g.exam_id = e.id
+                LEFT JOIN students st ON g.student_id = st.id AND st.school_id=g.school_id
+                LEFT JOIN subjects s ON g.subject_id = s.id AND s.school_id=g.school_id
+                LEFT JOIN classes c ON g.class_id = c.id AND c.school_id=g.school_id
+                LEFT JOIN exams e ON g.exam_id = e.id AND e.school_id=g.school_id
                 WHERE g.id = ? AND g.school_id = ?";
         
         $bindParams = [$id, $userSchoolId];
         
         // Apply role-based filtering
-        if ($userRole === ROLE_STUDENT) {
-            $sql .= " AND g.student_id IN (SELECT id FROM students WHERE user_id = ?)";
-            $bindParams[] = $userId;
-        } elseif ($userRole === ROLE_PARENT) {
-            $sql .= " AND g.student_id IN (SELECT student_id FROM student_parents WHERE parent_id IN (SELECT id FROM parents WHERE user_id = ?))";
-            $bindParams[] = $userId;
+        if (CampusReadScope::isFamily($payload)) {
+            $sql .= ' AND g.pending_review IS NULL';
+            [$scope, $scopeBindings] = CampusReadScope::learner($payload, 'scope_student.id=g.student_id', true);
+            $sql .= " AND $scope";
+            array_push($bindParams, ...$scopeBindings);
         }
         
         if ($userRole === ROLE_TEACHER) {
-            $sql .= " AND g.class_id IN (SELECT tc.class_id FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE t.user_id=?)";
-            $bindParams[]=$userId;
+            [$scope, $scopeBindings] = CampusReadScope::teacherMarks($payload);
+            $sql .= " AND $scope";
+            array_push($bindParams, ...$scopeBindings);
         }
         $stmt = $this->db->prepare($sql);
         $stmt->execute($bindParams);
         $grade = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$grade) {
-            return $this->error('Grade not found or access denied', 404);
+            return $this->error('Access denied',403);
         }
 
         return ApiResponse::wrap($grade, 'grades');
@@ -157,7 +158,7 @@ class GradeController {
                 [$score]=ExamGradeWriter::score($data['marks_obtained'],9999.99);
                 $pct=$data['percentage']??0;
                 if(!is_scalar($pct)||is_bool($pct)||!is_numeric($pct)||(float)$pct<0||(float)$pct>100||(float)$pct!=round((float)$pct,2))throw new GradeWriteFailure('Percentage must be between zero and 100 with at most two decimal places');
-                $q=$this->db->prepare('INSERT INTO grades(school_id,student_id,subject_id,class_id,marks_obtained,percentage,grade_letter,remarks,term,academic_year,graded_by,grade_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');
+                $q=$this->db->prepare('INSERT INTO grades(school_id,student_id,subject_id,class_id,marks_obtained,percentage,grade_letter,remarks,term,academic_year,graded_by,grade_code,pending_review) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,MD5(UUID()))');
                 $q->execute([$actor['school_id'],$data['student_id'],$data['subject_id'],$data['class_id'],$score,$pct,ExamGradeWriter::letter((float)$pct),$data['remarks']??null,$data['term']??1,$data['academic_year']??date('Y'),$actor['user_id'],$this->generateCode()]);$id=$this->db->lastInsertId();
                 $this->event($actor,(int)$id,$data,'grade.created',"grade:{$id}:created");
             }
@@ -169,7 +170,18 @@ class GradeController {
         $actor=RBACMiddleware::requirePermission('grades.update');$writer=new ExamGradeWriter($this->db,$actor);
         return $writer->transaction(function()use($writer,$actor,$id,$data){
             $q=$this->db->prepare('SELECT * FROM grades WHERE id=? AND school_id=?');$q->execute([$id,$actor['school_id']]);$row=$q->fetch(PDO::FETCH_ASSOC);
-            if(!$row)throw new GradeWriteFailure('Grade not found or access denied',404);
+            if(!$row)throw new GradeWriteFailure('Access denied',403);
+            if (isset($data['release'])) {
+                if ($actor['role']!=='teacher') throw new GradeWriteFailure('A teacher must release this mark.',403);
+                $writer->context($row,$row['exam_id']?$writer->exam($row['exam_id']):null,true);
+                if (!is_string($data['release']) || !$row['pending_review'] || !hash_equals($row['pending_review'],$data['release']))
+                    throw new GradeWriteFailure('Mark changed. Review the latest mark.',409);
+                $publish=$this->db->prepare('UPDATE grades SET pending_review=NULL WHERE id=? AND school_id=? AND pending_review=?');
+                $publish->execute([$id,$actor['school_id'],$data['release']]);
+                if (!$publish->rowCount()) throw new GradeWriteFailure('Mark changed. Review the latest mark.',409);
+                $this->event($actor,(int)$id,$row,'grade.released','grade:'.$id.':release:'.$data['release']);
+                return ApiResponse::success(['released'=>true],'Mark released');
+            }
             foreach(['school_id','student_id','subject_id','class_id','exam_id','term','academic_year']as$key)if(isset($data[$key])&&(string)$data[$key]!== (string)($row[$key]??''))throw new GradeWriteFailure('Grade identity fields cannot be changed');
             ExamGradeWriter::remarks($data);
             if(array_key_exists('marks_obtained',$data))ExamGradeWriter::score($data['marks_obtained'],9999.99);
@@ -185,7 +197,7 @@ class GradeController {
                 ExamGradeWriter::expect($data,$current);
                 [$score]=ExamGradeWriter::score($data['marks_obtained']??$current['marks_obtained'],9999.99);$pct=$data['percentage']??$current['percentage']??0;
                 if(!is_scalar($pct)||is_bool($pct)||!is_numeric($pct)||(float)$pct<0||(float)$pct>100||(float)$pct!=round((float)$pct,2))throw new GradeWriteFailure('Percentage must be between zero and 100 with at most two decimal places');
-                $this->db->prepare('UPDATE grades SET marks_obtained=?,percentage=?,grade_letter=?,remarks=?,graded_by=?,updated_at=NOW() WHERE id=? AND school_id=?')->execute([$score,$pct,ExamGradeWriter::letter((float)$pct),array_key_exists('remarks',$data)?$data['remarks']:$current['remarks'],$actor['user_id'],$id,$actor['school_id']]);
+                $this->db->prepare('UPDATE grades SET pending_review=MD5(UUID()),marks_obtained=?,percentage=?,grade_letter=?,remarks=?,graded_by=?,updated_at=NOW() WHERE id=? AND school_id=?')->execute([$score,$pct,ExamGradeWriter::letter((float)$pct),array_key_exists('remarks',$data)?$data['remarks']:$current['remarks'],$actor['user_id'],$id,$actor['school_id']]);
                 $this->event($actor,(int)$id,$current,'grade.updated',"grade:{$id}:updated:".bin2hex(random_bytes(8)));
             }
             return $this->show($id);
@@ -197,7 +209,7 @@ class GradeController {
         return $writer->transaction(function()use($id,$actor){
             $stmt=$this->db->prepare('SELECT * FROM grades WHERE id=? AND school_id=? FOR UPDATE');
             $stmt->execute([$id,$actor['school_id']]);$grade=$stmt->fetch(PDO::FETCH_ASSOC);
-            if(!$grade)return $this->error('Grade not found or access denied',404);
+            if(!$grade)return $this->error('Access denied',403);
             if(($grade['status']??null)!=='deleted'){
                 $this->db->prepare("UPDATE grades SET status='deleted',updated_at=NOW() WHERE id=? AND school_id=?")->execute([$id,$actor['school_id']]);
                 $this->event($actor,(int)$id,$grade,'grade.archived',"grade:{$id}:archived");
@@ -227,20 +239,33 @@ class GradeController {
             $bindParams[] = $term;
         }
 
-        // Get student info
-        $stmt = $this->db->prepare("SELECT s.*, c.name as class_name FROM students s LEFT JOIN classes c ON s.class_id = c.id WHERE s.id = ? AND s.school_id = ?");
-        $stmt->execute([$studentId,$actor['school_id']]);
+        $studentFilter = 's.id=? AND s.school_id=?';
+        $studentBindings = [$studentId,$actor['school_id']];
+        if (CampusReadScope::isFamily($actor)) {
+            [$scope, $scopeBindings] = CampusReadScope::learner($actor, 'scope_student.id=s.id', true);
+            $studentFilter .= " AND $scope";
+            array_push($studentBindings, ...$scopeBindings);
+        }
+        $stmt = $this->db->prepare("SELECT s.id,s.student_id,s.first_name,s.last_name,s.grade,c.name AS class_name
+            FROM students s LEFT JOIN classes c ON c.id=s.class_id AND c.school_id=s.school_id WHERE $studentFilter");
+        $stmt->execute($studentBindings);
         $student = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$student) {
             return $this->error('Student not found', 404);
         }
 
+        if ($actor['role'] === ROLE_TEACHER) {
+            [$scope, $scopeBindings] = CampusReadScope::teacherMarks($actor);
+            $where .= " AND $scope";
+            array_push($bindParams, ...$scopeBindings);
+        }
+
         // Get grades grouped by subject
         $sql = "SELECT g.*, s.name as subject_name, e.name as exam_name, e.exam_type, e.total_marks
-                FROM grades g
-                LEFT JOIN subjects s ON g.subject_id = s.id
-                LEFT JOIN exams e ON g.exam_id = e.id
+                FROM (SELECT * FROM grades WHERE pending_review IS NULL) g
+                LEFT JOIN subjects s ON g.subject_id = s.id AND s.school_id=g.school_id
+                LEFT JOIN exams e ON g.exam_id = e.id AND e.school_id=g.school_id
                 {$where}
                 ORDER BY s.name, e.date";
 
@@ -278,6 +303,11 @@ class GradeController {
         if(in_array($actor['role'],['student','parent'],true))return $this->error('Class rankings are restricted to assigned staff',403);
         $where = "WHERE g.school_id = ? AND g.class_id = ? AND g.academic_year = ?";
         $bindParams = [$actor['school_id'],$classId, $year];
+        if ($actor['role'] === ROLE_TEACHER) {
+            [$scope, $scopeBindings] = CampusReadScope::teacherMarks($actor);
+            $where .= " AND $scope";
+            array_push($bindParams, ...$scopeBindings);
+        }
 
         if ($term) {
             $where .= " AND g.term = ?";
@@ -296,7 +326,7 @@ class GradeController {
                 COUNT(g.id) as total_grades,
                 MIN(g.percentage) as min_percentage,
                 MAX(g.percentage) as max_percentage
-                FROM grades g
+                FROM (SELECT * FROM grades WHERE pending_review IS NULL) g
                 INNER JOIN students st ON g.student_id = st.id
                 {$where}
                 GROUP BY st.id

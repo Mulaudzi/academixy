@@ -6,7 +6,7 @@ export const MAX_REFERENCE_RECORDS = 5000;
 export const MAX_REFERENCE_PAGES = 50;
 
 const contracts: Record<string, 'classes' | 'paged' | 'complete'> = {
-  '/classes': 'classes', '/teachers': 'paged', '/parents': 'paged',
+  '/school-groups':'paged', '/classes': 'classes', '/teachers': 'paged', '/parents': 'paged',
   '/students': 'paged', '/users': 'paged', '/subjects': 'complete',
   '/tasks/assignees': 'complete', '/transport/routes': 'complete',
 };

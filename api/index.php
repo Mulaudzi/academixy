@@ -52,7 +52,7 @@ if (in_array($origin, $allowedOrigins)) {
 }
 
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, Idempotency-Key, X-Requested-With, X-School-ID, X-Roster-Mapping, Accept, Origin');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, Idempotency-Key, X-Requested-With, X-School-ID, X-Roster-Mapping, X-Deletion-Approval-ID, Accept, Origin');
 header('Access-Control-Allow-Credentials: true');
 header('Access-Control-Max-Age: 86400');
 header('Content-Type: application/json; charset=UTF-8');
@@ -127,7 +127,15 @@ try {
             exit;
         }
     }
-    if(($method==='POST' && $uri==='/attendance') || ($method==='PUT' && preg_match('#^/attendance/[^/]+$#',$uri)) || (in_array($method,['POST','PUT','DELETE'],true) && preg_match('#^/timetable(?:/|$)#',$uri)) || (in_array($method,['PUT','DELETE'],true) && preg_match('#^/(?:students|teachers|parents|staff|users)(?:/|$)#',$uri)) || ($method==='POST' && preg_match('#^/exams/[^/]+/marks$#',$uri))) {
+    if ($method === 'DELETE') {
+        require_once __DIR__.'/services/DeletionApprovalService.php';
+        $approvalDecision = DeletionApprovalService::intercept($method,$uri);
+        if ($approvalDecision !== null) {
+            echo json_encode($approvalDecision,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+            exit;
+        }
+    }
+    if(($method==='POST' && preg_match('~^/academics/courses/[a-zA-Z0-9]{13}/time$~D',$uri)) || ($method==='POST' && $uri==='/attendance') || ($method==='PUT' && preg_match('#^/attendance/[^/]+$#',$uri)) || (in_array($method,['POST','PUT','DELETE'],true) && preg_match('#^/timetable(?:/|$)#',$uri)) || (in_array($method,['PUT','DELETE'],true) && preg_match('#^/(?:students|teachers|parents|staff|users)(?:/|$)#',$uri)) || ($method==='POST' && preg_match('#^/exams/[^/]+/marks$#',$uri))) {
         $coreTransaction=getDB();$coreTransaction->beginTransaction();
     }
     // === RATE LIMITING FOR SENSITIVE ENDPOINTS ===
@@ -170,8 +178,18 @@ try {
     if($coreTransaction && $coreTransaction->inTransaction()) {
         if(($response['success']??false)===true)$coreTransaction->commit();else $coreTransaction->rollBack();
     }
+    if ($method === 'DELETE') DeletionApprovalService::finalizeExecuted(is_array($response) ? $response : []);
     if (isset($GLOBALS['CORE_AUTH'])) {
-        $sanitize=function($value) use (&$sanitize) {if(!is_array($value))return $value;unset($value['password']);foreach($value as$key=>$item)$value[$key]=$sanitize($item);return $value;};
+        // Legacy directory photo columns carry no sharing consent. Only the
+        // private avatar and consent-checked teaching card may serve a picture.
+        $directory=preg_match('~^/(students|teachers|parents|staff|drivers)(?:/|$)~D',$uri);
+        $sanitize=function($value) use (&$sanitize,$directory) {
+            if(!is_array($value)) return $value;
+            unset($value['password']);
+            if ($directory) unset($value['photo'],$value['avatar']);
+            foreach($value as $key=>$item) $value[$key]=$sanitize($item);
+            return $value;
+        };
         $response=$sanitize($response);
         if(http_response_code()>=500){
             error_log('Core request failed: '.($response['message']??'Unknown error'));

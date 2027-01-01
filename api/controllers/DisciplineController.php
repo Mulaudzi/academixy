@@ -10,8 +10,9 @@ require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/DomainEventService.php';
 
+require_once __DIR__.'/../services/CampusReadScope.php';
 class DisciplineController {
-    private const INCIDENT_TYPES = ['minor', 'moderate', 'major', 'severe'];
+    private const INCIDENT_TYPES = ['minor', 'moderate', 'major', 'severe', 'positive'];
     private const STATUSES = ['open', 'resolved', 'escalated'];
     private $db;
     private $auth;
@@ -62,6 +63,16 @@ class DisciplineController {
         
         $where = "WHERE d.school_id = ?";
         $bindParams = [$schoolId];
+        if (CampusReadScope::isFamily($payload)) {
+            [$scope,$bindings]=CampusReadScope::learner($payload,'scope_student.id=d.student_id',true);
+            $where.=" AND $scope";
+            array_push($bindParams,...$bindings);
+        } elseif ($payload['role']==='teacher') {
+            $where.=" AND EXISTS (SELECT 1 FROM teachers t WHERE t.user_id=? AND t.school_id=d.school_id
+                AND t.status='active' AND c.status='active' AND c.school_id=d.school_id
+                AND (c.class_teacher_id=t.id OR EXISTS (SELECT 1 FROM teacher_classes tc WHERE tc.teacher_id=t.id AND tc.class_id=c.id)))";
+            $bindParams[]=$payload['user_id'];
+        }
 
         if ($studentId) {
             $where .= " AND d.student_id = ?";
@@ -123,8 +134,13 @@ class DisciplineController {
 
         $this->db->beginTransaction();
         try {
-        $sql = "INSERT INTO discipline_records (school_id, student_id, incident_date, incident_type, category, description, action_taken, detention_date, detention_duration, suspension_start, suspension_end, discipline_code, reported_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        $positive=$data['incident_type']==='positive';
+        if ($positive && (!empty($data['detention_date']) || !empty($data['detention_duration']) || !empty($data['suspension_start']) || !empty($data['suspension_end']))) {
+            $this->db->rollBack();
+            return $this->error('Positive notes cannot carry sanctions',422);
+        }
+        $sql = "INSERT INTO discipline_records (school_id, student_id, incident_date, incident_type, category, description, action_taken, detention_date, detention_duration, suspension_start, suspension_end, discipline_code, reported_by, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
@@ -140,7 +156,7 @@ class DisciplineController {
             $data['suspension_start'] ?? null,
             $data['suspension_end'] ?? null,
             $this->generateCode(),
-            $user['user_id']
+            $user['user_id'], $positive?'resolved':'open'
         ]);
 
         $id = $this->db->lastInsertId();
@@ -178,6 +194,11 @@ class DisciplineController {
         try {
             $before = $this->lockedRecord($id, $user['school_id']);
             if (!$before) { $this->db->rollBack(); return $this->error('Record not found', 404); }
+            if ((($data['incident_type']??$before['incident_type'])==='positive') !== ($before['incident_type']==='positive')
+                || ($before['incident_type']==='positive' && ($data['status']??'resolved')!=='resolved')) {
+                $this->db->rollBack();
+                return $this->error('Keep positive notes separate from incidents.',422);
+            }
             $values[] = $id;
             $values[] = $user['school_id'];
             $sql = "UPDATE discipline_records SET " . implode(", ", $fields) . ", updated_at = NOW() WHERE id = ? AND school_id = ?";

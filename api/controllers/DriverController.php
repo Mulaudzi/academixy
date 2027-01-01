@@ -3,12 +3,15 @@
  * Driver Controller - Simplified
  */
 
+require_once __DIR__.'/../services/SchoolMembership.php';
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/ContactSyncService.php';
 require_once __DIR__ . '/../services/DomainEventService.php';
 require_once __DIR__ . '/UploadController.php';
+
+require_once __DIR__.'/../services/CoreAccount.php';
 
 class DriverController {
     private $db;
@@ -43,11 +46,11 @@ class DriverController {
 
             // Get drivers
             $stmt = $this->db->prepare("
-                SELECT d.*, u.first_name, u.last_name, u.email, u.phone
+                SELECT d.*, COALESCE(d.first_name,u.first_name) AS first_name, COALESCE(d.last_name,u.last_name) AS last_name, COALESCE(d.email,u.email) AS email, COALESCE(d.phone,u.phone) AS phone
                 FROM drivers d
-                JOIN users u ON d.user_id = u.id
+                LEFT JOIN users u ON d.user_id = u.id AND u.school_id=d.school_id
                 WHERE {$scope}
-                ORDER BY u.first_name ASC
+                ORDER BY COALESCE(d.first_name,u.first_name), d.id
                 LIMIT ? OFFSET ?
             ");
             $stmt->execute([...$bindings, $limit, $offset]);
@@ -73,12 +76,12 @@ class DriverController {
             $schoolId = $payload['school_id'];
 
             $stmt = $this->db->prepare("
-                SELECT d.*, u.first_name, u.last_name, u.email, u.phone
+                SELECT d.*, COALESCE(d.first_name,u.first_name) AS first_name, COALESCE(d.last_name,u.last_name) AS last_name, COALESCE(d.email,u.email) AS email, COALESCE(d.phone,u.phone) AS phone
                 FROM drivers d
-                JOIN users u ON d.user_id = u.id
-                WHERE d.id = ? AND d.school_id = ?
+                LEFT JOIN users u ON d.user_id = u.id AND u.school_id=d.school_id
+                WHERE d.id = ? AND d.school_id = ? AND (? <> 'driver' OR d.user_id = ?)
             ");
-            $stmt->execute([$id, $schoolId]);
+            $stmt->execute([$id, $schoolId, $payload['role'], $payload['user_id']]);
             $driver = $stmt->fetch();
 
             if (!$driver) {
@@ -99,40 +102,31 @@ class DriverController {
             $payload = RBACMiddleware::requirePermission('drivers.create');
             $schoolId = $payload['school_id'];
 
-            // Validate required fields
-            foreach(['user_id','license_number','license_expiry_date','emergency_contact_name','emergency_contact_phone'] as $field) {
+            if ($issue=CoreAccount::invalidContact($params)) return ApiResponse::error($issue,422);
+            if (isset($params['employment_status']) && !in_array($params['employment_status'],['active','inactive','suspended','terminated'],true)) {
+                return ApiResponse::error('Choose an employment status.',422);
+            }
+            foreach(['first_name','last_name','email','license_number','license_expiry_date','emergency_contact_name','emergency_contact_phone'] as $field) {
                 if(empty($params[$field]))return ApiResponse::error($field.' is required',422);
             }
-
-            // Check if user exists
-            $userStmt = $this->db->prepare("SELECT id,first_name,last_name,email,phone FROM users WHERE id = ? AND school_id = ?");
-            $userStmt->execute([$params['user_id'], $schoolId]);
-            $account=$userStmt->fetch(PDO::FETCH_ASSOC);
-            if (!$account) {
-                return ApiResponse::error('User not found', 404);
-            }
-
-            // Check if already a driver
-            $checkStmt = $this->db->prepare("SELECT id FROM drivers WHERE user_id = ?");
-            $checkStmt->execute([$params['user_id']]);
-            if ($checkStmt->fetch()) {
-                return ApiResponse::error('User is already registered as a driver', 409);
-            }
-
             $this->db->beginTransaction();
+            if (CoreAccount::exists($this->db,(int)$schoolId,'drivers',$params['email'],true)) {
+                $this->db->rollBack();
+                return ApiResponse::error('This directory already contains this email.',409);
+            }
             // Insert driver record
             $stmt = $this->db->prepare("
                 INSERT INTO drivers (
-                    user_id, school_id, license_number, license_class, 
+                    first_name, last_name, email, phone, school_id, license_number, license_class,
                     license_issue_date, license_expiry_date, license_country,
                     insurance_provider, insurance_policy_number, insurance_expiry_date,
                     blood_type, emergency_contact_name, emergency_contact_phone,
                     employment_date, employment_status, years_experience
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ");
 
             $stmt->execute([
-                $params['user_id'],
+                $params['first_name'], $params['last_name'], $params['email'], $params['phone'] ?? null,
                 $schoolId,
                 $params['license_number'] ?? null,
                 $params['license_class'] ?? 'C',
@@ -151,10 +145,10 @@ class DriverController {
             ]);
 
             $driverId = $this->db->lastInsertId();
-            (new ContactSyncService($this->db))->sync((int)$schoolId,(int)$payload['user_id'],'driver',(int)$driverId,(int)$params['user_id'],$account);
+            (new ContactSyncService($this->db))->sync((int)$schoolId,(int)$payload['user_id'],'driver',(int)$driverId,null,$params);
             (new DomainEventService($this->db))->append(
                 (int)$schoolId,(int)$payload['user_id'],'driver',(string)$driverId,'driver.created',
-                ['driver_id'=>(string)$driverId,'user_id'=>(string)$params['user_id']],"driver:{$driverId}:created"
+                ['driver_id'=>(string)$driverId,'user_id'=>null],"driver:{$driverId}:created"
             );
             $this->db->commit();
 
@@ -175,6 +169,10 @@ class DriverController {
             $payload = RBACMiddleware::requirePermission('drivers.update');
             $schoolId = $payload['school_id'];
 
+            if ($issue=CoreAccount::invalidContact($params)) return ApiResponse::error($issue,422);
+            if (isset($params['employment_status']) && !in_array($params['employment_status'],['active','inactive','suspended','terminated'],true)) {
+                return ApiResponse::error('Choose an employment status.',422);
+            }
             // Update driver fields
             $updates = [];
             $values = [];
@@ -196,29 +194,38 @@ class DriverController {
                 $values[] = $params['employment_status'];
             }
 
-            foreach(['license_class','emergency_contact_name','emergency_contact_phone','employment_date'] as $field)if(isset($params[$field])){$updates[]="`{$field}` = ?";$values[]=$params[$field];}
+            foreach(['first_name','last_name','email','phone','license_class','emergency_contact_name','emergency_contact_phone','employment_date'] as $field)if(isset($params[$field])){$updates[]="`{$field}` = ?";$values[]=$params[$field];}
 
             if (empty($updates)) {
                 return ApiResponse::error('No fields to update', 400);
             }
 
             $this->db->beginTransaction();
-            $checkStmt = $this->db->prepare("SELECT id,created_at,updated_at FROM drivers WHERE id = ? AND school_id = ? FOR UPDATE");
+            $checkStmt = $this->db->prepare("SELECT id FROM drivers WHERE id = ? AND school_id = ? FOR UPDATE");
             $checkStmt->execute([$id, $schoolId]);$before=$checkStmt->fetch(PDO::FETCH_ASSOC);
             if (!$before) {$this->db->rollBack();return ApiResponse::error('Driver not found', 404);}
+            if ($issue=SchoolMembership::checkTransition($this->db,$payload,'driver',(int)$id,$params)) {
+                $this->db->rollBack();
+                return $issue;
+            }
             $values[] = $id;
             $values[] = $schoolId;
             $query = "UPDATE drivers SET " . implode(", ", $updates) . " WHERE id = ? AND school_id = ?";
             $stmt = $this->db->prepare($query);
             $stmt->execute($values);
+            // A retried save with identical values is a no-op. Distinct edits can
+            // legitimately repeat inside the same second, including a return to active.
+            $modified=$stmt->rowCount()>0;
+            if (isset($params['employment_status'])) SchoolMembership::holdInactive($this->db,$payload,'driver',(int)$id);
             (new ContactSyncService($this->db))->syncSourceRecord((int)$schoolId,(int)$payload['user_id'],'driver',(int)$id);
-            $changed=array_values(array_intersect(['license_number','license_expiry_date','blood_type','employment_status','license_class','emergency_contact_name','emergency_contact_phone','employment_date'],array_keys($params)));
-            $eventValues=array_intersect_key($params,array_flip($changed));
-            (new DomainEventService($this->db))->append(
-                (int)$schoolId,(int)$payload['user_id'],'driver',(string)$id,'driver.updated',
-                ['driver_id'=>(string)$id,'changed_fields'=>$changed],
-                "driver:{$id}:updated:".hash('sha256',json_encode([$eventValues,$before['updated_at']??$before['created_at']],JSON_THROW_ON_ERROR))
-            );
+            $changed=array_values(array_intersect(['first_name','last_name','email','phone','license_number','license_expiry_date','blood_type','employment_status','license_class','emergency_contact_name','emergency_contact_phone','employment_date'],array_keys($params)));
+            if ($modified) {
+                (new DomainEventService($this->db))->append(
+                    (int)$schoolId,(int)$payload['user_id'],'driver',(string)$id,'driver.updated',
+                    ['driver_id'=>(string)$id,'changed_fields'=>$changed],
+                    "driver:{$id}:updated:".bin2hex(random_bytes(16))
+                );
+            }
             $this->db->commit();
 
             return ApiResponse::success([], 'Driver updated successfully');
@@ -239,10 +246,11 @@ class DriverController {
             if(!$driver){$this->db->rollBack();return ApiResponse::error('Driver not found',404);}
             if($driver['employment_status']==='inactive'){$this->db->rollBack();return ApiResponse::error('Driver is already inactive',409);}
             $q=$this->db->prepare("UPDATE drivers SET employment_status='inactive' WHERE id=? AND school_id=?");$q->execute([$id,$user['school_id']]);
+            SchoolMembership::holdInactive($this->db,$user,'driver',(int)$id);
             (new ContactSyncService($this->db))->setSourceActive((int)$user['school_id'],'driver',(int)$id,false);
             (new DomainEventService($this->db))->append(
                 (int)$user['school_id'],(int)$user['user_id'],'driver',(string)$id,'driver.archived',
-                ['driver_id'=>(string)$id],"driver:{$id}:archived"
+                ['driver_id'=>(string)$id],"driver:{$id}:archived:".bin2hex(random_bytes(16))
             );
             $this->db->commit();
             return ApiResponse::success(null,'Driver archived');

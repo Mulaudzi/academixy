@@ -8,7 +8,10 @@ final class TutorialController {
         'people-import','school-branding','user-management','communications','library',
         'people-directory','academic-setup','assignment-workflow','family-guide','publish-opportunities',
         'school-events','transport-workflow','driver-guide','wellbeing-records','reporting','message-drafts',
-        'roles-security','tasks-and-notices','student-day','alumni-directory'
+        'roles-security','tasks-and-notices','student-day','alumni-directory',
+        'guardian-requests','review-guardian-requests','school-audit','school-billing',
+        'setup-checklist','staff-invite','reporting-lines','employment-records','work-requests','meeting-planner',
+        'school-composer','school-credits','learner-downloads','work-reports','family-planner','class-books','teacher-marking','work-documents'
     ];
 
     public function progress(): array {

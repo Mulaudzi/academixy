@@ -1,6 +1,11 @@
-import { canAct } from '@/config/navigationAccess';
+import {MessageHistory,type Folder} from '@/components/dashboard/MessageHistory'
+import { AdmissionConversations } from '@/components/chat/AdmissionConversations';
+import {FamilyContacts} from '@/components/chat/FamilyContacts';
+import { LearnerCare } from '@/components/dashboard/LearnerCare';
+import { NotificationContent } from './Notifications';
+import { canAct, canOpen } from '@/config/navigationAccess';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { GuardianRequests } from '@/components/dashboard/GuardianRequests';
 import { SchoolAnnouncements } from '@/components/dashboard/SchoolAnnouncements';
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout';
@@ -45,9 +50,18 @@ export default function SchoolInbox() {
 
 function InboxContent({ scope, showSlips, showRequests }: { scope: string; showSlips: boolean; showRequests: boolean }) {
   const begin = useRequestLease(scope);
+  const { user } = useAuth();
+  const alerts = canOpen(user, '/dashboard/notifications');
   const { hash } = useLocation();
   const [inbox, setInbox] = useState<Inbox>();
-  const [tab, setTab] = useState<'inbox' | 'calendar' | 'announcements' | 'requests'>(showSlips ? 'inbox' : 'announcements');
+  type Tab=Folder|'history'|'calendar'|'care'
+  const [tab,select]=useState<Tab>(hash==='#chat'&&canAct(user,'chat:read')?'chat':hash&&showSlips?'inbox':'history')
+  const [focus,setFocus]=useState('')
+  const [compose,setCompose]=useState('')
+  function setTab(next:Tab,code='',mode=''){
+    if(next===tab&&code===focus&&mode===compose)return
+    select(next);setFocus(code);setCompose(mode);setInbox(undefined);setError('');setMessage('')
+  }
   const [roster, setRoster] = useState<{ code: string; rows: RosterMember[] }>();
   const [history, setHistory] = useState<{ code: string; student: string; data: CorrectionHistory }>();
   const [requestCode, setRequestCode] = useState(newCode);
@@ -58,14 +72,14 @@ function InboxContent({ scope, showSlips, showRequests }: { scope: string; showS
   const refresh = useCallback(async () => {
     const lease = begin('inbox');
     try {
-      const response = await api.get<Inbox>(noticesApi, { signal: lease.signal });
+      const response = await api.get<Inbox>(noticesApi+(focus?'?focus='+encodeURIComponent(focus):''), { signal: lease.signal });
       if (lease.current()) setInbox(response.data);
     } catch {
       if (lease.current()) setError('Could not load the school inbox. Try refreshing.');
     } finally {
       lease.finish();
     }
-  }, [begin]);
+  }, [begin,focus]);
 
   useEffect(() => { if (showSlips && (tab === 'inbox' || tab === 'calendar')) void refresh(); }, [refresh, showSlips, tab]);
   const requestedNotice = inbox?.mode === 'guardian' && inbox.notices.find(notice => '#' + guardianNoticeId(notice) === hash);
@@ -170,20 +184,32 @@ function InboxContent({ scope, showSlips, showRequests }: { scope: string; showS
 
   return <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-3xl font-semibold">School inbox</h1>
+      <h1 className="text-3xl font-semibold">Messages</h1>
       {(tab === 'inbox' || tab === 'calendar') && <Button variant="outline" disabled={busy} onClick={() => { setError(''); void refresh(); }}>Refresh</Button>}
     </div>
+    {tab==='history'&&<MessageHistory open={setTab} slips={showSlips} requests={showRequests}/>}
+    {tab==='chat'&&<><Button onClick={()=>window.dispatchEvent(new CustomEvent('academixy:open-chat'))}>Open conversations</Button><FamilyContacts/></>}
+    {tab==='history'&&<AdmissionConversations/>}
     <div role="group" aria-label="School inbox views" className="flex flex-wrap gap-2">
+      {tab!=='history'&&<Button onClick={()=>setTab('history')}>Back to inbox</Button>}
+      {canOpen(user,'/dashboard/communication-credits')&&<Button variant="outline" asChild><Link to="/dashboard/communication-credits">Buy credits</Link></Button>}
+      {canOpen(user,'/dashboard/communications-centre')&&<Button asChild variant="outline"><Link to="/dashboard/communications-centre">School communication</Link></Button>}
+      {canOpen(user,'/communications/files')&&<Button variant="outline" asChild><a href="/communications/files">Files</a></Button>}
       {showSlips && <>
       <Button variant={tab === 'inbox' ? 'default' : 'outline'} aria-pressed={tab === 'inbox'} onClick={() => setTab('inbox')}>Notices</Button>
       <Button variant={tab === 'calendar' ? 'default' : 'outline'} aria-pressed={tab === 'calendar'} onClick={() => setTab('calendar')}>Calendar</Button>
       </>}
-      <Button variant={tab === 'announcements' ? 'default' : 'outline'} aria-pressed={tab === 'announcements'} onClick={() => setTab('announcements')}>Announcements</Button>
+      {(canAct(user,'inbox:care') || canAct(user,'inbox:sharing')) &&
+        <Button variant={tab==='care'?'default':'outline'} onClick={()=>setTab('care')}>{canAct(user,'inbox:care')?'Health and consent':'Family access'}</Button>}
+      {alerts && <Button variant={tab === 'alerts' ? 'default' : 'outline'} aria-pressed={tab === 'alerts'} onClick={() => setTab('alerts')}>Notifications</Button>}
+      <Button data-guide="announcements" variant={tab === 'announcements' ? 'default' : 'outline'} aria-pressed={tab === 'announcements'} onClick={() => setTab('announcements')}>Announcements</Button>
       {showRequests && <Button variant={tab === 'requests' ? 'default' : 'outline'} aria-pressed={tab === 'requests'}
         onClick={() => setTab('requests')}>Guardian requests</Button>}
     </div>
-    {tab === 'announcements' && <SchoolAnnouncements scope={scope} />}
-    {showRequests && tab === 'requests' && <GuardianRequests scope={scope} />}
+    {tab === 'care' && (canAct(user,'inbox:care') || canAct(user,'inbox:sharing')) && <LearnerCare key={scope} scope={scope} sharingOnly={!canAct(user,'inbox:care')} />}
+    {alerts && tab === 'alerts' && <NotificationContent />}
+    {tab === 'announcements' && <SchoolAnnouncements key={focus+compose} focus={focus} compose={compose} scope={scope} />}
+    {showRequests && tab === 'requests' && <GuardianRequests key={focus} focus={focus} scope={scope} />}
     {(tab === 'inbox' || tab === 'calendar') && error && <p role="alert" className="text-destructive">{error}</p>}
     {(tab === 'inbox' || tab === 'calendar') && message && <p role="status">{message}</p>}
     {(tab === 'inbox' || tab === 'calendar') && !inbox && !error && <p role="status">Loading school notices...</p>}
@@ -199,7 +225,7 @@ function InboxContent({ scope, showSlips, showRequests }: { scope: string; showS
       </ul>
     </section>}
     {inbox && tab === 'inbox' && <>
-      {inbox.mode === 'staff' && inbox.classes.length > 0 && <form className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-2" onSubmit={publish}>
+      {!focus && inbox.mode === 'staff' && inbox.classes.length > 0 && <form className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-2" onSubmit={publish}>
         <h2 className="text-xl font-semibold sm:col-span-2">Publish a trip permission slip</h2>
         <label>Class<select name="class_code" className={field} required defaultValue="">
           <option value="" disabled>Select a class</option>

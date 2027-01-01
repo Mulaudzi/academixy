@@ -287,7 +287,7 @@ class PDFService {
             $stmt = $this->db->prepare("
                 SELECT g.*, sub.name as subject_name, sub.code as subject_code,
                        CONCAT(t.first_name, ' ', t.last_name) as teacher_name
-                FROM grades g
+                FROM (SELECT * FROM grades WHERE pending_review IS NULL) g
                 JOIN subjects sub ON g.subject_id = sub.id
                 LEFT JOIN teachers t ON g.teacher_id = t.id
                 WHERE g.student_id = ? AND g.term_id = ?

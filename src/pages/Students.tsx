@@ -26,12 +26,6 @@ const config = {
       "label": "Phone"
     },
     {
-      "key": "password",
-      "label": "Initial account password",
-      "type": "password",
-      "createOnly": true
-    },
-    {
       "key": "date_of_birth",
       "label": "Date of birth",
       "type": "date"
@@ -47,7 +41,9 @@ const config = {
     },
     {
       "key": "grade",
-      "label": "Grade"
+      "label": "Grade",
+      "default": "Grade 1",
+      "help": "New records use Grade 1 unless you enter another grade."
     },
     {
       "key": "class_id",
@@ -107,4 +103,4 @@ const config = {
     }
   ]
 };
-export default function Students(){const{user}=useAuth(),terms=schoolTerminology(user?.school_type);const fields=config.fields.map(field=>({...field,label:field.key==='class_id'?terms.classSingular:field.key==='parent_id'?terms.guardianPlural:field.label}));const columns=config.columns.map(column=>({...column,label:column.key==='class_name'?terms.classSingular:column.label}));return <ResourcePage {...config} title={terms.learnerPlural} importable fields={fields as Field[]} columns={columns} actions={row=><WorkspaceLink className="underline" to={"/dashboard/students/"+row.id}>Profile</WorkspaceLink>}/>;}
+export default function Students(){const{user}=useAuth(),terms=schoolTerminology(user?.school_type);const fields=config.fields.map(field=>({...field,label:field.key==='class_id'?terms.classSingular:field.key==='parent_id'?terms.guardianPlural:field.label}));const columns=config.columns.map(column=>({...column,label:column.key==='class_name'?terms.classSingular:column.label}));return <ResourcePage {...config} title={terms.learnerPlural} deactivateLabel={terms.learnerSingular} importable fields={fields as Field[]} columns={columns} actions={row=><WorkspaceLink className="underline" to={"/dashboard/students/"+row.id}>Profile</WorkspaceLink>}/>;}

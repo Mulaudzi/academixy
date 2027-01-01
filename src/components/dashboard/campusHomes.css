@@ -1,0 +1,102 @@
+.school-workspace{font-size:16px;overflow-wrap:break-word}
+.campusHome{--tone:hsl(var(--school-quiet,var(--muted)));--ink:hsl(var(--school-link,var(--foreground)));font-size:16px}
+.campusHome h1{font-size:clamp(28px,3vw,44px);letter-spacing:-.04em;font-weight:800;line-height:1.14}
+.campusHome h2{font-size:21px;font-weight:700;letter-spacing:-.03em;margin-bottom:12px}
+.campusHome section{border:0;background:var(--tone);border-radius:24px;padding:20px}
+.campusHome .dayGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px;margin-top:18px}
+.dayTile,.dayJob,.dayPath>a{display:flex;align-items:center;gap:10px;padding:14px;border-radius:18px;background:var(--tone);min-width:0}
+.dayTile{flex-direction:column;justify-content:center;text-align:center}
+.dayTile>img{height:124px;object-fit:contain}
+.dayJob{margin-bottom:8px}
+.dayJob img{height:60px;width:62px;object-fit:contain}
+.dayJob b{margin-left:auto;color:var(--ink)}
+.dayPath{display:flex;gap:16px;overflow:auto;padding:14px 4px;align-items:center;scroll-snap-type:x proximity}
+.dayPath>a{flex:1;min-width:140px;flex-direction:column;text-align:center;scroll-snap-align:start}
+.dayPath img{width:114px;height:90px;object-fit:contain}
+.dayPath .dayNext{background:hsl(var(--school-banner,var(--secondary)));min-width:166px}
+.dayNext img{height:124px}
+.dayRing{display:grid;justify-items:center;text-align:center;align-content:start;gap:6px}
+.dayRing svg{width:100%;max-width:104px;stroke-width:10;fill:none}
+.dayRing small,.campusHome small{font-size:14px}
+.dayMapGrid{display:grid;grid-template-columns:3fr 2fr;align-items:center;gap:20px}
+.dayMap{position:relative;aspect-ratio:1110/930;background:var(--tone);border-radius:22px}
+.dayMap img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.dayMap a{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;min-height:44px;text-align:center;padding:3px 7px;background:hsl(var(--background));box-shadow:0 2px 12px #0002;border-radius:12px;font-size:14px;font-weight:700;line-height:1.1}
+.dayFace{background:#c9b6f2;width:74px;height:74px;object-fit:contain;border-radius:50%}
+.campusHome :is(.dayTile,.dayJob,.dayMap a,.dayPath a):hover{box-shadow:0 0 0 2px var(--ink)}
+@media(prefers-reduced-motion:no-preference){
+.school-workspace[data-level=primary] .dayNext img{animation:dayHop 2.4s infinite}
+@keyframes dayHop{0%,30%,100%{transform:none}15%{transform:translateY(-8px)}}
+}
+@media(max-width:900px){
+.dayMapGrid{grid-template-columns:1fr}
+.dayMap a{font-size:14px;padding:2px 4px}
+.dayPath{gap:10px}
+.campusHome section{padding:14px}
+}
+
+.dayRoof{display:none;position:absolute;inset:0;width:100%;pointer-events:none}
+[data-school-palette] .dayRoof{display:block}
+@media(max-width:1023px){
+ body:has(.school-workspace) .lufuno-widget{bottom:calc(5rem + env(safe-area-inset-bottom))}
+}
+
+.campusHome .schoolNeighbour>img{height:auto;width:min(100%,410px)}
+.campusHome .dayGrid>.dayTile:nth-child(4n+1),.dayMapGrid .dayJob:nth-child(3){background:#d7f5e3;color:#10241b}
+.campusHome .dayGrid>.dayTile:nth-child(4n+2),.dayMapGrid .dayJob:nth-child(2){background:#ffdad1;color:#241813}
+.campusHome .dayGrid>.dayTile:nth-child(4n+3),.dayMapGrid .dayJob:nth-child(4){background:#cfeafd;color:#102334}
+.campusHome .dayGrid>.dayTile:nth-child(4n),.dayMapGrid .dayJob:nth-child(5){background:#e4dbf8;color:#201531}
+.dayMapGrid .dayJob b{color:inherit}
+.dayPath{min-height:235px;border-radius:24px;background-color:hsl(var(--school-banner,146 57% 85%));color:#142822;padding:15px;position:relative}
+.dayPath:before{content:"";position:absolute;inset:0;background:#fff5d6;clip-path:polygon(0 38%,25% 49%,53% 29%,80% 45%,100% 32%,100% 42%,80% 55%,53% 39%,25% 59%,0 48%)}
+.dayPath>a,.dayPath .dayNext{position:relative;background:none;align-self:stretch;justify-content:center;padding:6px;gap:6px;color:inherit}
+.dayPath a:nth-child(even){padding-top:30px}
+.dayPath img{background:white;width:88px;height:88px;padding:10px;border:3px solid #142822;border-radius:50%}
+.dayPath .dayNext img{width:110px;height:110px;background:#ffc93c}
+.dark .dayPath{color:inherit;background-color:hsl(var(--school-banner,145 42% 18%))}
+.dark .dayPath:before{opacity:.15}
+.dayPath strong,.dayPath span{background:hsl(var(--background));color:hsl(var(--foreground));padding:3px 7px;border-radius:9px}
+@media(max-width:530px){
+.dayMap a{position:static;transform:none;justify-content:center}
+.dayMap{display:grid;grid-template-columns:1fr 1fr;gap:5px;aspect-ratio:auto;padding:84% 4px 6px}
+.dayMap img,.dayRoof{height:auto}
+.dayPath{min-height:196px}
+}
+
+.dayLamp{display:inline-flex;gap:10px;align-items:center}
+.dayLamp:before{content:'!';font-weight:bold;text-align:center;background:#ffc93c;color:#181818;border-radius:50%;width:26px;height:26px}
+.dayLamp[data-on=true]:before{content:'\2713';background:#61d791}
+.dayGrid>.dayTile>.dayFace{height:74px}
+.dayGrid>.dayTile .dayRing circle:last-of-type{stroke:#126d38}
+.campusHome .dayGrid>.schoolNeighbour{background:hsl(var(--school-banner,146 57% 90%));color:#142822}
+.dark .campusHome .dayGrid>.schoolNeighbour{background:hsl(var(--school-banner,146 34% 18%));color:inherit}
+@media(min-width:1024px){.campusHome .dayMapGrid .dayJob b{color:#17231e}}
+
+.tripLine{border-left:4px solid var(--ink);margin-left:12px;padding-left:16px}
+.tripLine li{position:relative;margin-bottom:16px;background:hsl(var(--background))}
+.tripLine li:before{content:'';position:absolute;left:-29px;top:16px;border:4px solid var(--ink);border-radius:50%;width:18px;height:18px;background:hsl(var(--background))}
+.tripLine .dayFace{width:44px;height:44px}
+
+@media(max-width:1023px){
+ body:has(.school-workspace) .lufuno-panel{height:min(36rem,calc(100dvh - 9.5rem - env(safe-area-inset-bottom)))}
+ body:has(.school-workspace) .lufuno-launcher{padding:0;width:48px;height:48px;justify-content:center;font-size:1.5rem}
+ body:has(.school-workspace) .launcher-label{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .school-workspace main{padding-bottom:calc(9rem + env(safe-area-inset-bottom))}
+ .school-workspace main :focus{scroll-margin-block:14rem 9rem}
+}
+@media(max-width:1023px) and (max-height:600px){
+ .school-workspace [data-workspace-header]{position:static}
+ body:has(.school-workspace) .lufuno-panel{position:fixed;inset:0;width:100%;height:100dvh;border-radius:0;z-index:2}
+}
+@media(prefers-reduced-motion:no-preference){
+ .school-workspace[data-level=primary] .markFace .dayFace{animation:tree-hop .46s ease-out}
+ .school-workspace:is([data-level=high_school],[data-level=secondary]) .markLine button{animation:reveal-school .23s ease-out}
+}
+
+.campusHome .overviewMetrics .dayRing {
+  background:hsl(var(--card));border:1px solid hsl(var(--border));border-radius:18px;
+  padding:16px 8px;gap:8px;align-items:center;align-content:center;
+}
+.overviewMetrics .dayRing svg{max-width:78px}
+.campusHome .dayMapGrid{padding:16px;border-radius:22px;border:1px solid hsl(var(--border));background:hsl(var(--card))}
+.campusHome .dayMapGrid .dayMap{min-width:0}

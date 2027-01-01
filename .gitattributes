@@ -65,3 +65,49 @@ api/database/migrations/20261204_school_governance.php text eol=lf
 api/database/migrations/20261207_roster_onboarding.php text eol=lf
 api/database/migrations/20261208_learning_resource_likes.php -text
 api/database/migrations/20261208_owner_setup_plan.php text eol=lf
+api/database/migrations/20261223_guardian_request_categories.php -text
+api/database/migrations/20261226_academic_workspace.php -text
+api/database/migrations/20261226_admission_conversations.php -text
+api/database/migrations/20261228_driver_trips.php -text
+api/database/migrations/20261228_module_guides.php -text
+api/database/migrations/20261228_module_materials.php -text
+api/database/migrations/20261229_academic_periods.php -text
+api/database/migrations/20261229_timetable_digest.php -text
+api/database/migrations/20261230_announcement_replies.php -text
+api/database/migrations/20261231_health_vault.php -text
+api/database/migrations/20261231_school_care_and_messages.php -text
+api/database/migrations/20270101_teacher_contact_cards.php -text
+api/database/migrations/20270102_trip_departures.php -text
+api/database/migrations/20270103_class_art.php -text
+api/database/migrations/20270104_planning.php -text
+api/database/migrations/20270105_teacher_release.php -text
+
+api/database/migrations/20270106_school_operations.php -text
+
+api/database/migrations/20270107_school_join_links.php -text
+
+api/database/migrations/20270108_work_and_meetings.php -text
+
+api/database/migrations/20270109_task_evidence.php -text
+
+api/database/migrations/20270110_school_communications.php -text
+
+api/database/migrations/20270111_school_credit_requests.php -text
+
+api/database/migrations/20270112_material_receipts.php -text
+
+api/database/migrations/20270113_assessment_feedback.php -text
+
+api/database/migrations/20270114_family_planner.php -text
+
+api/database/migrations/20270115_employment_documents.php -text
+
+api/database/migrations/20270116_school_access_pause.php -text
+
+api/database/migrations/20270117_directory_records.php -text
+
+api/database/migrations/20270118_position_permissions.php -text
+
+api/database/migrations/20270119_school_join_appointments.php -text
+
+api/database/migrations/20270120_school_billing_setup.php -text

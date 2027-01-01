@@ -1,13 +1,17 @@
+import { LufunoSite } from '@/components/help/LufunoSite';
+import { WorkspaceBranding } from '@/components/auth/WorkspaceBranding';
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConfirmActionProvider } from "@/components/ui/confirm-action";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { MotionConfig } from "framer-motion";
+import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { AuthProvider } from "@/contexts/AuthProvider";
 import { RouteAccessBoundary } from '@/components/auth/RouteAccessBoundary';
 import { OwnProfileRedirect } from '@/components/core/OwnProfileRedirect';
+import { AboutCampus } from "./campus/public/OnlineCampus";
 import Index from "./pages/Index";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
@@ -47,6 +51,8 @@ const BulkMessaging = lazy(() => import("./pages/BulkMessaging"));
 const NotificationLogs = lazy(() => import("./pages/NotificationLogs"));
 const SchoolLibrary = lazy(() => import("./pages/Library"));
 const Transport = lazy(() => import("./pages/Transport"));
+const CampusLife = lazy(() => import('./pages/CampusLife'));
+const Passengers = lazy(() => import('./pages/Passengers'));
 const Health = lazy(() => import("./pages/Health"));
 const Discipline = lazy(() => import("./pages/Discipline"));
 const Events = lazy(() => import("./pages/Events"));
@@ -61,7 +67,14 @@ const Customers = lazy(() => import("./pages/Customers"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Admissions = lazy(() => import("./pages/Admissions"));
 const Payroll = lazy(() => import("./pages/Payroll"));
-const Tasks = lazy(() => import("./pages/Tasks"));
+const SchoolSetup = lazy(() => import("./pages/SchoolSetup"));
+const Organisation = lazy(() => import("./pages/Organisation"));
+const Tasks = lazy(() => import("./pages/SchoolWork"));
+const WorkReports = lazy(() => import("./pages/WorkReports"));
+const MyFamily = lazy(() => import('./pages/MyFamily'));
+const FamilyBooks = lazy(() => import('./pages/FamilyBooks'));
+const CommunicationsCentre = lazy(() => import('./pages/CommunicationsCentre'));
+const Meetings = lazy(() => import("./pages/Meetings"));
 const ActivityLog = lazy(() => import("./pages/ActivityLog"));
 const ComprehensiveTestDashboard = lazy(() => import("./pages/developer/CoreVerificationDashboard"));
 const Schools = lazy(() => import("./pages/Schools"));
@@ -96,16 +109,19 @@ const queryClient = new QueryClient();
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <AuthProvider>
+      <MotionConfig reducedMotion="user">
       <TooltipProvider>
         <Toaster />
         <Sonner />
         <BrowserRouter basename={import.meta.env.BASE_URL === '/' ? undefined : import.meta.env.BASE_URL.replace(/\/$/, '')}>
+          <WorkspaceBranding />
           <ConfirmActionProvider>
           <TutorialProvider>
           <RouteAccessBoundary>
           <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">Loading Academixy...</div>}>
           <Routes>
             <Route path="/" element={<Index />} />
+            <Route path="/about" element={<AboutCampus />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/verify-email" element={<VerifyEmail />} />
@@ -132,6 +148,7 @@ const App = () => (
             
             {/* Dashboard */}
             <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/guymhan" element={<Dashboard />} />
             {/* People */}
             <Route path="/dashboard/students" element={<Students />} />
             <Route path="/dashboard/students/:id" element={<StudentProfile />} />
@@ -169,7 +186,8 @@ const App = () => (
             <Route path="/communications" element={<CommunicationsHub />} />
             <Route path="/communications/contacts" element={<Contacts />} />
             <Route path="/communications/campaigns" element={<Campaigns />} />
-            <Route path="/communications/credits" element={<Credits />} />
+            <Route path="/communications/credits" element={<Navigate replace to="/dashboard/communication-credits"/>} />
+            <Route path="/dashboard/communication-credits" element={<Credits />} />
             <Route path="/communications/files" element={<FileUpload />} />
             <Route path="/communications/library" element={<Library />} />
             <Route path="/communications/profile-setup" element={<ProfileSetup />} />
@@ -181,6 +199,8 @@ const App = () => (
             {/* Campus Life */}
             <Route path="/dashboard/library" element={<SchoolLibrary />} />
             <Route path="/dashboard/transport" element={<Transport />} />
+            <Route path="/dashboard/campus-life" element={<CampusLife />} />
+            <Route path="/dashboard/passengers"  element={<Passengers />} />
             <Route path="/dashboard/health" element={<Health />} />
             <Route path="/dashboard/discipline" element={<Discipline />} />
             <Route path="/dashboard/events" element={<Events />} />
@@ -196,7 +216,17 @@ const App = () => (
             <Route path="/dashboard/customers" element={<Customers />} />
             <Route path="/dashboard/settings" element={<Settings />} />
             <Route path="/dashboard/admissions" element={<Admissions />} />
+            <Route path="/dashboard/create-user" element={<SchoolSetup create />} />
+            <Route path="/dashboard/school-setup" element={<SchoolSetup />} />
+            <Route path="/dashboard/organisation" element={<Organisation />} />
+            <Route path="/dashboard/employment" element={<Organisation employment />} />
+            <Route path="/dashboard/work-documents" element={<Organisation personal />} />
+            <Route path="/dashboard/my-family" element={<MyFamily />} />
+            <Route path="/dashboard/family-books" element={<FamilyBooks />} />
+            <Route path="/dashboard/communications-centre" element={<CommunicationsCentre />} />
+            <Route path="/dashboard/meetings" element={<Meetings />} />
             <Route path="/dashboard/tasks" element={<Tasks />} />
+            <Route path="/dashboard/work-reports" element={<WorkReports />} />
             <Route path="/dashboard/activity/full" element={<ActivityLog />} />
             <Route path="/dashboard/developer/test-agent" element={<ComprehensiveTestDashboard />} />
             <Route path="/dashboard/developer/schema" element={<ComprehensiveTestDashboard />} />
@@ -210,10 +240,12 @@ const App = () => (
           </Routes>
           </Suspense>
           </RouteAccessBoundary>
+          <LufunoSite />
           </TutorialProvider>
           </ConfirmActionProvider>
         </BrowserRouter>
       </TooltipProvider>
+      </MotionConfig>
     </AuthProvider>
   </QueryClientProvider>
 );

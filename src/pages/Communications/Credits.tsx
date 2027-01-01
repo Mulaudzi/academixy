@@ -1,425 +1,246 @@
-import { toast } from "sonner";
-import React, { useState, useEffect } from 'react';
-import { CreditCard, TrendingUp, History, Zap, Mail, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
-import { api } from '@/lib/api';
-import { DashboardLayout } from '@/components/dashboard/DashboardLayout';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
-import { PageErrorBoundary } from '@/components/errors/PageErrorBoundary';
-import { PageLoadingFallback } from '@/components/errors/PageLoadingFallback';
+import {useEffect, useState} from 'react';
+import {Link} from 'react-router-dom';
+import {CreditCard, Mail, MessageSquare, RefreshCw, ShieldCheck} from 'lucide-react';
+import { useSchoolData } from '@/hooks/useSchoolData';
+import { SchoolPanel, field, grid, card } from '@/components/operations/SchoolPanel';
+import {Button} from '@/components/ui/button';
+import {Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription} from '@/components/ui/dialog';
+import {useConfirmAction} from '@/components/ui/confirm-action';
 
-interface CreditBalance {
-  last_purchase_date?: string;
-  last_usage_date?: string;
-  school_id: number;
-  sms_balance: number;
-  email_balance: number;
-  sms_used: number;
-  email_used: number;
-  total_spent: number;
-  sms_value: number;
-  email_value: number;
-  total_balance_value: number;
-}
+type Purpose='sms'|'email'|'both';
+type Order={request_key:string;can_check:boolean;mine:boolean;current:boolean;state:string;created_at:string;purpose:Purpose;quantity:number;
+  quoted_cents:number|null;pricing_version:string;receipt_ref:string|null;quote_expires:number|null};
+type Billing={rehearsal:boolean;payer:string;bound:boolean;can_buy:boolean;review:string|null;policy:string;
+  minimum:number;maximum:number;available_tenths:number;sms_per_credit:number;email_per_credit:number};
+type History='all'|'paid'|'checkout';
+const setupMessages={
+  pending_consent:'The request is with SMS Portal. Review the school setup there. School billing still requires separate approval.',
+  consented_pending_decisions:'SMS Portal has confirmed school setup consent. The school wallet and pricing are still pending.',
+  declined:'The setup request was declined. Start again only if the school wants to reconsider.',
+  authorization_stale:'School permissions have changed. Review who can request setup before starting again.',
+  expired:'The setup request expired. You can start a new request.',
+  revoked:'SMS Portal revoked access to this school workspace. Contact support before continuing.',
+  unavailable:'We could not confirm the previous request. Refresh to check it without creating another request.',
+};
+type Page={setup_state?:keyof typeof setupMessages;setup_expires?:number;page:number;history:History;has_more:boolean;school:string;owner:boolean;available:boolean;can_prepare:boolean;last_prepared?:string|null;reason:string;billing?:Billing;orders:Order[]};
+const money=(cents:number)=>new Intl.NumberFormat('en-ZA',{style:'currency',currency:'ZAR'}).format(cents/100);
+const purposes:Record<Purpose,string>={sms:'SMS',email:'Email',both:'SMS and email'};
+const stages:Record<string,string>={requested:'Request saved · unpaid',quoted:'Quote ready',checkout:'Payment pending',paid:'Verified payment',expired:'Expired',failed:'Payment failed',cancelled:'Cancelled'};
+const fresh=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
 
-interface Transaction {
-  id: number;
-  transaction_type: 'purchase' | 'usage' | 'refund';
-  credits_type: 'sms' | 'email';
-  credits_amount: number;
-  cost: number;
-  description: string;
-  created_at: string;
-}
-
-export default function CreditsPage() {
-  const [balance, setBalance] = useState<CreditBalance | null>(null);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [showPurchaseModal, setShowPurchaseModal] = useState(false);
-  const [purchaseForm, setPurchaseForm] = useState({
-    sms_credits: 0,
-    email_credits: 0,
-    payment_method: 'paystack' as 'paystack' | 'payfast',
-  });
-
-  const SMS_RATE = 0.25;
-  const EMAIL_RATE = 0.10;
-
-  useEffect(() => {
-    fetchBalance();
-    fetchTransactions();
-  }, []);
-
-  const fetchBalance = async () => {
-    try {
-      const response = await api.get<{balance: CreditBalance}>('/credits/balance');
-      setBalance(response.data?.balance);
-    } catch (error) {
-      console.error('Error fetching balance:', error);
-    }
-  };
-
-  const fetchTransactions = async () => {
-    setLoading(true);
-    try {
-      const response = await api.get<{transactions: Transaction[]}>('/credits/transactions?limit=10');
-      setTransactions(response.data?.transactions || []);
-    } catch (error) {
-      console.error('Error fetching transactions:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handlePurchase = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (purchaseForm.sms_credits === 0 && purchaseForm.email_credits === 0) {
-      toast('Please select at least one credit type');
+function SchoolWallet(){
+  const [page,setPage]=useState(1);
+  const [history,setHistory]=useState<History>('all');
+  const {data,feedback,save,load,busy}=useSchoolData<Page>('credits?page='+page+'&history='+history);
+  const [returning,setReturning]=useState<{order:string;attempt:number}>();
+  const [now,setNow]=useState(Date.now);
+  const confirm=useConfirmAction();
+  const [key,setKey]=useState('');
+  const [creating,setCreating]=useState(false);
+  const [setupRequest]=useState(fresh);
+  const [checkout,setCheckout]=useState<{order:string;url:string}>();
+  const [purpose,setPurpose]=useState<Purpose>('both');
+  const [amount,setAmount]=useState('100');
+  const [accepted,setAccepted]=useState(false);
+  const [agreed,setAgreed]=useState(false);
+  const billing=data?.billing;
+  const canBuy=!!billing?.can_buy;
+  const demo=billing?.rehearsal;
+  const selected=data?.orders.find(o=>o.request_key===key);
+  useEffect(()=>{setAccepted(false);},[billing?.review]);
+  useEffect(()=>{setAgreed(false);},[key,selected?.quoted_cents,selected?.state,billing?.payer]);
+  useEffect(()=>{
+    const expiry=Number(selected?.quote_expires)*1000;
+    if(selected?.state!=='quoted'||!expiry)return;
+    setNow(Date.now());
+    const timer=window.setTimeout(()=>setNow(Date.now()),Math.max(0,expiry-Date.now()+10));
+    return ()=>window.clearTimeout(timer);
+  },[selected?.state,selected?.quote_expires]);
+  useEffect(()=>{
+    if(!returning)return;
+    if(!key||returning.order!==key||!canBuy||!selected?.current||selected.state!=='checkout'){
+      setReturning(undefined);
       return;
     }
-
-    try {
-      const totalCost = (purchaseForm.sms_credits * SMS_RATE) + (purchaseForm.email_credits * EMAIL_RATE);
-      
-      // In production, this would integrate with payment gateway
-      const response = await api.post('/credits/purchase', {
-        sms_credits: purchaseForm.sms_credits,
-        email_credits: purchaseForm.email_credits,
-        payment_method: purchaseForm.payment_method,
-        payment_reference: `MANUAL_${Date.now()}`,
+    if(busy)return;
+    // A mobile browser or a new window can leave the original page visible and
+    // never dispatch a focus event. Check the existing order at most three times.
+    // Only the server's receipt can move a payment to the paid history.
+    let active=true;
+    const refresh=()=>{
+      if(!active||document.hidden)return;
+      active=false;
+      setReturning(undefined);
+      void save('credits',{action:'refresh',request_key:key},'Payment status checked with SMS Portal.','post',result=>{
+        if((result as {state:string}).state==='checkout'&&returning.attempt<2){
+          setReturning({order:key,attempt:returning.attempt+1});
+        }
       });
-
-      toast(`Purchase successful! Cost: R${totalCost.toFixed(2)}`);
-      setPurchaseForm({ sms_credits: 0, email_credits: 0, payment_method: 'paystack' });
-      setShowPurchaseModal(false);
-      fetchBalance();
-      fetchTransactions();
-    } catch (error) {
-      console.error('Error purchasing credits:', error);
-      toast('Purchase failed. Please try again.');
-    }
+    };
+    const timer=window.setTimeout(refresh,[3500,7500,16000][returning.attempt]);
+    window.addEventListener('focus',refresh);
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{
+      active=false;
+      window.clearTimeout(timer);
+      window.removeEventListener('focus',refresh);
+      document.removeEventListener('visibilitychange',refresh);
+    };
+  },[busy,key,canBuy,selected,save,returning]);
+  if(!data)return feedback;
+  const units=Number(amount);
+  const start=()=>{
+    setHistory('all');setPage(1);setCreating(true);
+    setPurpose('both');setAmount(String(canBuy?Math.min(billing.maximum,Math.max(100,billing.minimum)):100));setKey(fresh());
   };
-
-  const calculateCost = () => {
-    return (purchaseForm.sms_credits * SMS_RATE) + (purchaseForm.email_credits * EMAIL_RATE);
+  const update=(o:Order,action:'refresh'|'cancel'|'confirm')=>{
+    const reviewed=action==='confirm'?{confirmed:agreed,quoted_cents:o.quoted_cents,pricing_version:o.pricing_version}:{};
+    setReturning(undefined);
+    setCheckout(undefined);
+    void save('credits',{action,request_key:o.request_key,...reviewed},'Checked purchase status. See the latest state below.','post',result=>{
+      const reply=result as {checkout_url?:string;state:string;rehearsal?:boolean};
+      if(reply.state!=='checkout'||!reply.checkout_url)return;
+      const url=new URL(reply.checkout_url);
+      const demoOnly=demo&&reply.rehearsal&&window.location.hostname==='127.0.0.1'&&url.hostname==='127.0.0.1'&&url.protocol==='http:';
+      if(!url.username&&!url.password&&!url.search&&!url.hash&&(demoOnly||(!demo&&url.protocol==='https:')))
+        setCheckout({order:o.request_key,url:url.href});
+    });
   };
-
-  if (loading && !balance) {
-    return <PageLoadingFallback title="Credits & Wallet" />;
+  function receipt(o:Order){
+    const detail=[data?.school,'Communication credits',demo?'SIMULATION · NOT A TAX INVOICE':'Purchase record',
+      'Reference '+o.request_key,'Recorded '+o.created_at+' UTC',purposes[o.purpose]+' · '+o.quantity+' credits',
+      stages[o.state],o.quoted_cents!==null?'Quoted '+money(o.quoted_cents):'Awaiting a quote',
+      o.receipt_ref?'Verified receipt '+o.receipt_ref:'No payment receipt'].join('\n');
+    const href=URL.createObjectURL(new Blob([detail],{type:'text/plain;charset=utf-8'}));
+    const link=document.createElement('a');link.href=href;link.download='purchase-'+o.request_key+'.txt';link.click();
+    setTimeout(()=>URL.revokeObjectURL(href),30000);
   }
-
-  return (
-    <PageErrorBoundary pageName="Credits & Wallet">
-      <DashboardLayout>
-        <div className="space-y-6">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="font-display text-3xl font-bold text-foreground">Credits & Wallet</h1>
-            <p className="text-muted-foreground mt-1">Manage your SMS and email credits</p>
-          </div>
-          <Button
-            variant="gold"
-            onClick={() => setShowPurchaseModal(true)}
-          >
-            <CreditCard className="w-4 h-4 mr-2" /> Buy Credits
-          </Button>
-        </div>
-
-        {/* Balance Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {/* Total Balance */}
-          <Card className="bg-gradient-to-br from-primary to-primary/80 border-0 text-primary-foreground">
-            <CardContent className="p-6">
-              <div className="flex justify-between items-start mb-4">
-                <div>
-                  <p className="text-primary-foreground/80 text-sm mb-1">Total Balance Value</p>
-                  <p className="text-4xl font-bold">R{Number(balance?.total_balance_value ?? 0).toFixed(2)}</p>
-                </div>
-                <CreditCard className="w-8 h-8 text-primary-foreground/80" />
-              </div>
-              <p className="text-primary-foreground/80 text-sm">Combined SMS & Email credits</p>
-            </CardContent>
-          </Card>
-
-          {/* SMS Credits */}
-          <Card className="border-border">
-            <CardContent className="p-6">
-              <div className="flex justify-between items-start mb-4">
-                <div>
-                  <p className="text-muted-foreground text-sm mb-1">SMS Credits</p>
-                  <p className="text-3xl font-bold text-foreground">{balance?.sms_balance || 0}</p>
-                </div>
-                <div className="bg-primary/10 p-3 rounded-lg">
-                  <Zap className="w-6 h-6 text-primary" />
-                </div>
-              </div>
-              <div className="text-sm text-muted-foreground mb-2">
-                <div className="flex justify-between mb-1">
-                  <span>Rate:</span>
-                <span className="font-medium">R{SMS_RATE} per SMS</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Value:</span>
-                <span className="font-medium">R{Number(balance?.sms_value ?? 0).toFixed(2)}</span>
-              </div>
-            </div>
-            <div className="text-xs text-muted-foreground mt-3 pt-3 border-t border-border">
-              Used: {balance?.sms_used || 0}
-            </div>
-            </CardContent>
-          </Card>
-
-          {/* Email Credits */}
-          <Card className="border-border">
-            <CardContent className="p-6">
-              <div className="flex justify-between items-start mb-4">
-                <div>
-                  <p className="text-muted-foreground text-sm mb-1">Email Credits</p>
-                  <p className="text-3xl font-bold text-foreground">{balance?.email_balance || 0}</p>
-                </div>
-                <div className="bg-success/10 p-3 rounded-lg">
-                  <Mail className="w-6 h-6 text-success" />
-                </div>
-              </div>
-              <div className="text-sm text-muted-foreground mb-2">
-                <div className="flex justify-between mb-1">
-                  <span>Rate:</span>
-                  <span className="font-medium">R{EMAIL_RATE} per email</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Value:</span>
-                  <span className="font-medium">R{Number(balance?.email_value ?? 0).toFixed(2)}</span>
-                </div>
-              </div>
-              <div className="text-xs text-muted-foreground mt-3 pt-3 border-t border-border">
-                Used: {balance?.email_used || 0}
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Spending Summary */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Card className="border-border">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-2 mb-2">
-                <TrendingUp className="w-4 h-4 text-warning" />
-                <p className="text-muted-foreground text-sm">Total Spent</p>
-              </div>
-              <p className="text-2xl font-bold text-foreground">R{Number(balance?.total_spent ?? 0).toFixed(2)}</p>
-            </CardContent>
-          </Card>
-          <Card className="border-border">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-2 mb-2">
-                <History className="w-4 h-4 text-primary" />
-                <p className="text-muted-foreground text-sm">Last Purchase</p>
-              </div>
-              <p className="text-2xl font-bold text-foreground">
-                {balance?.last_purchase_date
-                  ? new Date(balance.last_purchase_date).toLocaleDateString()
-                  : 'Never'}
-              </p>
-            </CardContent>
-          </Card>
-          <Card className="border-border">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-2 mb-2">
-                <ArrowDownLeft className="w-4 h-4 text-destructive" />
-                <p className="text-muted-foreground text-sm">Last Usage</p>
-              </div>
-              <p className="text-2xl font-bold text-foreground">
-                {balance?.last_usage_date
-                  ? new Date(balance.last_usage_date).toLocaleDateString()
-                  : 'Never'}
-              </p>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Transaction History */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-          <div className="p-6 border-b border-slate-200">
-            <h2 className="text-lg font-semibold text-slate-900">Transaction History</h2>
-          </div>
-          <table className="w-full">
-            <thead className="bg-slate-50 border-b border-slate-200">
-              <tr>
-                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-700">Type</th>
-                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-700">Description</th>
-                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-700">Credits</th>
-                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-700">Cost</th>
-                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-700">Date</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-slate-500">
-                    Loading transactions...
-                  </td>
-                </tr>
-              ) : transactions.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-slate-500">
-                    No transactions yet
-                  </td>
-                </tr>
-              ) : (
-                transactions.map(txn => (
-                  <tr key={txn.id} className="border-t border-slate-200 hover:bg-slate-50 transition">
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
-                        {txn.transaction_type === 'purchase' ? (
-                          <>
-                            <div className="bg-green-100 p-2 rounded-lg">
-                              <ArrowUpRight size={16} className="text-green-600" />
-                            </div>
-                            <span className="font-medium text-green-700">Purchase</span>
-                          </>
-                        ) : txn.transaction_type === 'usage' ? (
-                          <>
-                            <div className="bg-red-100 p-2 rounded-lg">
-                              <ArrowDownLeft size={16} className="text-red-600" />
-                            </div>
-                            <span className="font-medium text-red-700">Used</span>
-                          </>
-                        ) : (
-                          <>
-                            <div className="bg-orange-100 p-2 rounded-lg">
-                              <CreditCard size={16} className="text-orange-600" />
-                            </div>
-                            <span className="font-medium text-orange-700">Refund</span>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4">
-                      <p className="text-slate-700">{txn.description}</p>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
-                        {txn.credits_type === 'sms' ? (
-                          <Zap size={16} className="text-blue-600" />
-                        ) : (
-                          <Mail size={16} className="text-green-600" />
-                        )}
-                        <span className="font-medium">{txn.credits_amount}</span>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 font-medium text-slate-900">
-                      {txn.transaction_type === 'purchase' ? '+' : '-'}R{Number(txn.cost).toFixed(2)}
-                    </td>
-                    <td className="px-6 py-4 text-slate-600">
-                      {new Date(txn.created_at).toLocaleDateString()}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Purchase Modal */}
-        {showPurchaseModal && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-xl shadow-lg max-w-md w-full p-6">
-              <h2 className="text-2xl font-bold text-slate-900 mb-6">Buy Credits</h2>
-
-              <form onSubmit={handlePurchase} className="space-y-6">
-              {/* SMS Credits */}
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-2">
-                  SMS Credits (R{SMS_RATE} per SMS)
-                </label>
-                <div className="flex gap-3">
-                  <input
-                    type="number"
-                    min="0"
-                    value={purchaseForm.sms_credits}
-                    onChange={(e) => setPurchaseForm({...purchaseForm, sms_credits: parseInt(e.target.value) || 0})}
-                    placeholder="0"
-                    className="flex-1 px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                  />
-                  <div className="bg-slate-100 px-4 py-2 rounded-lg">
-                    <p className="text-sm text-slate-600">R{(purchaseForm.sms_credits * SMS_RATE).toFixed(2)}</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Email Credits */}
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-2">
-                  Email Credits (R{EMAIL_RATE} per email)
-                </label>
-                <div className="flex gap-3">
-                  <input
-                    type="number"
-                    min="0"
-                    value={purchaseForm.email_credits}
-                    onChange={(e) => setPurchaseForm({...purchaseForm, email_credits: parseInt(e.target.value) || 0})}
-                    placeholder="0"
-                    className="flex-1 px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                  />
-                  <div className="bg-slate-100 px-4 py-2 rounded-lg">
-                    <p className="text-sm text-slate-600">R{(purchaseForm.email_credits * EMAIL_RATE).toFixed(2)}</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Payment Method */}
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-2">Payment Method</label>
-                <select
-                  value={purchaseForm.payment_method}
-                  onChange={(e) => setPurchaseForm({...purchaseForm, payment_method: e.target.value as typeof purchaseForm.payment_method})}
-                  className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                >
-                  <option value="paystack">Paystack</option>
-                  <option value="payfast">PayFast</option>
-                </select>
-              </div>
-
-              {/* Total Cost */}
-              <div className="bg-primary/5 p-4 rounded-lg border border-primary">
-                <div className="flex justify-between items-center mb-2">
-                  <span className="text-foreground">Subtotal:</span>
-                  <span className="font-medium text-foreground">R{calculateCost().toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between items-center pt-2 border-t border-primary">
-                  <span className="font-medium text-foreground">Total:</span>
-                  <span className="text-xl font-bold text-primary">R{calculateCost().toFixed(2)}</span>
-                </div>
-              </div>
-
-              {/* Buttons */}
-              <div className="flex gap-3 pt-4">
-                <Button
-                  type="submit"
-                  variant="gold"
-                  className="flex-1"
-                >
-                  Proceed to Payment
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShowPurchaseModal(false)}
-                  className="flex-1"
-                >
-                  Cancel
-                </Button>
-              </div>
-            </form>
-            </div>
-          </div>
-        )}
+  return <>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button variant="outline" asChild><Link to="/dashboard/communications-centre">School communication</Link></Button>
+      <Button variant="outline" disabled={busy} onClick={()=>void load()}><RefreshCw className="mr-2 size-4"/>Refresh</Button>
+      {data.owner&&<Button variant="outline" asChild><Link to="/dashboard/organisation?permission=credits.purchase">Manage buyers</Link></Button>}
+    </div>
+    {!key&&feedback}
+    {demo&&<p role="status" className="rounded-xl border border-primary bg-primary/10 p-3 font-medium">Isolated payment rehearsal · No money or live credits are involved.</p>}
+    <section className={card}>
+      <div className="flex flex-wrap gap-4 justify-between">
+        <div><p className="text-sm text-muted-foreground">School account</p><h2 className="text-xl font-semibold">{data.school}</h2>
+          {billing&&<p className="flex items-center gap-2 text-sm"><ShieldCheck className="size-4"/>{billing.payer}</p>}</div>
+        {canBuy&&<div><p className="text-sm text-muted-foreground">Available from SMS Portal</p><strong className="text-3xl">{billing.available_tenths/10}</strong> credits</div>}
       </div>
-    </DashboardLayout>
-    </PageErrorBoundary>
-  );
+      {data.reason&&<p className="text-sm">{data.reason}</p>}
+      {data.owner&&data.can_prepare&&<div className="space-y-2 border-t pt-4">
+        <h3 className="font-medium">School billing setup</h3>
+        <p className="text-sm">{data.setup_state?setupMessages[data.setup_state]:'Request a school workspace at SMS Portal. The Portal will need separate payer approval before it can accept purchases.'}</p>
+        {data.last_prepared&&<p className="text-sm text-muted-foreground">Requested {data.last_prepared} UTC
+          {data.setup_state==='pending_consent'&&data.setup_expires?' · Review by '+new Date(data.setup_expires*1000).toLocaleString('en-ZA'):''}</p>}
+        {(!data.setup_state||['expired','declined','authorization_stale'].includes(data.setup_state))?
+        <Button variant="outline" disabled={busy} onClick={async()=>{
+          if(await confirm({title:'Request school billing setup?',description:'Share the verified school identifier and your IEOSUIA account identifier with SMS Portal for '+data.school+'. This does not authorise payment or sending.',action:'Request setup'}))
+            void save('credits',{action:'prepare_school',request_key:setupRequest,reviewed:true},'Setup requested. Complete payer verification with SMS Portal.');
+        }}>{data.last_prepared?'Request setup again':'Request school billing setup'}</Button>
+          :<Button variant="outline" disabled={busy} onClick={()=>void load()}>Check setup status</Button>}
+      </div>}
+      {billing&&!billing.bound&&data.owner&&<form className="space-y-3" onSubmit={e=>{
+        e.preventDefault();
+        void save('credits',{action:'consent',accepted,review:billing.review},'Billing approval submitted. Review the returned account status.');
+      }}>
+        <p>Check the school and payer above. School funds must stay with the school if staff change.</p>
+        <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" required checked={accepted} onChange={e=>setAccepted(e.target.checked)}/>
+          I am authorised to connect this school to this payer under {billing.policy}. This step does not purchase credits.</label>
+        <Button disabled={busy||!accepted}>Confirm school payer</Button>
+      </form>}
+      {canBuy&&<div className={grid}>
+        <div className="rounded-xl bg-muted p-4"><MessageSquare className="mb-2 size-5"/>{billing.sms_per_credit} billable SMS {billing.sms_per_credit===1?'segment':'segments'} per credit</div>
+        <div className="rounded-xl bg-muted p-4"><Mail className="mb-2 size-5"/>{billing.email_per_credit} emails per credit</div>
+      </div>}
+      {(!billing||canBuy)&&<Button disabled={busy} onClick={start}><CreditCard className="mr-2 size-4"/>{canBuy?'Buy communication credits':'Prepare purchase request'}</Button>}
+      <p className="text-sm text-muted-foreground">SMS and email delivery are off. Buying credits never sends waiting drafts.</p>
+    </section>
+    <section className={card}>
+      <h2 className="text-lg font-semibold">{data.owner?'School purchases and requests':'My purchases and requests'}</h2>
+      <div className="flex flex-wrap items-center gap-2">
+        <label>Show payments<select className={field} value={history} disabled={busy} onChange={event=>{setPage(1);setHistory(event.target.value as History)}}>
+          <option value="all">All requests</option><option value="checkout">Pending payments</option><option value="paid">Paid orders</option>
+        </select></label>
+        {(page>1||data.has_more)&&<nav aria-label="Purchase history" className="flex items-center gap-2">
+          <Button variant="outline" size="sm" disabled={busy||page===1} onClick={()=>setPage(page-1)}>Previous</Button>
+          <span>Page {page}</span><Button variant="outline" size="sm" disabled={busy||!data.has_more} onClick={()=>setPage(page+1)}>Next</Button>
+        </nav>}
+      </div>
+      {!data.orders.length&&<p className="text-sm text-muted-foreground">There are no matching requests on this page.</p>}
+      {data.orders.map(order=><article key={order.request_key} className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+        <div><h3 className="font-medium">{order.quantity} credits · {purposes[order.purpose]}</h3>
+          <p className="text-sm">{demo?'Simulation · ':''}{stages[order.state]} {order.quoted_cents!==null&&' · '+money(order.quoted_cents)}</p>
+          <p className="text-xs text-muted-foreground">{order.created_at} UTC · {order.request_key.slice(0,10)} · {order.mine?'You':'Authorised buyer'}</p>
+          {order.receipt_ref&&<p className="text-sm break-all">Receipt {order.receipt_ref}</p>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {order.current&&['requested','quoted','checkout'].includes(order.state)&&<Button size="sm" onClick={()=>{setCreating(false);setKey(order.request_key);}}>Review</Button>}
+          {order.can_check&&<Button size="sm" disabled={busy} onClick={()=>void save('credits',{action:'inspect',request_key:order.request_key},
+            'Checked the original purchase with SMS Portal. No new payment was started.')}>Check original payment</Button>}
+          <Button size="sm" variant="outline" onClick={()=>receipt(order)}>Download record</Button>
+        </div>
+      </article>)}
+    </section>
+    <Dialog open={!!key} onOpenChange={open=>{if(!open&&!busy){setKey('');setCheckout(undefined);}}}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{selected?stages[selected.state]:!creating?'Payment history':canBuy?'Buy communication credits':'New purchase request'}</DialogTitle>
+          <DialogDescription>{data.school}{billing?' · '+billing.payer:''}{demo?' · Simulation only':''}</DialogDescription>
+        </DialogHeader>
+        {feedback}
+        {!selected&&!creating?<div className="space-y-3">
+          <p>This request no longer appears in the current list. Check the full history before creating another one.</p>
+          <Button onClick={()=>{setKey('');setCheckout(undefined);setPage(1);setHistory('all');}}>View all requests</Button>
+        </div>:!selected?<form className="space-y-4" onSubmit={e=>{
+          e.preventDefault();
+          void save('credits',{action:canBuy?'quote':'request',request_key:key,purpose,quantity:units},canBuy?'Quote received. Review the total before confirming.':'Saved in Academixy. No charge was made.','post',()=>setCreating(false));
+        }}>
+          <label className="block">Planned use<select className={field} value={purpose} onChange={e=>setPurpose(e.target.value as Purpose)}>
+            {Object.entries(purposes).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+          <label className="block">Credits<input required className={field} type="number" step="1" min={canBuy?billing.minimum:1} max={canBuy?billing.maximum:10000000} value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+          {canBuy?<p className="text-sm">Choose {billing.minimum} to {billing.maximum} credits. {Number.isSafeInteger(units)&&units>0&&<>Use this amount for up to {units*billing.sms_per_credit} SMS segments or {units*billing.email_per_credit} emails. Mixed usage shares the same balance.</>}</p>
+            :<p className="text-sm">Only a request will be recorded. No payment details or provider orders are created.</p>}
+          <Button disabled={busy}>{canBuy?'Get exact quote':'Save request'}</Button>
+        </form>:<div className="space-y-4">
+          <p>{selected.quantity} credits · {purposes[selected.purpose]}</p>
+          {selected.quoted_cents!==null&&<strong className="block text-2xl">{money(selected.quoted_cents)}</strong>}
+          {selected.receipt_ref&&<p className="text-sm">Verified receipt <span className="block break-all font-mono">{selected.receipt_ref}</span></p>}
+          {selected.state==='requested'&&canBuy&&selected.current&&(
+            selected.quantity<billing.minimum||selected.quantity>billing.maximum?<p>Outside the current range of {billing.minimum} to {billing.maximum} credits. Create a new request for a different amount.</p>:
+              <Button disabled={busy} onClick={()=>void save('credits',{action:'quote',request_key:selected.request_key,purpose:selected.purpose,quantity:Number(selected.quantity)},'Quote received. Review the total before confirming.')}>Get current quote</Button>
+          )}
+          {selected.state==='quoted'&&canBuy&&selected.current&&<>
+            <p className="text-sm">Valid until {new Date(Number(selected.quote_expires)*1000).toLocaleString()} · {selected.pricing_version}</p>
+            {Number(selected.quote_expires)*1000<=now&&<p role="alert">This quote has expired. Close it and request a new quote before paying.</p>}
+            <label className="flex gap-2 items-start"><input type="checkbox" className="mt-1" checked={agreed} onChange={e=>setAgreed(e.target.checked)}/>
+              I have reviewed the school, payer, credits and total.</label>
+            <Button disabled={busy||!agreed||Number(selected.quote_expires)*1000<=now} onClick={()=>update(selected,'confirm')}>{demo?'Simulate checkout':'Prepare secure checkout'}</Button>
+          </>}
+          {selected.state==='checkout'&&<>
+            {canBuy&&selected.current&&checkout?.order===selected.request_key&&<><Button asChild>
+              <a target="_blank" rel="noreferrer noopener" onClick={event=>{
+                setReturning({order:selected.request_key,attempt:0});
+                if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+                event.preventDefault();
+                window.open(checkout.url,'_blank','popup,width=560,height=760,noopener,noreferrer');
+              }} href={checkout.url}>{demo?'Open payment rehearsal':'Open SMS Portal checkout'}</a></Button>
+              <p className="text-sm">Pop-up blocked? <a className="underline" href={checkout.url} target="_blank" rel="noreferrer noopener" onClick={()=>setReturning({order:selected.request_key,attempt:0})}>Continue in a new tab</a>. Payment is confirmed by SMS Portal.</p>
+            </>}
+            <p className="text-sm">Complete payment in the checkout window. We’ll check the status when you return. Choose Check status to resume or retry the check without starting another payment.</p>
+          </>}
+          {selected.current&&['quoted','checkout','requested'].includes(selected.state)&&<div className="flex flex-wrap gap-2">
+            {selected.state!=='requested'&&<Button variant="outline" disabled={busy} onClick={()=>update(selected,'refresh')}>Check status</Button>}
+            <Button variant="outline" disabled={busy} onClick={async()=>{if(await confirm({title:'Cancel this request?',description:'A completed payment cannot be cancelled here.',action:'Cancel request'}))update(selected,'cancel');}}>Cancel request</Button>
+          </div>}
+          <Button variant="outline" disabled={busy} onClick={()=>{setCheckout(undefined);setKey('');}}>Close</Button>
+        </div>}
+      </DialogContent>
+    </Dialog>
+  </>;
+}
+export default function CreditsPage(){
+  return <SchoolPanel title="Communication credits" subtitle="Review the school payer and track SMS and email purchases."><SchoolWallet/></SchoolPanel>;
 }

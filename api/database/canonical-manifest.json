@@ -297,6 +297,198 @@
       "version": "20261208_learning_resource_likes",
       "sha256": "ee26d827e719e00c8a3250ae9eb544c85bad29fde192674a4ae7beac61334098",
       "kind": "php"
+    },
+    {
+      "file": "migrations/20261223_guardian_request_categories.php",
+      "version": "20261223_guardian_request_categories",
+      "sha256": "fbfb10861dcf636542c740e356d65b9a3337f4f0f8e387c1f7015ccc6f975daf",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261226_admission_conversations.php",
+      "version": "20261226_admission_conversations",
+      "sha256": "cf6f3a0404bcfb112b118502fb3f9047387a35e3d208c1ceaf1cc620c7b868ce",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261226_academic_workspace.php",
+      "version": "20261226_academic_workspace",
+      "sha256": "29511fd22a4cbe3fdce9ab75fc97ca1d85e10e08942acdde1d1d3af819cb7db8",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261228_driver_trips.php",
+      "version": "20261228_driver_trips",
+      "sha256": "06313659236cd3d5ccb6b90ebefafbb21c24eb0e1bff2cd0c76ff721c2ac1b16",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261228_module_guides.php",
+      "version": "20261228_module_guides",
+      "sha256": "669b7cac26bb2b39ea65ac9e8b42641255efdc463534e2e81dc47e4fed6be427",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261228_module_materials.php",
+      "version": "20261228_module_materials",
+      "sha256": "5de5f57134b8021de1534805a7e65574b289d5a98fe6a13ddf06bc5693a20b28",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261229_academic_periods.php",
+      "version": "20261229_academic_periods",
+      "sha256": "ec91f265faa7ea73616350a1ae1417b792f7f4644d0ee811986c7673ef47beff",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261229_timetable_digest.php",
+      "version": "20261229_timetable_digest",
+      "sha256": "807e6bfe1287d854d7496534d54a27d6ffdacc1c7e20c1770b4a741fe184d2dd",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261230_announcement_replies.php",
+      "version": "20261230_announcement_replies",
+      "sha256": "c8257a385484bcd4d0e1a346dc1d8dc82285218390aeed3d96accf01c7430a48",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261231_school_care_and_messages.php",
+      "version": "20261231_school_care_and_messages",
+      "sha256": "146b92b09d76c24fba3c7fcd78411de1a25d212d3ac9bbcfe3f5dd7d40397aa2",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20261231_health_vault.php",
+      "version": "20261231_health_vault",
+      "sha256": "cbf3329c54dec78c3e6016c04433e67a49ca9c37683e37f3aecc5baea3fd882d",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270101_teacher_contact_cards.php",
+      "version": "20270101_teacher_contact_cards",
+      "sha256": "5a99de46c751f08e0065c36d1249ef7f52f6a207ddf1ed8a42de8ae8d56b9dd8",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270102_trip_departures.php",
+      "version": "20270102_trip_departures",
+      "sha256": "9885e96c06c2dc149b928e3e0363d3165edae6fda79bbf6a64fdb0d31d92b084",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270103_class_art.php",
+      "version": "20270103_class_art",
+      "sha256": "62b293d2bdd854da67feb672dfe5a805a7db83f9b8db918e52168440fa7e22e5",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270104_planning.php",
+      "version": "20270104_planning",
+      "sha256": "03cba329e012ddc9c2f425084120a728afd6a27d1c95c93e19d0daf35c9f2018",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270105_teacher_release.php",
+      "version": "20270105_teacher_release",
+      "sha256": "cc3ab1648e5d1faa72aaf367e3b141c26462b0fe9d8695d6083b899586aeb5ae",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270106_school_operations.php",
+      "version": "20270106_school_operations",
+      "sha256": "c1d7ac801f33ca2971e6b406ecfd0b4fc4003f9a835228bd04ec8babcafd28a9",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270107_school_join_links.php",
+      "version": "20270107_school_join_links",
+      "sha256": "15ea1794a7317fffc21e998e0155e5902707a9ac0b3c8c637e3f0a6ce4436dac",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270108_work_and_meetings.php",
+      "version": "20270108_work_and_meetings",
+      "sha256": "e05f8c5d9a14a314288456cc39d094f2f5ba69a00861bb7f3173021cbf7aa054",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270109_task_evidence.php",
+      "version": "20270109_task_evidence",
+      "sha256": "1c65c95a8165a5ef2545a9f206e674a817e4569fc99d635f498be3dfb0caeb5f",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270110_school_communications.php",
+      "version": "20270110_school_communications",
+      "sha256": "4c6177642519fc4972290c0354f07e7ba0c22b3fbc443a5432559efb0f942aab",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270111_school_credit_requests.php",
+      "version": "20270111_school_credit_requests",
+      "sha256": "004a5cf997e0aacc3b80f6a1cc75148eb7dbcd71dc9545afd86b4085fbd5b075",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270112_material_receipts.php",
+      "version": "20270112_material_receipts",
+      "sha256": "23653204a14f549de9d6a2dd25503a7dd8c6f3169d4be0571f850bdb91a4831e",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270113_assessment_feedback.php",
+      "version": "20270113_assessment_feedback",
+      "sha256": "1fe0a8badd519a7072edba8a0ffdc61fb74a2c81c120cf2b2d3477285ea6573f",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270114_family_planner.php",
+      "version": "20270114_family_planner",
+      "sha256": "449389b2ed5ac492d33d888de8831b57ff8d9dfcc9fb584c6347267c88007a4d",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270115_employment_documents.php",
+      "version": "20270115_employment_documents",
+      "sha256": "f6f7ecffd720869c37857187a01422f45b888605c51bc8d301d33827f8aa0eda",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270116_school_access_pause.php",
+      "version": "20270116_school_access_pause",
+      "sha256": "950e24eea80dc4c1c6ea06a907c54f4384d469f67d52bab025a7c0816e66ea4a",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270117_directory_records.php",
+      "version": "20270117_directory_records",
+      "sha256": "657f43fd256534cd63341c0988c9c69028fe5b2f1634a071457d8d04527ffecf",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270118_position_permissions.php",
+      "version": "20270118_position_permissions",
+      "sha256": "e4f20dc0ab7875384d6495aa1bb15db7c9afa2193334729c8f2a74f3b0e7a944",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270119_school_join_appointments.php",
+      "version": "20270119_school_join_appointments",
+      "sha256": "5e9dfcc680f97866ef465eee44136b2670ea5b693ae2c07fa88a003c95f4e734",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270120_school_billing_setup.php",
+      "version": "20270120_school_billing_setup",
+      "sha256": "a2f8c36dd12ca8c9e1e66baa40d316357abc8a0335d6d42f513a562bb8957c3d",
+      "kind": "php"
+    },
+    {
+      "file": "migrations/20270121_school_senders_and_invites.php",
+      "version": "20270121_school_senders_and_invites",
+      "sha256": "efaf56ba398b519f5a814d832b1a45cfe4180e556fad0498a77f954d480e0d90",
+      "kind": "php"
     }
   ]
 }

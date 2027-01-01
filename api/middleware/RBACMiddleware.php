@@ -5,6 +5,7 @@
 
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/AuthMiddleware.php';
+require_once __DIR__.'/../services/SchoolOperations.php';
 
 class RBACMiddleware {
     
@@ -45,7 +46,7 @@ class RBACMiddleware {
         'students.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Teachers
-        'teachers.view' => [ROLE_STUDENT, ROLE_PARENT, ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'teachers.view' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER],
         'teachers.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'teachers.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'teachers.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
@@ -201,13 +202,13 @@ class RBACMiddleware {
         'rooms.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Staff
-        'staff.view' => [ROLE_STAFF, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'staff.view' => [ROLE_STAFF, ROLE_ADMIN, ROLE_MASTER],
         'staff.create' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'staff.update' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         'staff.delete' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Reports
-        'reports.view' => [ROLE_TEACHER, ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
+        'reports.view' => [ROLE_ADMIN, ROLE_MASTER],
         'reports.generate' => [ROLE_ADMIN, ROLE_MASTER, ROLE_DEVELOPER],
         
         // Settings
@@ -274,17 +275,30 @@ class RBACMiddleware {
 
     public static function allowsPermission(array $actor, string $permission, ?array $custom = null): bool
     {
+        $role = $actor['role'] ?? '';
+        if (!self::allowsCampusData($role, $permission) || SchoolOperations::restricted($actor,$permission)) return false;
+        if (!empty($actor['school_id']) && in_array($role,['master','admin','teacher','staff'],true)) {
+            require_once __DIR__.'/../services/SchoolGovernanceStore.php';
+            $category = SchoolGovernanceStore::permissionCategory($permission);
+            if ($category !== null) {
+                // PHP request-local, including navigation and custom grants.
+                static $policy = [];
+                $school = (int)$actor['school_id'];
+                $rules = $policy[$school] ??= SchoolGovernanceStore::config($school);
+                if ($rules['policy_revision'] && !($rules['role_permissions'][$role][$category] ?? true)) return false;
+            }
+        }
         return isset(self::$permissions[$permission]) && (
-            self::hasPermission($actor['role'] ?? '', $permission)
+            self::hasPermission($role, $permission)
             || isset(($custom ?? self::schoolCustomPermissions($actor))[$permission])
         );
     }
 
     public static function hasPermission($userRole, $permission) {
-        if (!isset(self::$permissions[$permission])) {
+        if (!isset(self::$permissions[$permission]) || !self::allowsCampusData($userRole, $permission)) {
             return false;
         }
-        
+
         if ($userRole === 'owner') {
             return in_array(ROLE_MASTER,self::$permissions[$permission],true)
                 || (self::$permissions[$permission]!==[] && !str_starts_with($permission,'developer.')
@@ -293,13 +307,45 @@ class RBACMiddleware {
         return in_array($userRole, self::$permissions[$permission],true);
     }
 
+    // These boundaries apply to built-in and custom school roles alike.
+    private static function allowsCampusData(string $role, string $permission): bool
+    {
+        [$resource, $operation] = array_pad(explode('.', $permission, 2), 2, '');
+        $read = $operation === 'view';
+        $access = match ($resource) {
+            'students' => $read ? ['student','parent','teacher','admin','master','owner'] : ['admin','master','owner'],
+            'parents' => $read ? ['parent','admin','master','owner'] : ['admin','master','owner'],
+            'drivers' => $read ? ['driver','admin','master','owner'] : ['admin','owner'],
+            'users', 'settings' => ['admin','master','owner'],
+            'schools' => $read ? ['master','owner'] : ['owner'],
+            'assignments' => match ($operation) {
+                'submit' => ['student'],
+                'grade' => ['teacher','admin','owner'],
+                'view' => ['student','parent','teacher','admin','master','owner'],
+                default => ['teacher','admin','master','owner'],
+            },
+            'classes', 'subjects', 'attendance', 'timetable', 'exams' => $read
+                ? ['student','parent','teacher','admin','master','owner']
+                : ['teacher','admin','master','owner'],
+            'teachers' => $read ? ['teacher','admin','master','owner'] : ['admin','owner'],
+            'staff' => $read ? ['staff','admin','master','owner'] : ['admin','owner'],
+            'grades' => $read ? ['student','parent','teacher','admin','master','owner'] : ['teacher','admin','owner'],
+            'library' => $read ? ['student','parent','teacher','staff','admin','master','owner'] : ['staff','admin','owner'],
+            'reports' => $read ? ['admin','master','owner'] : null,
+            'transport' => $read ? ['student','parent','staff','driver','admin','master','owner'] : ['staff','admin','owner'],
+            'health' => $read ? ['student','parent','admin','owner'] : ['admin','owner'],
+            default => null,
+        };
+        return $access === null || in_array($role, $access, true);
+    }
+
     public static function requireSchoolPermission(string $permission, bool $write = false): array
     {
         $actor = AuthMiddleware::authenticate();
         $school = (int)($actor['school_id'] ?? 0);
         if (!$school) self::forbidden('No active school selected');
 
-        $authority = AuthMiddleware::schoolAuthority((int)$actor['user_id'],$school);
+        $authority = AuthMiddleware::actorSchoolAuthority($actor);
         if (!$authority || $authority['role']!==$actor['role'] || ($write && $authority['access_level']==='view')) {
             self::forbidden('School membership does not permit this operation');
         }

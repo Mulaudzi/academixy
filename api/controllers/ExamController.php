@@ -10,6 +10,7 @@ require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/ExamGradeWriter.php';
+require_once __DIR__ . '/../services/CampusReadScope.php';
 require_once __DIR__ . '/../services/DomainEventService.php';
 
 class ExamController {
@@ -52,6 +53,24 @@ class ExamController {
 
         $where = "WHERE e.school_id = ?";
         $bindParams = [$schoolId];
+        $marksAllowed = RBACMiddleware::hasPermission($payload['role'], 'grades.create') ? '1' : '0';
+        $marksBindings = [];
+        $resultsCount = CampusReadScope::isFamily($payload) ? 'NULL'
+            : '(SELECT COUNT(*) FROM grades g WHERE g.exam_id=e.id AND g.school_id=e.school_id)';
+
+        if ($payload['role'] === ROLE_TEACHER) {
+            $where .= self::assignedTeacherClass();
+            $bindParams[] = $payload['user_id'];
+            [$marksAllowed, $marksBindings] = CampusReadScope::teacherMarks($payload,'e');
+            $resultsCount = "CASE WHEN $marksAllowed THEN $resultsCount ELSE NULL END";
+            $marksBindings = array_merge($marksBindings, $marksBindings);
+        }
+
+        if (CampusReadScope::isFamily($payload)) {
+            [$scope, $scopeBindings] = CampusReadScope::learner($payload, 'scope_student.class_id=e.class_id');
+            $where .= ' AND '.$scope;
+            array_push($bindParams, ...$scopeBindings);
+        }
 
         if ($classId) {
             $where .= " AND e.class_id = ?";
@@ -63,6 +82,7 @@ class ExamController {
             $bindParams[] = $subjectId;
         }
 
+        $rosterCount=CampusReadScope::isFamily($payload)?'NULL':"(SELECT COUNT(*) FROM students st WHERE st.school_id=e.school_id AND st.class_id=e.class_id AND st.status='active')";
         $countSql = "SELECT COUNT(*) as total FROM exams e {$where}";
         $countStmt = $this->db->prepare($countSql);
         $countStmt->execute($bindParams);
@@ -70,7 +90,9 @@ class ExamController {
 
         $sql = "SELECT e.*, 
                 s.name as subject_name, c.name as class_name,
-                (SELECT COUNT(*) FROM grades g WHERE g.exam_id = e.id AND g.school_id=e.school_id) as results_count
+                {$marksAllowed} AS can_enter_marks,
+                {$resultsCount} as results_count,
+                {$rosterCount} as roster_count
                 FROM exams e
                 LEFT JOIN subjects s ON e.subject_id = s.id
                 LEFT JOIN classes c ON e.class_id = c.id
@@ -79,7 +101,7 @@ class ExamController {
                 LIMIT {$limit} OFFSET {$offset}";
 
         $stmt = $this->db->prepare($sql);
-        $stmt->execute($bindParams);
+        $stmt->execute(array_merge($marksBindings, $bindParams));
         $exams = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return ApiResponse::wrap(['exams' => $exams,
@@ -101,19 +123,36 @@ class ExamController {
                 LEFT JOIN classes c ON e.class_id = c.id
                 WHERE e.id = ? AND e.school_id = ?";
         
+        $bindings = [$id, $payload['school_id']];
+        if ($payload['role'] === ROLE_TEACHER) {
+            $sql .= self::assignedTeacherClass();
+            $bindings[] = $payload['user_id'];
+        }
+        if (CampusReadScope::isFamily($payload)) {
+            [$scope, $scopeBindings] = CampusReadScope::learner($payload, 'scope_student.class_id=e.class_id');
+            $sql .= ' AND '.$scope;
+            array_push($bindings, ...$scopeBindings);
+        }
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$id, $payload['school_id']]);
+        $stmt->execute($bindings);
         $exam = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$exam) {
-            return $this->error('Exam not found', 404);
+            return $this->error('Access denied',403);
         }
 
         // A family can read only its own child's results, even within the same class.
         $where='g.exam_id = ? AND g.school_id = ? AND st.school_id = ?';
         $values=[$id,$payload['school_id'],$payload['school_id']];
-        if($payload['role']==='student'){$where.=' AND st.user_id = ?';$values[]=$payload['user_id'];}
-        elseif($payload['role']==='parent'){$where.=' AND st.id IN (SELECT sp.student_id FROM student_parents sp JOIN parents p ON p.id=sp.parent_id WHERE p.user_id=? AND p.school_id=?)';$values[]=$payload['user_id'];$values[]=$payload['school_id'];}
+        if (CampusReadScope::isFamily($payload)) {
+            [$scope, $scopeBindings] = CampusReadScope::learner($payload, 'scope_student.id=st.id', true);
+            $where .= " AND g.pending_review IS NULL AND $scope";
+            array_push($values, ...$scopeBindings);
+        } elseif ($payload['role'] === ROLE_TEACHER) {
+            [$scope, $scopeBindings] = CampusReadScope::teacherMarks($payload);
+            $where .= " AND $scope";
+            array_push($values, ...$scopeBindings);
+        }
         $sql = "SELECT g.*, CONCAT(st.first_name, ' ', st.last_name) as student_name, st.student_id as student_code
                 FROM grades g INNER JOIN students st ON g.student_id = st.id
                 WHERE {$where} ORDER BY st.last_name, st.first_name";
@@ -123,6 +162,11 @@ class ExamController {
         $exam['marks_context']=ExamGradeWriter::examContext($exam);
 
         return ApiResponse::wrap($exam, 'exams');
+    }
+
+    private static function assignedTeacherClass(): string {
+        return ' AND EXISTS (SELECT 1 FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id
+            WHERE tc.class_id=e.class_id AND t.school_id=e.school_id AND t.user_id=?)';
     }
 
     public function store($data) {
@@ -178,7 +222,7 @@ class ExamController {
         $stmt->execute([$id,$actor['school_id']]);
         $current=$stmt->fetch(PDO::FETCH_ASSOC);
         if (!$current) {
-            return $this->error('Exam not found', 404);
+            return $this->error('Access denied',403);
         }
         $merged=array_merge($current,$data);if($error=$this->validate($merged,true))return $error;
 
@@ -233,7 +277,7 @@ class ExamController {
         return (new ExamGradeWriter($this->db,$actor))->transaction(function()use($id,$actor){
             $stmt=$this->db->prepare('SELECT id,status FROM exams WHERE id=? AND school_id=? FOR UPDATE');
             $stmt->execute([$id,$actor['school_id']]);$exam=$stmt->fetch(PDO::FETCH_ASSOC);
-            if(!$exam)return $this->error('Exam not found',404);
+            if(!$exam)return $this->error('Access denied',403);
             if($exam['status']!=='cancelled'){
                 $this->db->prepare("UPDATE exams SET status='cancelled',updated_at=NOW() WHERE id=? AND school_id=?")->execute([$id,$actor['school_id']]);
                 (new DomainEventService($this->db))->append(

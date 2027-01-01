@@ -23,13 +23,13 @@ interface Notification {
   created_at: string;
 }
 
-export function NotificationDropdown() {
+export function NotificationDropdown({onChat, inbox}: {onChat?: () => void; inbox?: boolean}) {
   const { user, currentSchoolId } = useAuth();
   const scope = JSON.stringify([user?.id,currentSchoolId,user?.role,api.getToken()]);
-  return user && <ScopedNotificationDropdown key={scope} scope={scope} />;
+  return user && <ScopedNotificationDropdown key={scope} scope={scope} inbox={inbox} onChat={onChat} />;
 }
 
-function ScopedNotificationDropdown({ scope }: { scope: string }) {
+function ScopedNotificationDropdown({ scope, inbox, onChat }: { scope: string; inbox?: boolean; onChat?: () => void }) {
   const { user } = useAuth();
   const begin = useRequestLease(scope);
   const canWrite = canAct(user, 'notifications:write');
@@ -38,29 +38,37 @@ function ScopedNotificationDropdown({ scope }: { scope: string }) {
   const [isOpen, setIsOpen] = useState(false);
   const [error, setError] = useState(false);
 
+  const [chatUnread,setChatUnread]=useState(0);
+  const includeChat=!!onChat;
   const fetchNotifications = useCallback(async (initial = false) => {
     const lease = begin('list');
     if (initial) setIsLoading(true);
     setError(false);
     try {
-      const response = await api.get<Notification[]>('/notifications', { signal: lease.signal });
+      const response = user?.role==='student'
+        ? await api.post<Notification[]>('/notifications/sync',{}, {signal:lease.signal})
+        : await api.get<Notification[]>('/notifications', { signal: lease.signal });
       if (lease.current()) setNotifications(Array.isArray(response.data) ? response.data : []);
+      if (includeChat) {
+        const threads=await api.get<{unread_count:number}[]>('/chat/threads',{signal:lease.signal}).catch(():null=>null);
+        if (lease.current() && threads) setChatUnread(threads.data.reduce((count,t)=>count+Number(t.unread_count),0));
+      }
     } catch {
       if (lease.current()) { setNotifications([]); setError(true); }
     } finally {
       if (lease.current()) setIsLoading(false);
       lease.finish();
     }
-  }, [begin]);
+  }, [begin,user?.role,includeChat]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    void fetchNotifications(true);
+    void fetchNotifications(isOpen);
     const interval = setInterval(() => void fetchNotifications(), 30000);
     return () => { clearInterval(interval); };
   }, [isOpen, fetchNotifications]);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const alertsUnread = notifications.filter((n) => !n.read).length;
+  const unreadCount = alertsUnread + chatUnread;
 
   const markAsRead = async (id: number) => {
     if (!canWrite) return;
@@ -114,7 +122,7 @@ function ScopedNotificationDropdown({ scope }: { scope: string }) {
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="Notifications" className="relative">
+        <Button variant="ghost" size="icon" aria-label="Communications and notifications" className="relative">
           <Bell className="w-5 h-5" />
           {unreadCount > 0 && (
             <span className="absolute top-1 right-1 w-4 h-4 bg-destructive text-destructive-foreground text-xs font-bold rounded-full flex items-center justify-center">
@@ -124,9 +132,13 @@ function ScopedNotificationDropdown({ scope }: { scope: string }) {
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-80 p-0" align="end">
+        {(inbox || onChat) && <div className="flex gap-2 border-b p-2">
+          {inbox && <Button asChild variant="outline"><Link to="/dashboard/school-inbox" onClick={() => setIsOpen(false)}>Inbox</Link></Button>}
+          {onChat && <Button variant="outline" onClick={() => { setIsOpen(false); onChat(); }}>School chat {chatUnread || ''}</Button>}
+        </div>}
         <div className="flex items-center justify-between p-3 border-b">
           <h4 className="font-semibold text-sm">Notifications</h4>
-          {canWrite && unreadCount > 0 && (
+          {canWrite && alertsUnread > 0 && (
             <Button
               variant="ghost"
               size="sm"

@@ -1,6 +1,5 @@
 import { useNavigate } from "react-router-dom";
 import { useDashboard } from "@/hooks/useDashboard";
-import { ActivityList } from "../widgets/ActivityList";
 import { MetricChart } from "../widgets/MetricChart";
 import { TaskList } from "../widgets/TaskList";
 import { AlertWidget } from "../widgets/AlertWidget";
@@ -50,9 +49,6 @@ export const DeveloperWidgets = () => {
     { name: "Technical", value: 1920 },
   ];
 
-  const recentLogs = metrics.activities.length > 0 ? metrics.activities : [
-    { id: 1, message: "System operational", time: "Now", type: "system" },
-  ];
 
   const pendingTasks = metrics.tasks.map((t, i) => ({
     id: t.id,
@@ -93,11 +89,6 @@ export const DeveloperWidgets = () => {
         onViewMore={() => navigate("/dashboard/developer")}
       />
 
-      <ActivityList
-        title="Recent System Logs"
-        activities={recentLogs}
-        viewAllHref="/dashboard/developer"
-      />
 
       <MetricChart
         title="Database Records"

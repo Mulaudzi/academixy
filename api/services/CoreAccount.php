@@ -1,24 +1,36 @@
 <?php
-require_once __DIR__.'/PasswordPolicy.php';
-/** Called only by authorized people-management controllers, inside their transaction. */
-class CoreAccount {
-    public static function sync(PDO $db,?int $userId,array $data): void {
-        if(!$userId)return;$fields=[];$values=[];
-        foreach(['first_name','last_name','email','phone']as$key)if(array_key_exists($key,$data)){$fields[]="`{$key}`=?";$values[]=$data[$key];}
-        if($fields){$values[]=$userId;$db->prepare('UPDATE users SET '.implode(',',$fields).' WHERE id=?')->execute($values);}
-    }
-    public static function link(PDO $db,array $data,array $actor,string $role): ?int {
-        if(empty($data['email']))return null;
-        $q=$db->prepare('SELECT id,school_id FROM users WHERE email=?');$q->execute([$data['email']]);$existing=$q->fetch();
-        if($existing){
-            $q=$db->prepare('SELECT r.role_name FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=?');$q->execute([$existing['id']]);
-            if((int)$existing['school_id']!==(int)$actor['school_id']||!in_array($role,$q->fetchAll(PDO::FETCH_COLUMN),true))throw new DomainException('Email belongs to a different account or school');
-            return (int)$existing['id'];
+declare(strict_types=1);
+
+/** Directory records may store contact details, never credentials or an implicit identity link. */
+final class CoreAccount
+{
+    public const RECORDS=['student'=>'students','teacher'=>'teachers','parent'=>'parents','staff'=>'staff','driver'=>'drivers'];
+
+    public static function invalidContact(array $data): ?string
+    {
+        foreach (['password','user_id','identity_issuer','identity_subject','role_id','role_name'] as $field) {
+            if (!empty($data[$field])) return 'Create or link a school login under Administration, Create user.';
         }
-        $password=$data['password']??bin2hex(random_bytes(64));
-        if(strlen($password)<PasswordPolicy::MINIMUM)throw new DomainException('Password must contain at least 8 characters');
-        $q=$db->prepare("INSERT INTO users(email,password,first_name,last_name,phone,school_id,user_code,status) VALUES(?,?,?,?,?,?,?,'active')");
-        $q->execute([$data['email'],password_hash($password,PASSWORD_DEFAULT),$data['first_name'],$data['last_name'],$data['phone']??null,$actor['school_id'],substr(bin2hex(random_bytes(7)),0,13)]);$id=(int)$db->lastInsertId();
-        $db->prepare('INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE role_name=?')->execute([$id,$role]);return $id;
+        foreach (['email'=>255,'phone'=>50,'first_name'=>100,'last_name'=>100] as $field=>$max) {
+            if (!isset($data[$field])) continue;
+            if (!is_string($data[$field]) || mb_strlen($data[$field])>$max) return 'Check the contact details.';
+        }
+        if (!empty($data['email']) && !filter_var($data['email'],FILTER_VALIDATE_EMAIL)) return 'Enter a valid email address.';
+        return null;
+    }
+
+    /** No cross-school account lookup. A teacher may also be a parent here. */
+    public static function exists(PDO $db,int $school,string $resource,string $email,bool $lock=false):bool
+    {
+        if (!in_array($resource,self::RECORDS,true) || $email==='') return false;
+        $q=$db->prepare("SELECT r.id FROM $resource r LEFT JOIN users u ON u.id=r.user_id AND u.school_id=r.school_id
+            WHERE r.school_id=? AND (r.email=? OR (r.email IS NULL AND u.email=?)) LIMIT 1".($lock?' FOR UPDATE':''));
+        $q->execute([$school,$email,$email]);
+        return (bool)$q->fetchColumn();
+    }
+
+    public static function stateColumn(string $type):string
+    {
+        return $type==='driver'?'employment_status':'status';
     }
 }

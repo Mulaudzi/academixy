@@ -25,8 +25,16 @@ class EventController {
         
         $schoolId = $payload['school_id'];
 
-        $stmt = $this->db->prepare("SELECT * FROM events WHERE school_id = ? ORDER BY start_date");
-        $stmt->execute([$schoolId]);
+        if (!empty($params['breaks'])) {
+            $q=$this->db->prepare("SELECT ends, LEAD(starts) OVER (ORDER BY starts) AS next_start FROM academic_periods WHERE school_id=?");
+            $q->execute([$schoolId]);
+            return ApiResponse::wrap(array_values(array_filter($q->fetchAll(PDO::FETCH_ASSOC),fn($r)=>$r['next_start']!==null)));
+        }
+        $stmt = $this->db->prepare("SELECT e.*,
+            (SELECT SUM(a.attending) FROM campus_event_answers a WHERE a.school_id=e.school_id AND a.event_id=e.id) AS coming,
+            (SELECT a.attending FROM campus_event_answers a WHERE a.school_id=e.school_id AND a.event_id=e.id AND a.user_id=?) AS my_answer
+            FROM events e WHERE school_id = ? ORDER BY start_date");
+        $stmt->execute([$payload['user_id'],$schoolId]);
         $events = $stmt->fetchAll();
         
         // Decode JSON fields
@@ -35,6 +43,18 @@ class EventController {
         }
 
         return ApiResponse::wrap($events, 'events');
+    }
+
+    public function answer($id,$data) {
+        $actor=RBACMiddleware::requirePermission('events.view');
+        if (!is_bool($data['attending']??null)) return ApiResponse::error('Choose yes or no.',422);
+        $q=$this->db->prepare("SELECT id FROM events WHERE school_id=? AND id=? AND status IN ('scheduled','ongoing')
+            AND COALESCE(end_date,start_date)>=DATE(UTC_TIMESTAMP()+INTERVAL 2 HOUR) FOR UPDATE");
+        $q->execute([$actor['school_id'],$id]);
+        if (!$q->fetchColumn()) return ApiResponse::error('Event unavailable.',404);
+        $this->db->prepare('INSERT INTO campus_event_answers(school_id,event_id,user_id,attending) VALUES(?,?,?,?)
+            ON DUPLICATE KEY UPDATE attending=VALUES(attending)')->execute([$actor['school_id'],$id,$actor['user_id'],(int)$data['attending']]);
+        return ApiResponse::wrap(['attending'=>$data['attending']]);
     }
 
     public function show($id) {

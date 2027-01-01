@@ -22,13 +22,13 @@ export function SchoolTestRoleSwitcher() {
       if (!isPreview) return;
       api.exitSchoolTestRole();
       const currentPage = window.location.pathname + window.location.search + window.location.hash;
-      window.location.replace(currentPage);
+      window.location.replace(hasOwnerAccess ? "/dashboard" : currentPage);
       return;
     }
     setBusy(true);
     setError('');
     try {
-      await api.startSchoolTestRole(role);
+      await api.startSchoolTestRole(role, user?.owner_school_workspace_active ? Number(user.school_id) : undefined);
       window.location.assign('/dashboard');
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'Could not switch test roles.');

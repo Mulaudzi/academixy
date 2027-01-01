@@ -20,12 +20,12 @@ class CommunicationController {
     }
 
     // Templates
-    public function getTemplates() {
+    public function getTemplates($id=null) {
         $actor=RBACMiddleware::requireSchoolPermission('templates.view');
         $code = $this->hasLegacyTemplateCode() ? ',template_code AS entity_code' : '';
-        $sql = "SELECT id{$code},name,type,category,subject,content,content AS body,variables AS placeholders,IF(is_active,'active','inactive') AS status,created_at FROM message_templates WHERE school_id = ? ORDER BY name";
+        $sql = "SELECT id{$code},name,type,category,subject,content,content AS body,variables AS placeholders,IF(is_active,'active','inactive') AS status,created_at FROM message_templates WHERE school_id = ?".($id === null ? "" : " AND id = ?")." ORDER BY name";
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$actor['school_id']]);
+        $stmt->execute($id === null ? [$actor['school_id']] : [$actor['school_id'],$id]);
         $templates = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         
         foreach ($templates as &$row) {

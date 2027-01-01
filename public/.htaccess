@@ -21,6 +21,12 @@
     RewriteCond %{QUERY_STRING} !(^|&)central=1(&|$)
     RewriteRule ^register/?$ /api/auth/ieosuia/start?screen_hint=signup [R=302,L]
 
+    # Serve the static landing document only at the public root.
+    RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+    RewriteCond %{QUERY_STRING} ^$
+    RewriteCond %{DOCUMENT_ROOT}/landing.html -f
+    RewriteRule ^$ landing.html [L]
+
     # Compiled assets must never fall through to the SPA HTML shell. Returning
     # a real 404 makes incomplete deployments visible and prevents browsers
     # from rejecting HTML served under a CSS or JavaScript URL.

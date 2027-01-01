@@ -57,14 +57,14 @@ export function LiveDemoModal({ isOpen, onClose }: LiveDemoModalProps) {
     <AnimatePresence>
       {isOpen && (
         <motion.div
-          initial={{ opacity: 0 }}
+          initial={false}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm"
           onClick={onClose}
         >
           <motion.div
-            initial={{ scale: 0.9, opacity: 0 }}
+            initial={false}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.9, opacity: 0 }}
             transition={{ type: "spring", duration: 0.5 }}
@@ -99,7 +99,7 @@ export function LiveDemoModal({ isOpen, onClose }: LiveDemoModalProps) {
                   </div>
                   <div>
                     <div className="font-semibold text-sidebar-foreground">Academixy</div>
-                    <div className="text-[10px] text-sidebar-foreground/60">Demo School</div>
+                    <div className="text-[10px] text-sidebar-foreground/60">Example school</div>
                   </div>
                 </div>
 
@@ -168,7 +168,7 @@ export function LiveDemoModal({ isOpen, onClose }: LiveDemoModalProps) {
                     {quickStats.map((stat, index) => (
                       <motion.div
                         key={stat.label}
-                        initial={{ opacity: 0, y: 20 }}
+                        initial={false}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: index * 0.1 }}
                       >
@@ -210,7 +210,7 @@ export function LiveDemoModal({ isOpen, onClose }: LiveDemoModalProps) {
                             {[96, 94, 98, 92, 95].map((value, i) => (
                               <motion.div
                                 key={i}
-                                initial={{ height: 0 }}
+                                initial={false}
                                 animate={{ height: `${value}%` }}
                                 transition={{ duration: 0.8, delay: i * 0.1 }}
                                 className="flex flex-col items-center gap-2"
@@ -243,7 +243,7 @@ export function LiveDemoModal({ isOpen, onClose }: LiveDemoModalProps) {
                             {students.map((student, i) => (
                               <motion.div
                                 key={student.name}
-                                initial={{ opacity: 0, x: -20 }}
+                                initial={false}
                                 animate={{ opacity: 1, x: 0 }}
                                 transition={{ delay: i * 0.1 }}
                                 className="flex items-center justify-between p-3 bg-muted/30 rounded-lg hover:bg-muted/50 transition-colors cursor-pointer"
@@ -289,7 +289,7 @@ export function LiveDemoModal({ isOpen, onClose }: LiveDemoModalProps) {
                           {recentActivities.map((activity, i) => (
                             <motion.div
                               key={i}
-                              initial={{ opacity: 0, x: 20 }}
+                              initial={false}
                               animate={{ opacity: 1, x: 0 }}
                               transition={{ delay: i * 0.1 }}
                               className="flex items-start gap-3 p-2"

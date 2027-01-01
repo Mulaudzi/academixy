@@ -8,6 +8,7 @@ require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/DomainEventService.php';
+require_once __DIR__ . '/../services/CampusReadScope.php';
 
 class TransportController {
     private $db;
@@ -27,6 +28,8 @@ class TransportController {
     }
 
     private function validRoute(array $data,bool $create):?array {
+        $time=$data['planned_departure']??'';
+        if($time!==''&&(!is_string($time)||!preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9](?::00)?$/D',$time)))return $this->error('Choose a departure time in hours and minutes',422);
         if(($create||array_key_exists('route_name',$data))&&trim((string)($data['route_name']??''))==='')return $this->error('Route name is required',422);
         if(array_key_exists('route_name',$data)&&mb_strlen((string)$data['route_name'])>100)return $this->error('Invalid route name',422);
         if(array_key_exists('description',$data)&&$data['description']!==null&&(!is_string($data['description'])||mb_strlen($data['description'])>10000))return $this->error('Invalid description',422);
@@ -48,13 +51,13 @@ class TransportController {
     public function index($params = []) {
         $actor=RBACMiddleware::requirePermission('transport.view');
         $schoolId=(int)$actor['school_id'];
-        $where = "WHERE r.school_id = ?";
-        $bindParams = [$schoolId];
-        
-        $sql = "SELECT r.*, 
-                (SELECT COUNT(*) FROM transport_assignments ta WHERE ta.route_id = r.id AND ta.status = 'active') as student_count,
-                (SELECT COUNT(*) FROM transport_vehicles v WHERE v.route_id = r.id AND v.status = 'active') as vehicle_count
-                FROM transport_routes r {$where} ORDER BY r.route_name";
+        [$visibility, $bindings] = $this->routeScope($actor);
+        $columns = CampusReadScope::isFamily($actor) ? 'r.id,r.route_code,r.route_name,r.status' : "r.*,
+            (SELECT COUNT(*) FROM transport_assignments ta WHERE ta.route_id=r.id AND ta.status='active') AS student_count,
+            (SELECT COUNT(*) FROM transport_vehicles v WHERE v.route_id=r.id AND v.school_id=r.school_id AND v.status='active') AS vehicle_count";
+        $bindParams = [$schoolId, ...$bindings];
+        $sql = "SELECT $columns FROM transport_routes r
+            WHERE r.school_id=? AND $visibility ORDER BY r.route_name";
         
         $stmt = $this->db->prepare($sql);
         $stmt->execute($bindParams);
@@ -94,8 +97,8 @@ class TransportController {
         if($error=$this->validRoute($data,true))return $error;
         $this->db->beginTransaction();
         try{
-        $sql = "INSERT INTO transport_routes (school_id, route_name, description, pickup_points, distance_km, monthly_fee, route_code)
-                VALUES (?, ?, ?, ?, ?, ?, ?)";
+        $sql = "INSERT INTO transport_routes (school_id, route_name, description, pickup_points, distance_km, monthly_fee, route_code, planned_departure)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $this->db->prepare($sql);
         $pickupPoints = json_encode($data['pickup_points'] ?? []);
@@ -106,7 +109,7 @@ class TransportController {
             $pickupPoints,
             $data['distance_km'] ?? null,
             $data['monthly_fee'] ?? 0,
-            $this->generateCode()
+            $this->generateCode(), ($data['planned_departure']??'') ?: null
         ]);
 
         $id=$this->db->lastInsertId();$this->event($actor,'transport_route',$id,'transport.route_created',['route_id'=>(string)$id],"transport-route:{$id}:created");$this->db->commit();
@@ -115,14 +118,14 @@ class TransportController {
     }
 
     public function getVehicles($schoolId) {
-        $actor=RBACMiddleware::requirePermission('transport.view');$schoolId=(int)$actor['school_id'];
-        $sql = "SELECT v.*, r.route_name
-                FROM transport_vehicles v
-                LEFT JOIN transport_routes r ON v.route_id = r.id AND r.school_id=v.school_id
-                WHERE v.school_id = ? ORDER BY v.vehicle_number";
-        
+        $actor = RBACMiddleware::requirePermission('transport.view');
+        if (CampusReadScope::isFamily($actor)) return ApiResponse::error('Vehicle desk access is required.', 403);
+        [$scope,$bindings] = $this->vehicleScope($actor);
+        $sql = "SELECT v.*, r.route_name FROM transport_vehicles v
+            LEFT JOIN transport_routes r ON v.route_id=r.id AND r.school_id=v.school_id
+            WHERE v.school_id=? AND $scope ORDER BY v.vehicle_number";
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$schoolId]);
+        $stmt->execute([(int)$actor['school_id'], ...$bindings]);
         $vehicles = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         return ApiResponse::wrap($vehicles, 'transport_vehicles');
@@ -211,8 +214,8 @@ class TransportController {
     public function getStats($schoolId) {
         $payload = RBACMiddleware::requirePermission('transport.view');
         
-        // Verify school access
-        if ($payload['school_id'] != $schoolId) {
+        if (in_array($payload['role'], ['student','parent','driver'], true)
+            || (int)$payload['school_id'] !== (int)$schoolId) {
             return $this->error('Unauthorized', 403);
         }
 
@@ -246,16 +249,152 @@ class TransportController {
         return ApiResponse::wrap($stats, 'transports');
     }
 
-    public function showRoute($id) { return $this->findRecord('transport_routes',$id); }
-    public function showVehicle($id) { return $this->findRecord('transport_vehicles',$id); }
-    private function findRecord($table,$id) { $user=RBACMiddleware::requirePermission('transport.view');if(!in_array($table,['transport_routes','transport_vehicles'],true))return ApiResponse::error('Record not found',404);$q=$this->db->prepare("SELECT * FROM `{$table}` WHERE id=? AND school_id=?");$q->execute([$id,$user['school_id']]);$row=$q->fetch();return $row?ApiResponse::success($row):ApiResponse::error('Record not found',404); }
-    public function updateRoute($id,$data) { return $this->editRecord('transport_routes',$id,$data,['route_name','description','pickup_points','distance_km']); }
+    public function showRoute($id) {
+        $actor = RBACMiddleware::requirePermission('transport.view');
+        [$scope, $bindings] = $this->routeScope($actor);
+        $columns = CampusReadScope::isFamily($actor) ? 'r.id,r.route_code,r.route_name,r.status' : 'r.*';
+        $query = $this->db->prepare("SELECT $columns FROM transport_routes r WHERE r.id=? AND r.school_id=? AND $scope");
+        $query->execute([$id,$actor['school_id'], ...$bindings]);
+        $row = $query->fetch();
+        return $row ? ApiResponse::success($row) : ApiResponse::error('Access denied',403);
+    }
+
+    public function showVehicle($id) {
+        $actor = RBACMiddleware::requirePermission('transport.view');
+        if (CampusReadScope::isFamily($actor)) return ApiResponse::error('Vehicle desk access is required.',403);
+        [$scope,$bindings] = $this->vehicleScope($actor);
+        $query = $this->db->prepare("SELECT v.* FROM transport_vehicles v WHERE v.id=? AND v.school_id=? AND $scope");
+        $query->execute([$id,$actor['school_id'], ...$bindings]);
+        $row = $query->fetch();
+        return $row ? ApiResponse::success($row) : ApiResponse::error('Access denied',403);
+    }
+
+    private function tripRows(string $sql, array $values): array {
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($values);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function today(array $actor, bool $lock=false): ?array {
+        if ($actor['role'] !== 'driver') return null;
+        $date = (new DateTimeImmutable('now',new DateTimeZone('Africa/Johannesburg')))->format('Y-m-d');
+        $rows = $this->tripRows("SELECT d.id driver_id,v.id vehicle_id,r.id route_id,r.route_name,
+            v.vehicle_number,r.planned_departure,r.pickup_points FROM drivers d
+            JOIN transport_vehicles v ON v.id=d.vehicle_id AND v.school_id=d.school_id AND v.status='active'
+            JOIN transport_routes r ON r.id=v.route_id AND r.school_id=d.school_id AND r.status='active'
+            WHERE d.school_id=? AND d.user_id=? AND d.employment_status='active'".($lock?' FOR UPDATE':''),
+            [$actor['school_id'],$actor['user_id']]);
+        if (count($rows)!==1) return null;
+        $route=$rows[0];
+        $trip=$this->tripRows("SELECT id,stops_json FROM driver_boarding_runs WHERE school_id=? AND driver_id=?
+            AND vehicle_id=? AND route_id=? AND trip_date=? AND active_flag=1".($lock?' FOR UPDATE':''),
+            [$actor['school_id'],$route['driver_id'],$route['vehicle_id'],$route['route_id'],$date])[0]??null;
+        $stops=[];
+        foreach ((array)json_decode($trip['stops_json']??$route['pickup_points']??'[]',true) as $point) {
+            $label=is_array($point)?($point['name']??null):$point;
+            if (is_string($label) && trim($label)!=='') $stops[]=trim($label);
+        }
+        $roster=$this->tripRows("SELECT DISTINCT s.id,s.first_name,s.last_name,ta.pickup_point,b.stop_index
+            FROM transport_assignments ta JOIN students s ON s.id=ta.student_id AND s.school_id=? AND s.status='active'
+            LEFT JOIN driver_boardings b ON b.trip_id=? AND b.student_id=s.id
+            WHERE ta.route_id=? AND ta.vehicle_id=? AND ta.status='active'
+            AND (ta.start_date IS NULL OR ta.start_date<=?) AND (ta.end_date IS NULL OR ta.end_date>=?)
+            ORDER BY s.last_name,s.first_name,s.id".($lock?' FOR UPDATE':''),
+            [$actor['school_id'],$trip['id']??0,$route['route_id'],$route['vehicle_id'],$date,$date]);
+        foreach ($roster as &$row) {
+            $point=trim($row['pickup_point']??'');
+            $matches=array_keys($stops,$point,true);
+            $row['stop']=count($matches)===1?$matches[0]:($point==='' && count($stops)===1?0:-1);
+            unset($row['pickup_point']);
+        }
+        unset($route['pickup_points']);
+        $route['writable']=($actor['school_access_level']??'view')!=='view'
+            && (!isset($actor['school_role_test']) || SchoolRoleTest::workspaceMode($actor));
+        return $route+['date'=>$date,'trip'=>$trip['id']??null,'stops'=>$stops,'roster'=>$roster];
+    }
+
+    public function changeTrip(array $data): array {
+        $actor=RBACMiddleware::requirePermission('transport.view');
+        if ($actor['role']!=='driver' || (AuthMiddleware::actorSchoolAuthority($actor)['access_level']??'view')==='view')
+            return ApiResponse::error('Driver write access is required.',403);
+        $this->db->beginTransaction();
+        try {
+            $route=$this->today($actor,true);
+            if (!$route || !$route['stops'] || ($data['date']??null)!==$route['date']
+                || ($data['route_id']??null)!==(int)$route['route_id'] || ($data['vehicle_id']??null)!==(int)$route['vehicle_id']
+                || ($data['trip']??null)!==$route['trip']) return ApiResponse::error('Route changed. Reload your route.',409);
+            $id=$route['trip'];
+            $action=$data['action']??'';
+            if ($action==='start' && !$id) {
+                $this->db->prepare("INSERT INTO driver_boarding_runs (school_id,driver_id,vehicle_id,route_id,trip_date,stops_json,started_at,planned_departure)
+                    VALUES (?,?,?,?,?,?,UTC_TIMESTAMP(),?)")->execute([$actor['school_id'],$route['driver_id'],$route['vehicle_id'],
+                    $route['route_id'],$route['date'],json_encode($route['stops'],JSON_THROW_ON_ERROR),$route['planned_departure']]);
+                $id=(int)$this->db->lastInsertId();
+            } elseif ($action==='finish' && $id) {
+                $this->db->prepare('UPDATE driver_boarding_runs SET active_flag=NULL,ended_at=UTC_TIMESTAMP() WHERE id=?')->execute([$id]);
+            } elseif ($action==='board' && $id) {
+                $stop=$data['stop']??null;
+                $matches=array_values(array_filter($route['roster'],fn($row)=>(int)$row['id']===($data['student_id']??null)));
+                if (!is_int($stop) || !isset($route['stops'][$stop]) || count($matches)!==1
+                    || $matches[0]['stop']!==$stop) return ApiResponse::error('Passenger unavailable at this stop.',422);
+                if ($matches[0]['stop_index']!==null) return ApiResponse::error('Passenger already boarded.',409);
+                $this->db->prepare('INSERT INTO driver_boardings VALUES (?,?,?,UTC_TIMESTAMP())')->execute([$id,$matches[0]['id'],$stop]);
+            } else return ApiResponse::error('This trip action is unavailable.',409);
+            $this->db->commit();
+            return ApiResponse::success(['trip'=>$id]);
+        } catch (PDOException $e) {
+            if (($e->errorInfo[1]??0)===1062) return ApiResponse::error('An active trip already exists.',409);
+            throw $e;
+        } finally {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+        }
+    }
+
+    public function passengers(): array {
+        $actor = RBACMiddleware::requirePermission('transport.view');
+        if ($actor['role'] !== 'driver') return ApiResponse::error('Driver access is required.',403);
+        $query = $this->db->prepare("SELECT DISTINCT s.id,s.first_name,s.last_name,r.route_name
+            FROM drivers d
+            JOIN transport_vehicles v ON v.id=d.vehicle_id AND v.school_id=d.school_id AND v.status='active'
+            JOIN transport_routes r ON r.id=v.route_id AND r.school_id=d.school_id AND r.status='active'
+            JOIN transport_assignments ta ON ta.route_id=r.id AND ta.vehicle_id=v.id AND ta.status='active'
+            JOIN students s ON s.id=ta.student_id AND s.school_id=d.school_id AND s.status='active'
+            WHERE d.school_id=? AND d.user_id=? AND d.employment_status='active'
+            AND (ta.start_date IS NULL OR ta.start_date<=CURRENT_DATE)
+            AND (ta.end_date IS NULL OR ta.end_date>=CURRENT_DATE)
+            ORDER BY s.last_name,s.first_name,s.id");
+        $query->execute([$actor['school_id'],$actor['user_id']]);
+        return ApiResponse::success($query->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    private function routeScope(array $actor): array {
+        if (CampusReadScope::isFamily($actor)) {
+            return CampusReadScope::learner($actor, "EXISTS (SELECT 1 FROM transport_assignments leg
+                WHERE leg.student_id=scope_student.id AND leg.route_id=r.id AND leg.status='active'
+                AND (leg.start_date IS NULL OR leg.start_date<=CURRENT_DATE)
+                AND (leg.end_date IS NULL OR leg.end_date>=CURRENT_DATE))");
+        }
+        if ($actor['role'] === 'driver') {
+            return ["EXISTS (SELECT 1 FROM drivers d JOIN transport_vehicles v ON v.id=d.vehicle_id
+                AND v.school_id=d.school_id WHERE v.route_id=r.id AND d.school_id=r.school_id
+                AND d.user_id=? AND d.employment_status='active')", [(int)$actor['user_id']]];
+        }
+        return ['1=1',[]];
+    }
+
+    private function vehicleScope(array $actor): array {
+        if ($actor['role'] !== 'driver') return ['1=1',[]];
+        return ["EXISTS (SELECT 1 FROM drivers d WHERE d.vehicle_id=v.id AND d.school_id=v.school_id
+            AND d.user_id=? AND d.employment_status='active')", [(int)$actor['user_id']]];
+    }
+    public function updateRoute($id,$data) { return $this->editRecord('transport_routes',$id,$data,['route_name','description','pickup_points','distance_km','planned_departure']); }
     public function updateVehicle($id,$data) { return $this->editRecord('transport_vehicles',$id,$data,['vehicle_number','vehicle_type','capacity','route_id','insurance_expiry','fitness_expiry','status']); }
     private function editRecord($table,$id,$data,$allowed) {
         $actor=RBACMiddleware::requirePermission('transport.update');
         if(!in_array($table,['transport_routes','transport_vehicles'],true))return ApiResponse::error('Record not found',404);
         $error=$table==='transport_routes'?$this->validRoute($data,false):$this->validVehicle($data,false);if($error)return $error;
         if($table==='transport_vehicles'&&array_key_exists('route_id',$data)&&$data['route_id']!==null&&$data['route_id']!==''&&!$this->referenceExists('transport_routes',$data['route_id'],$actor['school_id']))return $this->error('Route not found',422);
+        if(($data['planned_departure']??null)==='')$data['planned_departure']=null;
         $values=[];$fields=[];foreach($allowed as$key)if(array_key_exists($key,$data)){$fields[]="`{$key}`=?";$values[]=$key==='pickup_points'?json_encode($data[$key],JSON_THROW_ON_ERROR):($key==='route_id'&&$data[$key]===''?null:$data[$key]);}
         if(!$fields)return ApiResponse::error('No editable fields',422);
         $this->db->beginTransaction();
@@ -263,7 +402,7 @@ class TransportController {
         $values[]=$id;$values[]=$actor['school_id'];$this->db->prepare("UPDATE `{$table}` SET ".implode(',',$fields).',updated_at=NOW() WHERE id=? AND school_id=?')->execute($values);
         $entity=$table==='transport_routes'?'transport_route':'transport_vehicle';$name=$table==='transport_routes'?'transport.route_updated':'transport.vehicle_updated';$changed=array_values(array_intersect($allowed,array_keys($data)));
         $this->event($actor,$entity,$id,$name,[($table==='transport_routes'?'route_id':'vehicle_id')=>(string)$id,'changed_fields'=>$changed],"{$entity}:{$id}:updated:".hash('sha256',json_encode([$changed,$values,$before['updated_at']??$before['created_at']],JSON_THROW_ON_ERROR)));
-        $this->db->commit();return $this->findRecord($table,$id);
+        $this->db->commit();return ApiResponse::success(['id'=>(int)$id], 'Record updated');
         }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
     public function deleteRoute($id) { return $this->deleteRecord('transport_routes',$id); }

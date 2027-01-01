@@ -1,27 +1,13 @@
 import { motion } from "framer-motion";
-import { Link } from "react-router-dom";
 import { ArrowRight, Play, CheckCircle2, Shield, Users, BookOpen, TrendingUp, CreditCard, Calendar } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import schoolCampusImage from "@/assets/school-campus.jpg";
-
-const stats = [
-  { value: "500+", label: "Schools" },
-  { value: "150K+", label: "Students" },
-  { value: "99.9%", label: "Uptime" },
-  { value: "24/7", label: "Support" },
-];
+import { CampusPhoto } from "./CampusPhoto";
 
 const features = [
   "SASAMS Compliant",
   "Multi-Campus Ready",
   "Real-time Analytics",
-];
-
-const liveMetrics = [
-  { label: "Active Users", value: "12,847", icon: Users },
-  { label: "Transactions Today", value: "R847K", icon: CreditCard },
-  { label: "Classes In Session", value: "2,156", icon: Calendar },
 ];
 
 interface HeroSectionProps {
@@ -30,48 +16,21 @@ interface HeroSectionProps {
 
 export function HeroSection({ onOpenDemo }: HeroSectionProps) {
   return (
-    <section id="hero" className="relative min-h-screen flex items-center pt-20 overflow-hidden">
-      {/* Background Image with Overlay */}
-      <div className="absolute inset-0">
-        <img 
-          src={schoolCampusImage} 
-          alt="School campus" 
-          className="w-full h-full object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-background/95 via-background/85 to-background/70" />
-        <div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-background/50" />
-      </div>
-      
-      {/* Animated gradient orbs */}
-      <motion.div
-        animate={{ 
-          scale: [1, 1.2, 1],
-          opacity: [0.2, 0.4, 0.2],
-        }}
-        transition={{ duration: 8, repeat: Infinity }}
-        className="absolute top-1/4 -left-40 w-96 h-96 bg-primary/30 rounded-full blur-3xl"
-      />
-      <motion.div
-        animate={{ 
-          scale: [1.2, 1, 1.2],
-          opacity: [0.15, 0.3, 0.15],
-        }}
-        transition={{ duration: 10, repeat: Infinity }}
-        className="absolute bottom-1/4 -right-40 w-[500px] h-[500px] bg-accent/20 rounded-full blur-3xl"
-      />
-
+    <section id="hero" className="relative min-h-screen flex items-center pt-28 pb-16 overflow-hidden">
+      <CampusPhoto role="admin" hero />
+      <div className="hero-wash absolute inset-0" />
       <div className="container mx-auto px-4 relative z-10">
         <div className="grid lg:grid-cols-2 gap-12 lg:gap-20 items-center">
           {/* Left Content */}
           <motion.div
-            initial={{ opacity: 0, x: -50 }}
+            initial={false}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, delay: 0.2 }}
-            className="text-center lg:text-left"
+            className="hero-copy text-center lg:text-left"
           >
             {/* Badge */}
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
+              initial={false}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6 }}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/20 border border-primary/30 mb-6"
@@ -96,7 +55,7 @@ export function HeroSection({ onOpenDemo }: HeroSectionProps) {
               {features.map((feature, index) => (
                 <motion.div
                   key={feature}
-                  initial={{ opacity: 0, y: 20 }}
+                  initial={false}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.5, delay: 0.4 + index * 0.1 }}
                   className="flex items-center gap-2 px-4 py-2 rounded-full bg-card/80 backdrop-blur-sm border border-border"
@@ -126,36 +85,18 @@ export function HeroSection({ onOpenDemo }: HeroSectionProps) {
               </Button>
             </div>
 
-            {/* Stats */}
-            <div className="grid grid-cols-4 gap-4 lg:gap-8">
-              {stats.map((stat, index) => (
-                <motion.div
-                  key={stat.label}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.5, delay: 0.6 + index * 0.1 }}
-                  className="text-center"
-                >
-                  <div className="font-display text-2xl sm:text-3xl font-bold text-primary mb-1">
-                    {stat.value}
-                  </div>
-                  <div className="text-xs sm:text-sm font-body text-muted-foreground">
-                    {stat.label}
-                  </div>
-                </motion.div>
-              ))}
-            </div>
+            <span className="text-sm font-semibold">24/7 Support</span>
           </motion.div>
 
           {/* Right Content - Enhanced Dashboard Preview */}
           <motion.div
-            initial={{ opacity: 0, x: 50 }}
+            initial={false}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, delay: 0.4 }}
             className="relative hidden lg:block"
           >
             {/* Main Dashboard Card */}
-            <div className="relative">
+            <div className="hero-panel relative">
               <div className="absolute inset-0 bg-gradient-to-r from-primary/20 to-accent/20 rounded-2xl blur-2xl" />
               <div className="relative bg-card/95 backdrop-blur-xl rounded-2xl border border-border shadow-2xl p-6 overflow-hidden">
                 {/* Window Controls */}
@@ -164,7 +105,7 @@ export function HeroSection({ onOpenDemo }: HeroSectionProps) {
                   <div className="w-3 h-3 rounded-full bg-warning/60" />
                   <div className="w-3 h-3 rounded-full bg-success/60" />
                   <span className="ml-4 text-xs text-muted-foreground font-body">Academixy Dashboard</span>
-                  <Badge variant="secondary" className="ml-auto text-[10px]">Live</Badge>
+                  <Badge variant="secondary" className="ml-auto text-[10px]">Example school</Badge>
                 </div>
 
                 {/* Mock Dashboard Content */}
@@ -203,7 +144,7 @@ export function HeroSection({ onOpenDemo }: HeroSectionProps) {
                       {[65, 85, 45, 90, 70, 80, 92].map((height, i) => (
                         <motion.div
                           key={i}
-                          initial={{ height: 0 }}
+                          initial={false}
                           animate={{ height: `${height}%` }}
                           transition={{ duration: 0.8, delay: 0.8 + i * 0.1 }}
                           className="flex-1 bg-gradient-to-t from-primary to-primary/60 rounded-t group relative"
@@ -231,7 +172,7 @@ export function HeroSection({ onOpenDemo }: HeroSectionProps) {
                       <motion.div 
                         key={i} 
                         className="flex items-center gap-3 p-2 rounded bg-muted/30 hover:bg-muted/50 transition-colors"
-                        initial={{ opacity: 0, x: -10 }}
+                        initial={false}
                         animate={{ opacity: 1, x: 0 }}
                         transition={{ delay: 1.2 + i * 0.1 }}
                       >
@@ -273,23 +214,6 @@ export function HeroSection({ onOpenDemo }: HeroSectionProps) {
               </div>
             </motion.div>
 
-            {/* Live Metrics Floating Card */}
-            <motion.div
-              animate={{ x: [0, 5, 0] }}
-              transition={{ duration: 6, repeat: Infinity }}
-              className="absolute top-1/2 -right-8 px-4 py-3 bg-card rounded-lg shadow-lg border border-border"
-            >
-              <div className="text-xs font-medium text-foreground mb-2">Live Now</div>
-              <div className="space-y-1">
-                {liveMetrics.map((metric, i) => (
-                  <div key={i} className="flex items-center gap-2">
-                    <metric.icon className="w-3 h-3 text-primary" />
-                    <span className="text-[10px] text-muted-foreground">{metric.label}:</span>
-                    <span className="text-[10px] font-bold text-foreground">{metric.value}</span>
-                  </div>
-                ))}
-              </div>
-            </motion.div>
           </motion.div>
         </div>
       </div>

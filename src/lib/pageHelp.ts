@@ -1,5 +1,7 @@
 import type {UserRole} from '@/contexts/AuthContext';
 
+import {operationsTutorials} from './workflowTutorials';
+
 export type PageHelp={title:string;summary:string;steps:string[];tutorialKey?:string};
 
 const entries:{match:RegExp;help:PageHelp}[]=[
@@ -27,6 +29,8 @@ const entries:{match:RegExp;help:PageHelp}[]=[
 ];
 const fallback:PageHelp={title:'Help for this page',summary:'Use the page heading and actions to work with records available to your role.',steps:['Read the field hints before entering data.','Review required fields before saving.','If an action is unavailable, confirm your role and school selection.'],tutorialKey:'getting-started'};
 export function helpForPath(path:string, role?:UserRole, search=''):PageHelp {
+ const guide=role && operationsTutorials.find(item=>item.roles.includes(role) && item.steps[0]?.path===path);
+ if(guide)return {title:guide.title,summary:guide.description,steps:guide.steps[0].content.split(/(?<=\.) /),tutorialKey:guide.key};
  const tab = new URLSearchParams(search).get('tab');
  const leadership = role && ['developer','owner','master','admin'].includes(role);
  if(path==='/dashboard/settings' && leadership && ['users','roles','security'].includes(tab??'')){

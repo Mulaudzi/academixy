@@ -47,7 +47,52 @@ function ScopedIssueButton({book,changed,scope,token,school}:{book:Row;changed:(
   catch(e){if(lease.current()&&api.getToken()===token)setError(e instanceof Error?e.message:'Unable to issue');}
   finally{if(lease.current()){writing.current=false;setBusy(false);}}
  }
- return <><Button size="sm" disabled={Number(book.available_copies)<1} onClick={()=>void show()}>Issue</Button><Dialog open={open} onOpenChange={next=>{if(!next)close();}}><DialogContent><DialogHeader><DialogTitle>Issue {String(book.title)}</DialogTitle></DialogHeader><form onSubmit={issue} className="space-y-4"><label htmlFor="borrower">Student borrower</label><select id="borrower" required disabled={loading||busy||!ready.current} value={student} onChange={e=>setStudent(e.target.value)} className="w-full p-2 border rounded bg-background"><option value="">Select student?</option>{students.map(s=><option key={String(s.id)} value={String(s.id)}>{String(s.first_name)} {String(s.last_name)} #{String(s.id)}</option>)}</select>{loading&&<p role="status">Loading borrowers…</p>}{error&&<p role="alert">{error}</p>}{error&&!ready.current&&<Button type="button" onClick={()=>void show()} disabled={loading}>Retry borrowers</Button>}<Button disabled={busy||loading||!ready.current||!student} type="submit">Confirm issue</Button></form></DialogContent></Dialog></>;
+ return <><Button size="sm" disabled={Number(book.available_copies)<1} onClick={()=>void show()}>Lend a book</Button><Dialog open={open} onOpenChange={next=>{if(!next)close();}}><DialogContent><DialogHeader><DialogTitle>Lend {String(book.title)}</DialogTitle></DialogHeader><form onSubmit={issue} className="space-y-4"><label htmlFor="borrower">Student borrower</label><select id="borrower" required disabled={loading||busy||!ready.current} value={student} onChange={e=>setStudent(e.target.value)} className="w-full p-2 border rounded bg-background"><option value="">Choose a student</option>{students.map(s=><option key={String(s.id)} value={String(s.id)}>{String(s.first_name)} {String(s.last_name)} #{String(s.id)}</option>)}</select>{loading&&<p role="status">Loading borrowers…</p>}{error&&<p role="alert">{error}</p>}{error&&!ready.current&&<Button type="button" onClick={()=>void show()} disabled={loading}>Retry borrowers</Button>}<Button disabled={busy||loading||!ready.current||!student} type="submit">Confirm loan</Button></form></DialogContent></Dialog></>;
 }
-function Loans({changed}:{changed:()=>void}){const{user}=useAuth();const[rows,setRows]=useState<Row[]>([]);const[error,setError]=useState('');useEffect(()=>{api.get('/library/issues').then(r=>setRows(rowsFrom(r))).catch(e=>setError(e.message));},[]);async function giveBack(row:Row){try{await api.post('/library/return/'+row.id,{});changed();}catch(e){setError(e instanceof Error?e.message:'Unable to return');}}return <details><summary className="cursor-pointer font-semibold">Loans and returns</summary>{error&&<p role="alert">{error}</p>}<table className="w-full text-sm"><thead><tr><th>Book</th><th>Student</th><th>Due</th><th>Status</th><th>Action</th></tr></thead><tbody>{rows.map(row=><tr key={String(row.id)}><td>{String(row.title)}</td><td>{String(row.student_name??'')}</td><td>{String(row.due_date)}</td><td>{String(row.status)}</td><td>{row.status==='issued'&&canAct(user,'library:return')&&<Button size="sm" onClick={()=>void giveBack(row)}>Return</Button>}</td></tr>)}</tbody></table></details>;}
-export default function Library(){const{user}=useAuth();const[version,setVersion]=useState(0);const changed=()=>setVersion(v=>v+1);return <ResourcePage key={version} title="Library" endpoint="/library/books" fields={fields} columns={[{key:'title',label:'Title'},{key:'author',label:'Author'},{key:'total_copies',label:'Copies'},{key:'available_copies',label:'Available'}]} headerExtra={canAct(user,'library:loans')?<Loans changed={changed}/>:undefined} actions={row=>canAct(user,'library:issue')?<IssueButton book={row} changed={changed}/>:null}/>;}
+import {BookShelf} from '@/components/dashboard/BookShelf'
+
+function LibraryDesk(){
+ const {user}=useAuth()
+ const [version,update]=useState(0)
+ const [loans,setLoans]=useState<Row[]>([])
+ const [error,warn]=useState('')
+ const [busy,lock]=useState(false)
+ const read=canAct(user,'library:loans')
+ const changed=()=>update(v=>v+1)
+ useEffect(()=>{
+   if(!read)return
+   const controller=new AbortController()
+   const signal=controller.signal
+   warn('');setLoans([])
+   api.get('/library/issues',{signal}).then(r=>{if(!signal.aborted)setLoans(rowsFrom(r))})
+     .catch(()=>{if(!signal.aborted)warn('Could not load loans. Refresh loans to try again.')})
+   return ()=>controller.abort()
+ },[read,version])
+ async function giveBack(row:Row){
+   if(busy)return
+   lock(true)
+   try{await api.post('/library/return/'+row.id,{});changed()}
+   catch(e){warn(e instanceof Error?e.message:'Unable to return')}
+   finally{lock(false)}
+ }
+ const late=new Set(loans.filter(row=>Number(row.overdue)).map(row=>String(row.book_id)))
+ const extra=read?<div className="space-y-3">
+  {error&&<p role="alert">{error}</p>}
+  <details><summary className="cursor-pointer font-semibold">Loans and returns ({loans.length})</summary>
+   <Button variant="outline" disabled={busy} onClick={changed}>Refresh loans</Button>
+   {loans.map(row=><article key={String(row.id)} className="flex flex-wrap items-center gap-3 border-b py-3">
+    <div className="min-w-0 flex-1 break-words"><strong>{String(row.title)}</strong><p>{String(row.student_name??'')}</p></div>
+    <span>{Number(row.overdue)?'Overdue':String(row.status)} &middot; Due {String(row.due_date)}</span>
+    {row.status==='issued'&&canAct(user,'library:return')&&<Button disabled={busy} size="sm" onClick={()=>void giveBack(row)}>Return</Button>}
+   </article>)}
+  </details></div>:undefined
+ return <ResourcePage key={version} title="Library" endpoint="/library/books" fields={fields}
+   columns={[{key:'title',label:'Title'},{key:'author',label:'Author'},{key:'total_copies',label:'Copies'},{key:'available_copies',label:'Available'}]}
+   headerExtra={extra} gallery={{label:'Shelf',render:(rows,actions)=><BookShelf rows={rows} late={late} actions={actions}/>}}
+   actions={row=>canAct(user,'library:issue')?<IssueButton book={row} changed={changed}/>:null}/>
+}
+
+export default function Library(){
+ const {user,currentSchoolId}=useAuth()
+ return <LibraryDesk key={JSON.stringify([user?.id,user?.role,currentSchoolId,api.getToken()])}/>
+}

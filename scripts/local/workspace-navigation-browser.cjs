@@ -16,7 +16,7 @@ async function run() {
   const browser = await chromium.launch({ channel: 'chrome', args: ['--disable-background-networking'] });
   const counts = { sessions: 0, sidebar_links: 0, direct_routes: 0, test_switches: 0, refreshes: 0 };
   try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1440, height: 900 } });
     await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
@@ -71,7 +71,10 @@ async function run() {
       const option = options.filter({ hasText: labels[role] }).first();
       await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), option.click()]);
       await waitForWorkspace();
-      assert.match(await page.locator('main').innerText(), writeRoles ? /Changes save in this test school/ : /Read-only school test role/);
+      if (writeRoles) {
+        await page.getByRole('button',{name:'Return to Owner access',exact:true}).waitFor();
+        assert.equal(await page.getByText(/Read-only school test role/).count(),0);
+      } else assert.match(await page.locator('main').innerText(), /Read-only school test role/);
       counts.test_switches++;
     }
 
@@ -158,14 +161,30 @@ async function run() {
         const token = await page.evaluate(() => sessionStorage.getItem('academixy_school_test_token'));
         const current = await page.request.get(base + '/api/auth/me', { headers: { Authorization: 'Bearer ' + token } });
         assert.equal(current.status(), 200);
-        assert.equal((await current.json()).data.role, role);
+        const switched = (await current.json()).data;
+        assert.equal(switched.role,role);
+        assert.equal(switched.school_test_workspace_active,true);
+        assert.equal(switched.school_test_role_active,true);
+        assert.deepEqual([...switched.navigation.pages].sort(),[...expected.pages].sort());
+        assert.equal(await nav.locator('a[href="/dashboard/activity/full"],a[href="/dashboard/communication-credits"]').count(),0);
         assert.equal(await nav.getByRole('button', { name: 'Developer Tools', exact: true }).count(), 0);
         await page.goto(base + eventPath, { waitUntil: 'domcontentloaded' });
-        await waitForWorkspace();
-        await page.waitForURL(uri => uri.pathname === (expected.pages.includes(eventPath) ? eventPath : '/dashboard'));
+        if (expected.pages.includes(eventPath)) {
+          await waitForWorkspace();
+          await page.getByRole('heading',{name:'Events',exact:true}).waitFor();
+          assert.equal(new URL(page.url()).pathname,eventPath);
+        } else {
+          await page.getByRole('heading',{name:'You don’t have access to this page',exact:true}).waitFor();
+          assert.equal(await page.getByRole('heading',{name:'Events',exact:true}).count(),0);
+          assert.equal(await page.getByRole('button',{name:'Add Event',exact:true}).count(),0);
+          await page.getByRole('link',{name:'Home',exact:true}).click();
+          await waitForWorkspace();
+          await page.waitForURL(base+'/dashboard');
+        }
         const add = page.getByRole('button', { name: 'Add Event', exact: true });
         assert.equal(await add.count(), Number(expected.actions.includes('create:/events')), role);
         if (role === 'owner') {
+          await page.getByRole('button',{name:'List',exact:true}).click();
           await add.click();
           const dialog = page.getByRole('dialog', { name: 'Add Event' });
           await dialog.locator('#core-title').fill('Chrome Test Role event');
@@ -175,12 +194,17 @@ async function run() {
             dialog.getByRole('button', { name: 'Save', exact: true }).click(),
           ]);
           await page.getByText('Chrome Test Role event', { exact: true }).waitFor();
+          await page.reload({ waitUntil:'domcontentloaded' });
+          await page.getByRole('button',{name:'List',exact:true}).click();
+          await page.getByText('Chrome Test Role event',{exact:true}).waitFor();
         }
         counts.sessions++;
       }
       await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.getByRole('button', { name: 'Return to Owner access' }).click()]);
       await waitForWorkspace();
-      assert.equal(await page.getByText('Changes save in this test school', { exact: false }).count(), 0);
+      assert.equal(await page.getByRole('button',{name:'Return to Owner access'}).count(),0);
+      assert.equal(await page.evaluate(()=>sessionStorage.getItem('academixy_school_test_token')),null);
+      assert.equal(new URL(page.url()).pathname,'/dashboard');
       assert.deepEqual(unexpected, []);
       console.log(JSON.stringify({ sessions:counts.sessions, test_switches:counts.test_switches, owner_save:true, owner_return:true, page_errors:0 }));
       return;

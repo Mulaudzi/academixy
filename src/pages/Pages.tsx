@@ -25,7 +25,7 @@ export default function Pages() {
       path: "/documentation",
     },
     {
-      title: "Help Center",
+      title: "Support",
       description: "FAQs, support resources, and contact options",
       path: "/help-center",
     },

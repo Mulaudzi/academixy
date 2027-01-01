@@ -59,15 +59,15 @@ export function DemoPreviewSection() {
       <div className="container mx-auto px-4 relative z-10">
         {/* Section Header */}
         <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          whileInView={{ opacity: 1, y: 0 }}
+          initial={false}
+          animate={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.6 }}
           className="text-center max-w-3xl mx-auto mb-16"
         >
           <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 border border-primary/20 mb-6">
             <BarChart3 className="w-4 h-4 text-primary" />
-            <span className="text-sm font-medium text-primary">Live Demo Preview</span>
+            <span className="text-sm font-medium text-primary">Live Demo Preview · Example school</span>
           </div>
           <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold text-foreground mb-6">
             See It in{" "}
@@ -91,8 +91,8 @@ export function DemoPreviewSection() {
               {quickStats.map((stat, index) => (
                 <motion.div
                   key={stat.label}
-                  initial={{ opacity: 0, y: 20 }}
-                  whileInView={{ opacity: 1, y: 0 }}
+                  initial={false}
+                  animate={{ opacity: 1, y: 0 }}
                   viewport={{ once: true }}
                   transition={{ duration: 0.5, delay: index * 0.1 }}
                 >
@@ -122,8 +122,8 @@ export function DemoPreviewSection() {
             <div className="grid lg:grid-cols-2 gap-6">
               {/* Attendance Chart */}
               <motion.div
-                initial={{ opacity: 0, x: -20 }}
-                whileInView={{ opacity: 1, x: 0 }}
+                initial={false}
+                animate={{ opacity: 1, x: 0 }}
                 viewport={{ once: true }}
                 transition={{ duration: 0.6 }}
               >
@@ -139,8 +139,8 @@ export function DemoPreviewSection() {
                       {attendanceData.map((item, index) => (
                         <motion.div
                           key={item.day}
-                          initial={{ height: 0 }}
-                          whileInView={{ height: `${item.value}%` }}
+                          initial={false}
+                          animate={{ height: `${item.value}%` }}
                           viewport={{ once: true }}
                           transition={{ duration: 0.8, delay: 0.3 + index * 0.1 }}
                           className="flex flex-col items-center gap-2"
@@ -167,8 +167,8 @@ export function DemoPreviewSection() {
 
               {/* Performance Chart */}
               <motion.div
-                initial={{ opacity: 0, x: 20 }}
-                whileInView={{ opacity: 1, x: 0 }}
+                initial={false}
+                animate={{ opacity: 1, x: 0 }}
                 viewport={{ once: true }}
                 transition={{ duration: 0.6 }}
               >
@@ -184,8 +184,8 @@ export function DemoPreviewSection() {
                       {performanceData.map((item, index) => (
                         <motion.div
                           key={item.subject}
-                          initial={{ opacity: 0, x: -20 }}
-                          whileInView={{ opacity: 1, x: 0 }}
+                          initial={false}
+                          animate={{ opacity: 1, x: 0 }}
                           viewport={{ once: true }}
                           transition={{ duration: 0.5, delay: 0.2 + index * 0.1 }}
                           className="space-y-1"
@@ -196,8 +196,8 @@ export function DemoPreviewSection() {
                           </div>
                           <div className="h-2 bg-muted rounded-full overflow-hidden">
                             <motion.div
-                              initial={{ width: 0 }}
-                              whileInView={{ width: `${item.score}%` }}
+                              initial={false}
+                              animate={{ width: `${item.score}%` }}
                               viewport={{ once: true }}
                               transition={{ duration: 0.8, delay: 0.4 + index * 0.1 }}
                               className={`h-full ${item.color} rounded-full`}
@@ -219,8 +219,8 @@ export function DemoPreviewSection() {
 
             {/* Fee Collection Chart */}
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
+              initial={false}
+              animate={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.6 }}
             >
@@ -248,8 +248,8 @@ export function DemoPreviewSection() {
                       return (
                         <motion.div
                           key={month}
-                          initial={{ opacity: 0, scaleY: 0 }}
-                          whileInView={{ opacity: 1, scaleY: 1 }}
+                          initial={false}
+                          animate={{ opacity: 1, scaleY: 1 }}
                           viewport={{ once: true }}
                           transition={{ duration: 0.6, delay: 0.2 + index * 0.1 }}
                           className="flex flex-col items-center gap-1"
@@ -295,8 +295,8 @@ export function DemoPreviewSection() {
           >
             {/* Today's Overview */}
             <motion.div
-              initial={{ opacity: 0, x: 20 }}
-              whileInView={{ opacity: 1, x: 0 }}
+              initial={false}
+              animate={{ opacity: 1, x: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.6 }}
             >
@@ -361,8 +361,8 @@ export function DemoPreviewSection() {
 
             {/* Recent Activity */}
             <motion.div
-              initial={{ opacity: 0, x: 20 }}
-              whileInView={{ opacity: 1, x: 0 }}
+              initial={false}
+              animate={{ opacity: 1, x: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.6, delay: 0.1 }}
             >
@@ -377,8 +377,8 @@ export function DemoPreviewSection() {
                   {recentActivities.map((activity, index) => (
                     <motion.div
                       key={index}
-                      initial={{ opacity: 0, x: 10 }}
-                      whileInView={{ opacity: 1, x: 0 }}
+                      initial={false}
+                      animate={{ opacity: 1, x: 0 }}
                       viewport={{ once: true }}
                       transition={{ duration: 0.4, delay: 0.3 + index * 0.1 }}
                       className="flex items-start gap-3 p-2 rounded-lg hover:bg-muted/50 transition-colors"
@@ -404,8 +404,8 @@ export function DemoPreviewSection() {
 
             {/* Security Badge */}
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
+              initial={false}
+              animate={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.6, delay: 0.2 }}
             >

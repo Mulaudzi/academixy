@@ -3,6 +3,7 @@
  * Teacher Controller
  */
 
+require_once __DIR__.'/../services/SchoolMembership.php';
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
@@ -20,6 +21,7 @@ class TeacherController {
 
     public function index($params = []) {
         $payload = RBACMiddleware::requirePermission('teachers.view');
+        if ($payload['role'] === 'teacher') return $this->error('Open your own staff profile.', 403);
 
         $page = max(1, intval($params['page'] ?? 1));
         $limit = min(MAX_PAGE_SIZE, max(1, intval($params['limit'] ?? DEFAULT_PAGE_SIZE)));
@@ -33,7 +35,7 @@ class TeacherController {
         $bindings = [$schoolId];
 
         if (!empty($search)) {
-            $where[] = "(t.first_name LIKE ? OR t.last_name LIKE ? OR t.employee_id LIKE ? OR u.email LIKE ?)";
+            $where[] = "(t.first_name LIKE ? OR t.last_name LIKE ? OR t.employee_id LIKE ? OR COALESCE(t.email,u.email) LIKE ?)";
             $searchTerm = "%{$search}%";
             $bindings = array_merge($bindings, [$searchTerm, $searchTerm, $searchTerm, $searchTerm]);
         }
@@ -54,7 +56,7 @@ class TeacherController {
         $countStmt = $this->db->prepare("
             SELECT COUNT(*) as total 
             FROM teachers t
-            LEFT JOIN users u ON t.user_id = u.id
+            LEFT JOIN users u ON t.user_id = u.id AND u.school_id=t.school_id
             WHERE {$whereClause}
         ");
         $countStmt->execute($bindings);
@@ -62,9 +64,9 @@ class TeacherController {
 
         // Get teachers
         $stmt = $this->db->prepare("
-            SELECT t.*, u.email, u.phone, u.avatar
+            SELECT t.*, COALESCE(t.email,u.email) AS email, COALESCE(t.phone,u.phone) AS phone, NULL AS avatar
             FROM teachers t
-            LEFT JOIN users u ON t.user_id = u.id
+            LEFT JOIN users u ON t.user_id = u.id AND u.school_id=t.school_id
             WHERE {$whereClause}
             ORDER BY t.last_name, t.first_name, t.id
             LIMIT {$limit} OFFSET {$offset}
@@ -84,12 +86,12 @@ class TeacherController {
         $payload = RBACMiddleware::requirePermission('teachers.view');
 
         $stmt = $this->db->prepare("
-            SELECT t.*, u.email, u.phone, u.avatar
+            SELECT t.*, COALESCE(t.email,u.email) AS email, COALESCE(t.phone,u.phone) AS phone, NULL AS avatar
             FROM teachers t
-            LEFT JOIN users u ON t.user_id = u.id
-            WHERE t.id = ? AND t.school_id = ?
+            LEFT JOIN users u ON t.user_id = u.id AND u.school_id=t.school_id
+            WHERE t.id = ? AND t.school_id = ? AND (? <> 'teacher' OR t.user_id = ?)
         ");
-        $stmt->execute([$id, $payload['school_id']]);
+        $stmt->execute([$id, $payload['school_id'], $payload['role'], $payload['user_id']]);
         $teacher = $stmt->fetch();
 
         if (!$teacher) {
@@ -100,9 +102,9 @@ class TeacherController {
         $stmt = $this->db->prepare("
             SELECT s.* FROM subjects s
             JOIN teacher_subjects ts ON s.id = ts.subject_id
-            WHERE ts.teacher_id = ?
+            WHERE ts.teacher_id = ? AND s.school_id = ?
         ");
-        $stmt->execute([$id]);
+        $stmt->execute([$id,$payload['school_id']]);
         $teacher['subjects'] = $stmt->fetchAll();
 
         // Get classes
@@ -110,11 +112,11 @@ class TeacherController {
             SELECT c.*, COUNT(s.id) as student_count
             FROM classes c
             JOIN teacher_classes tc ON c.id = tc.class_id
-            LEFT JOIN students s ON c.id = s.class_id AND s.status = 'active'
-            WHERE tc.teacher_id = ?
+            LEFT JOIN students s ON c.id = s.class_id AND s.school_id = c.school_id AND s.status = 'active'
+            WHERE tc.teacher_id = ? AND c.school_id = ?
             GROUP BY c.id
         ");
-        $stmt->execute([$id]);
+        $stmt->execute([$id,$payload['school_id']]);
         $teacher['classes'] = $stmt->fetchAll();
 
         // Get schedule summary
@@ -122,9 +124,9 @@ class TeacherController {
             SELECT COUNT(*) as total_periods,
                    SUM(CASE WHEN day_of_week = DAYOFWEEK(CURDATE()) THEN 1 ELSE 0 END) as today_periods
             FROM timetables
-            WHERE teacher_id = ?
+            WHERE teacher_id = ? AND school_id = ?
         ");
-        $stmt->execute([$id]);
+        $stmt->execute([$id,$payload['school_id']]);
         $teacher['schedule_summary'] = $stmt->fetch();
 
         return ApiResponse::wrap($teacher, 'teachers');
@@ -132,6 +134,7 @@ class TeacherController {
 
     public function store($data) {
         $payload = RBACMiddleware::requirePermission('teachers.create');
+        if ($issue=CoreAccount::invalidContact($data)) return $this->error($issue,422);
 
         // Only first_name and last_name are required, email is optional
         $required = ['first_name', 'last_name'];
@@ -143,51 +146,21 @@ class TeacherController {
 
         $this->db->beginTransaction();
         try {
+        if (CoreAccount::exists($this->db,(int)$payload['school_id'],'teachers',$data['email']??'',true)) {
+            $this->db->rollBack();
+            return $this->error('This directory already contains this email. Review the existing record.',409);
+        }
         // Stable unique identifier independent of mutable dates and row counts.
         $employeeId = 'TCH' . date('Y') . strtoupper(bin2hex(random_bytes(5)));
 
-        // Create user account only if email provided
-        $userId = null;
-        if (!empty($data['email'])) {
-            // CRITICAL: Check email uniqueness within school (multi-tenant)
-            $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ? AND school_id = ?");
-            $stmt->execute([$data['email'], $payload['school_id']]);
-            if ($stmt->fetch()) {
-                return $this->error('Email already exists in this school', 409);
-            }
-
-            $stmt = $this->db->prepare("
-                INSERT INTO users (email, password, first_name, last_name, phone, user_code, school_id, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'active', NOW())
-            ");
-            $defaultPassword = password_hash($data['password'] ?? bin2hex(random_bytes(64)), PASSWORD_DEFAULT);
-            $stmt->execute([
-                $data['email'],
-                $defaultPassword,
-                $data['first_name'],
-                $data['last_name'],
-                $data['phone'] ?? null,
-                $this->generateCode(),
-                $payload['school_id']
-            ]);
-            $userId = $this->db->lastInsertId();
-
-            // Assign teacher role
-            $roleCode = $this->generateCode();
-            $stmt = $this->db->prepare("
-                INSERT INTO user_roles (user_id, role_id, user_role_code) 
-                SELECT ?, id, ? FROM roles WHERE role_name = 'teacher'
-            ");
-            $stmt->execute([$userId, $roleCode]);
-        }
-
+        $userId = null; // Only verified school invitations can attach an identity.
         // Create teacher record
         $stmt = $this->db->prepare("
             INSERT INTO teachers (
-                employee_id, user_id, school_id, first_name, last_name,
+                employee_id, user_id, school_id, first_name, last_name, email, phone,
                 qualification, specialization, experience_years,
                 salary, hire_date, teacher_code, status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
         ");
         $stmt->execute([
             $employeeId,
@@ -195,6 +168,8 @@ class TeacherController {
             $payload['school_id'],
             $data['first_name'],
             $data['last_name'],
+            $data['email'] ?? null,
+            $data['phone'] ?? null,
             $data['qualification'] ?? null,
             $data['specialization'] ?? null,
             $data['experience_years'] ?? 0,
@@ -258,6 +233,7 @@ class TeacherController {
 
     public function update($id, $data) {
         $payload = RBACMiddleware::requirePermission('teachers.update');
+        if ($issue=CoreAccount::invalidContact($data)) return $this->error($issue,422);
 
         // Input validation
         if (isset($data['first_name']) && strlen(trim($data['first_name'])) < 2) {
@@ -267,7 +243,7 @@ class TeacherController {
             return $this->error('Last name must be at least 2 characters', 400);
         }
 
-        $stmt = $this->db->prepare("SELECT * FROM teachers WHERE id = ? AND school_id = ?");
+        $stmt = $this->db->prepare("SELECT * FROM teachers WHERE id=? AND school_id=?");
         $stmt->execute([$id, $payload['school_id']]);
         $teacher = $stmt->fetch();
 
@@ -278,7 +254,12 @@ class TeacherController {
         $ownsTransaction = !$this->db->inTransaction();
         if ($ownsTransaction) $this->db->beginTransaction();
         try {
-        CoreAccount::sync($this->db, $teacher['user_id'] ? (int)$teacher['user_id'] : null, $data);
+        if ($issue=SchoolMembership::checkTransition($this->db,$payload,'teacher',(int)$id,$data)) {
+            if ($ownsTransaction) $this->db->rollBack();
+            return $issue;
+        }
+
+
         $fields = [];
         $values = [];
         $updatable = [
@@ -323,25 +304,7 @@ class TeacherController {
             }
         }
 
-        // Update user account
-        if ($teacher['user_id']) {
-            $userFields = [];
-            $userValues = [];
-            foreach (['first_name', 'last_name', 'phone'] as $field) {
-                if (isset($data[$field])) {
-                    $userFields[] = "{$field} = ?";
-                    $userValues[] = $data[$field];
-                }
-            }
-            if (!empty($userFields)) {
-                $userFields[] = "updated_at = NOW()";
-                $userValues[] = $teacher['user_id'];
-                $this->db->prepare("
-                    UPDATE users SET " . implode(', ', $userFields) . " WHERE id = ?
-                ")->execute($userValues);
-            }
-        }
-
+        if (isset($data['status'])) SchoolMembership::holdInactive($this->db,$payload,'teacher',(int)$id);
         (new ContactSyncService($this->db))->syncSourceRecord((int)$payload['school_id'], (int)$payload['user_id'], 'teacher', (int)$id);
         $this->logAudit($payload['user_id'], 'teacher_update', "Updated teacher: {$teacher['employee_id']}");
         (new DomainEventService($this->db))->append(
@@ -376,11 +339,7 @@ class TeacherController {
         $stmt = $this->db->prepare("UPDATE teachers SET status = 'inactive', updated_at = NOW() WHERE id = ? AND school_id = ?");
         $stmt->execute([$id, $payload['school_id']]);
 
-        if ($teacher['user_id']) {
-            $stmt = $this->db->prepare("UPDATE users SET status = 'inactive' WHERE id = ?");
-            $stmt->execute([$teacher['user_id']]);
-        }
-
+        SchoolMembership::holdInactive($this->db,$payload,'teacher',(int)$id);
         (new ContactSyncService($this->db))->setSourceActive((int)$payload['school_id'], 'teacher', (int)$id, false);
         $this->logAudit($payload['user_id'], 'teacher_delete', "Deleted teacher: {$teacher['employee_id']}");
         (new DomainEventService($this->db))->append(
@@ -398,6 +357,7 @@ class TeacherController {
 
     public function getAssociations($id) {
         $payload = RBACMiddleware::requirePermission('teachers.view');
+        if ($payload['role'] === 'teacher') return $this->error('School administration access required.', 403);
 
         $stmt = $this->db->prepare("SELECT * FROM teachers WHERE id = ? AND school_id = ?");
         $stmt->execute([$id, $payload['school_id']]);
@@ -440,7 +400,7 @@ class TeacherController {
 
         // Check grades entered (graded_by may not exist in all schemas)
         try {
-            $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM grades WHERE graded_by = ?");
+            $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM grades WHERE pending_review IS NULL AND graded_by = ?");
             $stmt->execute([$id]);
             $gradesCount = $stmt->fetch()['count'];
             if ($gradesCount > 0) {
@@ -496,6 +456,9 @@ class TeacherController {
 
     public function getSchedule($id) {
         $payload = RBACMiddleware::requirePermission('teachers.view');
+        $scope = $this->db->prepare("SELECT 1 FROM teachers WHERE id=? AND school_id=? AND (?<>'teacher' OR user_id=?)");
+        $scope->execute([$id, $payload['school_id'], $payload['role'], $payload['user_id']]);
+        if (!$scope->fetchColumn()) return $this->error('Teacher not found',404);
 
         $stmt = $this->db->prepare("
             SELECT tt.*, s.name as subject_name, c.name as class_name, r.name as room_name

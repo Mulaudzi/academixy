@@ -10,6 +10,7 @@ require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/DomainEventService.php';
+require_once __DIR__ . '/../services/CampusReadScope.php';
 
 class SubjectController {
     private $db;
@@ -37,6 +38,9 @@ class SubjectController {
             $bindParams[] = $searchTerm;
         }
 
+        [$scope, $scopeBindings] = $this->readScope($payload);
+        $where .= $scope;
+        array_push($bindParams, ...$scopeBindings);
         $sql = "SELECT s.* FROM subjects s {$where} ORDER BY s.name";
 
         $stmt = $this->db->prepare($sql);
@@ -54,16 +58,21 @@ class SubjectController {
                 LEFT JOIN schools sch ON s.school_id = sch.id
                 WHERE s.id = ? AND s.school_id = ?";
         
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute([$id, $payload['school_id']]);
+        [$scope, $scopeBindings] = $this->readScope($payload);
+        $stmt = $this->db->prepare($sql.$scope);
+        $stmt->execute([$id, $payload['school_id'], ...$scopeBindings]);
         $subject = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$subject) {
-            return $this->error('Subject not found', 404);
+            return $this->error('Access denied',403);
         }
 
-        // Get teachers for this subject
-        $sql = "SELECT t.id, t.first_name, t.last_name, t.employee_id
+        if (CampusReadScope::isFamily($payload)) {
+            return ApiResponse::wrap($subject, 'subjects');
+        }
+
+        // Get teachers for this subject.
+        $sql = "SELECT t.id, t.first_name, t.last_name
                 FROM teachers t
                 INNER JOIN teacher_subjects ts ON t.id = ts.teacher_id
                 WHERE ts.subject_id = ? AND t.school_id = ?";
@@ -72,6 +81,25 @@ class SubjectController {
         $subject['teachers'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         return ApiResponse::wrap($subject, 'subjects');
+    }
+
+    private function readScope(array $actor): array {
+        if (!CampusReadScope::isFamily($actor)) return ['', []];
+
+        [$scope, $bindings] = CampusReadScope::learner($actor, "(
+            EXISTS (SELECT 1 FROM academic_course_subjects module
+                WHERE module.class_id=scope_student.class_id AND module.subject_id=s.id)
+            OR EXISTS (SELECT 1 FROM teacher_classes teaching JOIN teachers educator ON educator.id=teaching.teacher_id
+                WHERE teaching.class_id=scope_student.class_id AND teaching.subject_id=s.id
+                AND educator.school_id=scope_student.school_id AND educator.status='active')
+            OR EXISTS (SELECT 1 FROM timetables lesson WHERE lesson.class_id=scope_student.class_id
+                AND lesson.subject_id=s.id AND lesson.school_id=scope_student.school_id)
+            OR EXISTS (SELECT 1 FROM assignments task WHERE task.class_id=scope_student.class_id
+                AND task.subject_id=s.id AND task.school_id=scope_student.school_id AND task.status<>'draft')
+            OR EXISTS (SELECT 1 FROM exams exam WHERE exam.class_id=scope_student.class_id
+                AND exam.subject_id=s.id AND exam.school_id=scope_student.school_id)
+        )");
+        return [" AND $scope", $bindings];
     }
 
     public function store($data) {
@@ -114,7 +142,7 @@ class SubjectController {
         $stmt = $this->db->prepare("SELECT id FROM subjects WHERE id = ? AND school_id = ?");
         $stmt->execute([$id, $payload['school_id']]);
         if (!$stmt->fetch()) {
-            return $this->error('Subject not found', 404);
+            return $this->error('Access denied',403);
         }
 
         $fields = [];
@@ -154,7 +182,7 @@ class SubjectController {
     public function destroy($id) {
         $payload=RBACMiddleware::requirePermission('subjects.delete');
         $stmt=$this->db->prepare('SELECT id FROM subjects WHERE id=? AND school_id=?');$stmt->execute([$id,$payload['school_id']]);
-        if(!$stmt->fetchColumn())return $this->error('Subject not found',404);
+        if(!$stmt->fetchColumn())return $this->error('Access denied',403);
         $this->db->beginTransaction();
         try {
             $this->db->prepare("UPDATE subjects SET status='inactive',updated_at=NOW() WHERE id=? AND school_id=?")->execute([$id,$payload['school_id']]);

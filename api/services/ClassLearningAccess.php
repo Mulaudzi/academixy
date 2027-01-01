@@ -18,8 +18,9 @@ final class ClassLearningAccess {
     public function access(array $actor, int $classId, bool $lock = false): ?string {
         $school = (int)$actor['school_id'];
         $user = (int)$actor['user_id'];
-        $current = AuthMiddleware::schoolAuthority($user, $school, $lock);
+        $current = AuthMiddleware::actorSchoolAuthority($actor, $lock);
         if (!$current || $current['role'] !== $actor['role']) return null;
+        if (isset($actor['school_role_test']) && SchoolRoleTest::liveClassroomClass($actor) !== $classId) return null;
         $tail = $lock ? ' FOR UPDATE' : '';
         if (in_array($current['role'], ['owner','master','admin'], true)) {
             $sql = "SELECT c.id FROM classes c WHERE c.id=? AND c.school_id=? AND c.status='active'";
@@ -47,8 +48,16 @@ final class ClassLearningAccess {
     }
 
     public function classes(array $actor): array {
-        $query = $this->db->prepare('SELECT id,class_code,name FROM classes WHERE school_id=? AND class_code IS NOT NULL ORDER BY name,id');
-        $query->execute([$actor['school_id']]);
+        $params = [$actor['school_id']];
+        $scope = '';
+        if (isset($actor['school_role_test'])) {
+            $class = SchoolRoleTest::liveClassroomClass($actor);
+            if ($class === null) return [];
+            $params[] = $class;
+            $scope = ' AND id=?';
+        }
+        $query = $this->db->prepare('SELECT id,class_code,name FROM classes WHERE school_id=? AND class_code IS NOT NULL'.$scope.' ORDER BY name,id');
+        $query->execute($params);
         $classes = [];
         foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $class) {
             if ($role = $this->access($actor, (int)$class['id'])) {
@@ -63,7 +72,7 @@ final class ClassLearningAccess {
         $query = $this->db->prepare('SELECT id FROM classes WHERE school_id=? AND BINARY class_code=?');
         $query->execute([$actor['school_id'], $code]);
         $id = (int)$query->fetchColumn();
-        if (!$id) throw new DomainException('Class not found', 404);
+        if (!$id) throw new DomainException('Access denied', 403);
         return $id;
     }
 }

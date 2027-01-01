@@ -125,30 +125,7 @@ class DashboardController {
      * GET /api/dashboard/activity
      */
     public function getRecentActivity() {
-        $user = AuthMiddleware::authenticate();
-        $limit = $_GET['limit'] ?? 10;
-
-        try {
-            $stmt = $this->db->prepare("
-                SELECT al.*, u.first_name, u.last_name
-                FROM audit_logs al
-                LEFT JOIN users u ON al.user_id = u.id
-                ORDER BY al.created_at DESC
-                LIMIT ?
-            ");
-            $stmt->execute([(int)$limit]);
-            $logs = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-            return [
-                'success' => true,
-                'data' => $logs
-            ];
-        } catch (Exception $e) {
-            return [
-                'success' => true,
-                'data' => []
-            ];
-        }
+        return (new CoreReportsController())->activity($_GET);
     }
 
     private function getDeveloperMetrics($schoolId) {
@@ -162,9 +139,6 @@ class DashboardController {
 
         // Get counts
         $counts = $this->getAllCounts();
-        
-        // Get recent audit logs
-        $auditLogs = $this->getAuditLogs(10);
         
         // Get pending system tasks
         $pendingTasks = $this->getPendingSystemTasks();
@@ -180,7 +154,6 @@ class DashboardController {
             'data' => [
                 'system_health' => $systemHealth,
                 'counts' => $counts,
-                'audit_logs' => $auditLogs,
                 'pending_tasks' => $pendingTasks,
                 'profile_stats' => $profileStats,
                 'school_activity' => $schoolActivity,
@@ -362,9 +335,6 @@ class DashboardController {
         // Pending approvals
         $pendingApprovals = $this->getStaffPendingApprovals($userId);
         
-        // Recent activity logs
-        $activityLogs = $this->getStaffActivityLogs($userId);
-        
         // Operational metrics
         $operationalMetrics = $this->getOperationalMetrics($schoolId);
 
@@ -373,7 +343,6 @@ class DashboardController {
             'data' => [
                 'assigned_tasks' => $assignedTasks,
                 'pending_approvals' => $pendingApprovals,
-                'activity_logs' => $activityLogs,
                 'operational_metrics' => $operationalMetrics,
                 'leave_balance' => 8,
                 'salary_status' => 'Credited',
@@ -417,22 +386,6 @@ class DashboardController {
             return $counts;
         } catch (Exception $e) {
             return ['students' => 0, 'teachers' => 0, 'parents' => 0, 'staff' => 0, 'classes' => 0];
-        }
-    }
-
-    private function getAuditLogs($limit) {
-        try {
-            $stmt = $this->db->prepare("
-                SELECT al.*, u.first_name, u.last_name 
-                FROM audit_logs al 
-                LEFT JOIN users u ON al.user_id = u.id 
-                ORDER BY al.created_at DESC 
-                LIMIT ?
-            ");
-            $stmt->execute([$limit]);
-            return $stmt->fetchAll(PDO::FETCH_ASSOC);
-        } catch (Exception $e) {
-            return [];
         }
     }
 
@@ -712,7 +665,7 @@ class DashboardController {
         try {
             $stmt = $this->db->prepare("
                 SELECT g.*, s.name as subject_name
-                FROM grades g
+                FROM (SELECT * FROM grades WHERE pending_review IS NULL) g
                 JOIN subjects s ON g.subject_id = s.id
                 WHERE g.student_id = ?
                 ORDER BY g.created_at DESC
@@ -906,10 +859,6 @@ class DashboardController {
 
     private function getStaffPendingApprovals($userId) {
         return 5;
-    }
-
-    private function getStaffActivityLogs($userId) {
-        return $this->getAuditLogs(5);
     }
 
     private function getOperationalMetrics($schoolId) {

@@ -4,7 +4,9 @@
  * Handles all non-teaching staff operations - PDO version
  */
 
+require_once __DIR__.'/../services/SchoolMembership.php';
 require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../services/SchoolAuditAccess.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/IdentifierService.php';require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 
@@ -83,9 +85,9 @@ class StaffController {
         $sql = "SELECT st.*, s.name as school_name
                 FROM staff st
                 LEFT JOIN schools s ON st.school_id = s.id
-                WHERE st.id = ? AND st.school_id = ?";
+                WHERE st.id = ? AND st.school_id = ? AND (? <> 'staff' OR st.user_id = ?)";
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$id, (int)$actor['school_id']]);
+        $stmt->execute([$id, (int)$actor['school_id'], $actor['role'], (int)$actor['user_id']]);
         
         $staff = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -98,6 +100,7 @@ class StaffController {
 
     public function store($data) {
         $actor = RBACMiddleware::requirePermission('staff.create');
+        if ($issue=CoreAccount::invalidContact($data)) return $this->error($issue,422);
         
         $required = ['first_name', 'last_name'];
         foreach ($required as $field) {
@@ -115,6 +118,10 @@ class StaffController {
 
         $this->db->beginTransaction();
         try {
+        if (CoreAccount::exists($this->db,(int)$actor['school_id'],'staff',$data['email']??'',true)) {
+            $this->db->rollBack();
+            return $this->error('This directory already contains this email. Review the existing record.',409);
+        }
         $sql = "INSERT INTO staff (employee_id, school_id, first_name, last_name, email, phone, 
                 id_number, date_of_birth, gender, department, position, salary, hire_date, 
                 contract_type, bank_name, bank_account, tax_number, address, staff_code, status)
@@ -145,8 +152,7 @@ class StaffController {
         ]);
 
         $id = $this->db->lastInsertId();
-        $userId=CoreAccount::link($this->db,$data,$actor,'staff');
-        $this->db->prepare('UPDATE staff SET user_id=? WHERE id=?')->execute([$userId,$id]);
+        $userId=null;
         (new ContactSyncService($this->db))->sync((int)$actor['school_id'],(int)$actor['user_id'],'staff',(int)$id,$userId,$data);
         (new DomainEventService($this->db))->append(
             (int)$actor['school_id'],(int)$actor['user_id'],'staff',(string)$id,'staff.created',
@@ -164,6 +170,7 @@ class StaffController {
 
     public function update($id, $data) {
         $actor = RBACMiddleware::requirePermission('staff.update');
+        if ($issue=CoreAccount::invalidContact($data)) return $this->error($issue,422);
         $schoolId = (int)$actor['school_id'];
         
         $stmt = $this->db->prepare("SELECT id,user_id FROM staff WHERE id = ? AND school_id = ?");
@@ -196,7 +203,12 @@ class StaffController {
         $ownsTransaction = !$this->db->inTransaction();
         if ($ownsTransaction) $this->db->beginTransaction();
         try {
-        CoreAccount::sync($this->db, $staff['user_id'] ? (int)$staff['user_id'] : null, $data);
+        if ($issue=SchoolMembership::checkTransition($this->db,$actor,'staff',(int)$id,$data)) {
+            if ($ownsTransaction) $this->db->rollBack();
+            return $issue;
+        }
+
+
         $values[] = $id;
         $values[] = $schoolId;
 
@@ -204,6 +216,7 @@ class StaffController {
         $stmt = $this->db->prepare($sql);
 
         if ($stmt->execute($values)) {
+            if (isset($data['status'])) SchoolMembership::holdInactive($this->db,$actor,'staff',(int)$id);
             (new ContactSyncService($this->db))->syncSourceRecord($schoolId, (int)$actor['user_id'], 'staff', (int)$id);
             $this->logAudit('staff.updated', 'staff', $id);
             (new DomainEventService($this->db))->append(
@@ -234,6 +247,7 @@ class StaffController {
         try {
             $stmt = $this->db->prepare("UPDATE staff SET status='inactive',updated_at=NOW() WHERE id=? AND school_id=?");
             $stmt->execute([$id, $schoolId]);
+            SchoolMembership::holdInactive($this->db,$actor,'staff',(int)$id);
             (new ContactSyncService($this->db))->setSourceActive($schoolId, 'staff', (int)$id, false);
             $this->logAudit('staff.deleted', 'staff', $id);
             (new DomainEventService($this->db))->append(
@@ -250,6 +264,7 @@ class StaffController {
 
     public function getAssociations($id) {
         $actor = RBACMiddleware::requirePermission('staff.view');
+        if ($actor['role'] === 'staff') return $this->error('School administration access required.', 403);
         
         $stmt = $this->db->prepare("SELECT * FROM staff WHERE id = ? AND school_id = ?");
         $stmt->execute([$id, (int)$actor['school_id']]);
@@ -290,12 +305,11 @@ class StaffController {
             // Table may not exist, skip this check
         }
 
-        // Check audit logs
-        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM audit_logs WHERE user_id = ?");
-        $stmt->execute([$staff['user_id'] ?? 0]);
-        $auditCount = $stmt->fetch(PDO::FETCH_ASSOC)['count'];
-        if ($auditCount > 0) {
-            $associations[] = ['label' => 'Audit Log Entries', 'count' => (int)$auditCount];
+        if (SchoolAuditAccess::allows($actor)) {
+            $stmt = $this->db->prepare("SELECT COUNT(*) FROM audit_logs WHERE user_id = ? AND school_id = ?");
+            $stmt->execute([$staff['user_id'] ?? 0, $actor['school_id']]);
+            $auditCount = (int)$stmt->fetchColumn();
+            if ($auditCount > 0) $associations[] = ['label' => 'Audit Log Entries', 'count' => $auditCount];
         }
 
         return ApiResponse::wrap(['associations' => $associations,

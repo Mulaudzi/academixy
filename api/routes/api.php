@@ -5,7 +5,6 @@
 
 require_once __DIR__ . '/../controllers/AuthController.php';
 require_once __DIR__ . '/../controllers/CentralAuthController.php';
-require_once __DIR__ . '/../controllers/InvoicesIntegrationController.php';
 require_once __DIR__ . '/../services/SchoolAuthorityConsent.php';
 require_once __DIR__ . '/../controllers/RegistrationController.php';
 require_once __DIR__ . '/../controllers/StudentController.php';
@@ -71,9 +70,26 @@ function handleRoute($method, $uri, $params) {
         ModuleScope::deny('Not found', 404);
     }
     ProviderDisableGuard::enforce($uri, $method);
+    if (str_starts_with($uri,'credits/')) {
+        // Legacy endpoints accepted browser payment references and changed a local balance.
+        // Keep them retired even when a provider is enabled later.
+        return ApiResponse::error('Use school communication credits.',410);
+    }
     ModuleScope::enforce($method, $uri, $params);
     ApplicationContractScope::enforce($method, $uri);
     if (!empty($GLOBALS['REQUEST_JSON_INVALID'])) ModuleScope::deny('Invalid JSON object',400);
+    if ($method!=='GET' && preg_match('~^users/[^/]+/(?:schools|roles)(?:/|$)~D',$uri)) {
+        $member=SchoolOperations::forActor(AuthMiddleware::authenticate());
+        if (!$member?->owner) ModuleScope::deny('Only the school owner can change membership or base roles.',403);
+    }
+    if (getenv('APP_ENV') === 'local' && $method === 'GET' && $uri === 'integrations/sms/status') {
+        require_once __DIR__.'/../services/SchoolSmsIntegration.php';
+        return SchoolSmsIntegration::status($params);
+    }
+    if (str_starts_with($uri,'operations/')) {
+        require_once __DIR__.'/../controllers/SchoolOperationsController.php';
+        return (new SchoolOperationsController())->handle($method, substr($uri,11), $params);
+    }
     if (preg_match('~^imports/(classes|subjects)/(preview|commit|operations/([a-f0-9-]{36}))$~D', $uri, $import)
         && $method === (isset($import[3]) ? 'GET' : 'POST')) {
         RBACMiddleware::requireSchoolPermission($import[1].'.create', true);
@@ -84,6 +100,53 @@ function handleRoute($method, $uri, $params) {
             'commit' => $controller->commit($import[1], $params),
             default => $controller->status($import[1], $import[3]),
         };
+    }
+    if ($method==='GET' && preg_match('~^home/(student|parent|teacher|admin|staff|driver|master|owner|developer)$~D',$uri,$home)) {
+        require_once __DIR__.'/../controllers/WorkspaceHomeController.php';
+        return (new WorkspaceHomeController(getDB()))->handle($home[1],$params);
+    }
+    if ($uri === 'admission-conversations' && $method === 'GET') {
+        require_once __DIR__.'/../controllers/AdmissionConversationController.php';
+        return (new AdmissionConversationController())->handle('list', '', []);
+    }
+    if (preg_match('~^admission-conversations/([A-Za-z0-9-]{1,24})/(messages|participants)$~D', $uri, $conversation)) {
+        $operation = match($method.':'.$conversation[2]) {
+            'GET:messages'=>'messages','POST:messages'=>'write','GET:participants'=>'options','PUT:participants'=>'assign',
+            default=>null,
+        };
+        if ($operation!==null) {
+            require_once __DIR__.'/../controllers/AdmissionConversationController.php';
+            return (new AdmissionConversationController())->handle($operation,$conversation[1],$params);
+        }
+    }
+    if (in_array($method, ['GET','PUT'], true) && preg_match('~^learning/progress/([1-9][0-9]{0,9})$~D', $uri, $progress)) {
+        require_once __DIR__.'/../controllers/AcademicProgressController.php';
+        return (new AcademicProgressController())->handle((int)$progress[1], $method, $params);
+    }
+    if ($uri === 'help/assistant/autofill' && $method === 'POST') {
+        require_once __DIR__.'/../controllers/LufunoController.php';
+        $body = json_decode($GLOBALS['REQUEST_BODY'] ?? '', true);
+        return (new LufunoController())->autofill(is_array($body) && !array_is_list($body) ? $body : []);
+    }
+    if ($uri === 'help/assistant/public' && $method === 'POST') {
+        require_once __DIR__.'/../controllers/LufunoController.php';
+        $body = json_decode($GLOBALS['REQUEST_BODY'] ?? '', true);
+        return (new LufunoController())->publicAsk(is_array($body) && !array_is_list($body) ? $body : []);
+    }
+    if ($uri === 'help/assistant' && in_array($method, ['GET','POST'], true)) {
+        require_once __DIR__.'/../controllers/LufunoController.php';
+        $assistant = new LufunoController();
+        if ($method === 'GET') return $assistant->availability();
+        $body = json_decode($GLOBALS['REQUEST_BODY'] ?? '', true);
+        return $assistant->ask(is_array($body) && !array_is_list($body) ? $body : []);
+    }
+    if (in_array($uri,['learner-care','learner-sharing'],true) && in_array($method,['GET','POST'],true)) {
+        require_once __DIR__.'/../controllers/CareController.php';
+        return CareController::handle($method,$params,$uri==='learner-sharing');
+    }
+    if ($uri==='school-announcements/tools' && $method==='POST') {
+        require_once __DIR__.'/../controllers/SchoolAnnouncementController.php';
+        return SchoolAnnouncementController::dispatch('tools',$params);
     }
     if ($uri === 'school-announcements' && in_array($method, ['GET','POST'], true)) {
         require_once __DIR__.'/../controllers/SchoolAnnouncementController.php';
@@ -111,6 +174,18 @@ function handleRoute($method, $uri, $params) {
         require_once __DIR__.'/../controllers/SchoolNoticeController.php';
         return SchoolNoticeController::dispatch($notice[2], $params, $notice[1]);
     }
+    if ($uri==='academics/calendar' && in_array($method,['GET','PUT'],true)) {
+        require_once __DIR__.'/../services/AcademicCalendar.php';
+        return AcademicCalendar::handle(getDB(),$method,$params);
+    }
+    if ($uri === 'academics/quizzes' || str_starts_with($uri, 'academics/quizzes/')) {
+        require_once __DIR__.'/../controllers/AcademicAssessmentController.php';
+        return (new AcademicAssessmentController(getDB()))->dispatch($uri,$method,$params);
+    }
+    if (str_starts_with($uri, 'academics/')) {
+        require_once __DIR__.'/../controllers/AcademicWorkspaceController.php';
+        return (new AcademicWorkspaceController(getDB()))->dispatch($uri,$method,$params);
+    }
     if (str_starts_with($uri, 'learning/')) {
         $learning = [
             'GET:learning/library'=>'library','POST:learning/library'=>'add-resource',
@@ -125,8 +200,8 @@ function handleRoute($method, $uri, $params) {
         if ($method === 'PUT' && preg_match('~^learning/library/([a-f0-9]{32})/like$~D',$uri,$match)) {
             return (new ClassroomController())->handle('like',$params,$match[1]);
         }
-        if (preg_match('~^(POST|GET):learning/classrooms/(acx-[a-f0-9]{32})/(join|roster|remove)$~D',$method.':'.$uri,$match)
-            && ($method === 'GET') === ($match[3] === 'roster')) {
+        if (preg_match('~^(POST|GET):learning/classrooms/(ac[xqr]-[a-f0-9]{32})/(join|roster|remove|status|end)$~D',$method.':'.$uri,$match)
+            && ($method === 'GET') === in_array($match[3], ['roster','status'], true)) {
             return (new ClassroomController())->handle($match[3],$params,$match[2]);
         }
     }
@@ -179,11 +254,6 @@ function handleRoute($method, $uri, $params) {
         'POST:auth/ieosuia/school-invitation' => fn($p) => (new CentralAuthController())->startSchoolInvitation($p),
         'POST:school-invitations' => fn($p) => (new CentralAuthController())->sendSchoolInvitation($p),
         'GET:auth/ieosuia/status' => fn($p) => (new CentralAuthController())->status(),
-        'POST:integrations/invoices/start' => fn($p) => (new InvoicesIntegrationController())->start($p),
-        'GET:integrations/invoices/callback' => fn($p) => (new InvoicesIntegrationController())->callback($p),
-        'GET:integrations/invoices/status' => fn($p) => (new InvoicesIntegrationController())->status(),
-        'GET:integrations/invoices/documents' => fn($p) => (new InvoicesIntegrationController())->documents($p),
-        'POST:integrations/invoices/revoke' => fn($p) => (new InvoicesIntegrationController())->revoke(),
         'GET:integrations/qr/pilot' => fn($p) => SchoolAuthorityConsent::status(),
         'POST:integrations/qr/grants' => fn($p) => SchoolAuthorityConsent::handle(),
         'POST:auth/verify-email' => fn($p) => (new AuthController())->verifyEmail($p),
@@ -195,6 +265,8 @@ function handleRoute($method, $uri, $params) {
         'POST:auth/test-role' => fn($p) => (new AuthController())->startSchoolTestRole($p),
         'GET:auth/default-school' => fn($p) => (new AuthController())->defaultSchool(),
         'POST:auth/default-school' => fn($p) => (new AuthController())->defaultSchool(true),
+        'POST:auth/open-school' => fn($p) => (new AuthController())->openOwnerSchool($p),
+        'POST:auth/close-school' => fn($p) => (new AuthController())->closeOwnerSchool(),
         'POST:auth/switch-school' => fn($p) => (new AuthController())->switchSchool($p),
         'GET:auth/profile-entity' => fn($p) => (new AuthController())->profileEntity($p),
         'GET:auth/me' => fn($p) => (new AuthController())->me(),
@@ -382,6 +454,8 @@ function handleRoute($method, $uri, $params) {
         'POST:transport/vehicles' => fn($p) => (new TransportController())->createVehicle($p),
         'DELETE:transport/vehicles/{id}' => fn($p, $id) => (new TransportController())->deleteVehicle($id),
         'POST:transport/assign' => fn($p) => (new TransportController())->assignStudent($p),
+        'POST:transport/trips' => fn($p) => (new TransportController())->changeTrip($p),
+        'GET:transport/passengers' => fn($p) => (new TransportController())->passengers(),
         'GET:transport/stats/{id}' => fn($p, $id) => (new TransportController())->getStats($id),
         'GET:export/transport/pdf' => fn($p) => (new ExportController())->exportTransportPdf($p),
         'GET:export/transport/csv' => fn($p) => (new ExportController())->exportTransportCsv($p),
@@ -423,6 +497,7 @@ function handleRoute($method, $uri, $params) {
         'GET:events' => fn($p) => (new EventController())->index($p),
         'GET:events/{id}' => fn($p, $id) => (new EventController())->show($id),
         'GET:events/{id}/associations' => fn($p, $id) => (new EventController())->getAssociations($id),
+        'PUT:events/{id}/answer' => fn($p,$id) => (new EventController())->answer($id,$p),
         'POST:events' => fn($p) => (new EventController())->store($p),
         'PUT:events/{id}' => fn($p, $id) => (new EventController())->update($id, $p),
         'DELETE:events/{id}' => fn($p, $id) => (new EventController())->destroy($id),
@@ -454,16 +529,22 @@ function handleRoute($method, $uri, $params) {
         'POST:admissions/{id}/enroll' => fn($p, $id) => (new AdmissionController())->enroll($id),
         
         // ==================== CHAT ====================
+        'GET:chat/my-card' => fn($p) => (new ChatController())->teacherCard(),
+        'PUT:chat/my-card' => fn($p) => (new ChatController())->teacherCard($p),
+        'GET:chat/teacher-photo/{id}' => fn($p,$id) => (new UploadController())->teacherPhoto($id),
+        'GET:chat/family-participants' => fn($p) => (new ChatController())->familyParticipants($p),
         'GET:chat/threads' => fn($p) => (new ChatController())->getThreads(),
         'GET:chat/participants' => fn($p) => (new ChatController())->eligibleParticipants(),
         'GET:chat/threads/{id}/messages' => fn($p, $id) => (new ChatController())->getMessages($id, $p),
         'POST:chat/threads' => fn($p) => (new ChatController())->createThread($p),
         'POST:chat/threads/{id}/messages' => fn($p, $id) => (new ChatController())->sendMessage($id, $p),
+        'POST:chat/threads/{id}/academic-report' => fn($p,$id) => (new ChatController())->shareAcademicReport((int)$id,$p),
         
         // ==================== COMMUNICATION ====================
         'GET:templates' => fn($p) => (new CommunicationController())->getTemplates(),
         'GET:templates/placeholders' => fn($p) => (new CommunicationController())->placeholderCatalog(),
         'POST:templates' => fn($p) => (new CommunicationController())->createTemplate($p),
+        'GET:templates/{id}' => fn($p, $id) => (new CommunicationController())->getTemplates($id),
         'PUT:templates/{id}' => fn($p, $id) => (new CommunicationController())->updateTemplate($id,$p),
         'DELETE:templates/{id}' => fn($p, $id) => (new CommunicationController())->deleteTemplate($id),
         'GET:communication/recipients/options' => fn($p) => (new CommunicationController())->getRecipientOptions($p),
@@ -517,6 +598,7 @@ function handleRoute($method, $uri, $params) {
         // ==================== PDF GENERATION ====================
         'GET:pdf/invoice/{id}' => fn($p, $id) => (new InvoiceController())->generatePDF($id),
         'GET:pdf/report-card/{studentId}/{termId}' => fn($p, $sid, $tid) => (new CoreReportsController())->reportCard($sid,$tid,$p),
+        'GET:pdf/transcript/{studentId}' => fn($p, $sid) => (new CoreReportsController())->transcript($sid),
         
         // ==================== USER PROFILE MANAGEMENT ====================
         'GET:users/{id}/profile' => fn($p, $id) => (new UserManagementController())->getUserProfile($id),
@@ -554,6 +636,7 @@ function handleRoute($method, $uri, $params) {
         'GET:analytics' => fn($p) => (new CoreReportsController())->summary(),
         
         // ==================== NOTIFICATIONS ====================
+        'POST:notifications/sync' => fn($p) => (new NotificationController())->sync($p),
         'GET:notifications' => fn($p) => (new NotificationController())->index($p),
         'POST:notifications/{id}/read' => fn($p, $id) => (new NotificationController())->markRead($id),
         'POST:notifications/read-all' => fn($p) => (new NotificationController())->markAllRead(),
@@ -599,6 +682,11 @@ function handleRoute($method, $uri, $params) {
         'DELETE:users/{code}/schools/{school_code}' => fn($p, $code, $sc) => (new UserManagementController())->removeFromSchool($code, $sc),
         'POST:users/{code}/roles' => fn($p, $code) => (new UserManagementController())->assignRole($code, $p),
         'DELETE:users/{code}/roles/{role_id}' => fn($p, $code, $rid) => (new UserManagementController())->removeRole($code, $rid),
+        'GET:governance/onboarding' => function ($p) { require_once __DIR__.'/../controllers/GovernanceController.php'; return (new GovernanceController())->onboarding(); },
+        'PUT:governance/onboarding' => function ($p) { require_once __DIR__.'/../controllers/GovernanceController.php'; return (new GovernanceController())->onboarding($p); },
+        'GET:governance/deletion-requests' => function ($p) { require_once __DIR__.'/../controllers/GovernanceController.php'; return (new GovernanceController())->deletionRequests(); },
+        'POST:governance/deletion-requests/{id}/approve' => function ($p,$id) { require_once __DIR__.'/../controllers/GovernanceController.php'; return (new GovernanceController())->approve($id); },
+        'POST:governance/deletion-requests/{id}/reject' => function ($p,$id) { require_once __DIR__.'/../controllers/GovernanceController.php'; return (new GovernanceController())->reject($id,$p); },
         'GET:school-governance' => fn($p) => (new SchoolGovernanceController())->handle('index', $p),
         'POST:school-governance/complete' => fn($p) => (new SchoolGovernanceController())->handle('complete', $p),
         'PUT:school-governance/setup-area' => fn($p) => (new SchoolGovernanceController())->handle('setup-area', $p),
@@ -663,7 +751,7 @@ function handleRoute($method, $uri, $params) {
                     $coreTables = ['grades'=>'grades','students'=>'students','teachers'=>'teachers','parents'=>'parents','staff'=>'staff','classes'=>'classes','subjects'=>'subjects','exams'=>'exams','assignments'=>'assignments','tasks'=>'tasks','timetable'=>'timetables','attendance'=>'attendance','health-records'=>'health_records','discipline'=>'discipline_records','events'=>'events','alumni'=>'alumni','admissions'=>'admissions','drivers'=>'drivers'];
                     $resource = explode('/', explode(':', $pattern, 2)[1])[0];
                     if(str_contains($pattern,'grades/student/'))$resource='students';
-                    if(str_contains($pattern,'grades/class/'))$resource='classes';
+                    if(str_contains($pattern,'grades/class/')||str_contains($pattern,'attendance/class/'))$resource='classes';
                     if (isset($coreTables[$resource])) {
                         $resolved = CodeToIdConverter::convertPathSegment($coreTables[$resource], $match);
                         if ($resolved) $match = $resolved;

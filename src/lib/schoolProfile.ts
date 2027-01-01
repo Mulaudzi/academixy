@@ -21,19 +21,21 @@ export const schoolTerminology = (type?: SchoolType | null) => {
   return {
     learnerSingular: tertiary ? "Student" : "Learner",
     learnerPlural: tertiary ? "Students" : "Learners",
-    classSingular: tertiary ? "Course" : "Class",
-    classPlural: tertiary ? "Courses" : "Classes",
-    subjectSingular: tertiary ? "Module" : "Subject",
-    subjectPlural: tertiary ? "Modules" : "Subjects",
+    classSingular: "Class",
+    classPlural: "Classes",
+    subjectSingular: "Subject",
+    subjectPlural: "Subjects",
     educatorSingular: tertiary ? "Lecturer" : "Teacher",
     educatorPlural: tertiary ? "Lecturers" : "Teachers",
     guardianSingular: tertiary ? "Emergency contact" : "Parent",
     guardianPlural: tertiary ? "Emergency contacts" : "Parents",
     assessmentSingular: tertiary ? "Assessment" : "Exam",
     assessmentPlural: tertiary ? "Assessments" : "Exams",
-    gradeSingular: tertiary ? "Result" : "Grade",
-    gradePlural: tertiary ? "Results" : "Grades",
-    levelLabel: tertiary ? "Programme / level" : "Grade",
+    gradeSingular: "Result",
+    gradePlural: "Results",
+    levelLabel: "Grade",
+    periodSingular: tertiary ? "Semester" : "Term",
+    periodPlural: tertiary ? "Semesters" : "Terms",
   };
 };
 
@@ -45,3 +47,10 @@ export const defaultSchoolCapabilities=(type?:SchoolType|null):Record<SchoolCapa
   alumni:true,
 });
 export const schoolCapabilities=(type?:SchoolType|null,overrides?:SchoolCapabilities)=>({...defaultSchoolCapabilities(type),...overrides});
+
+
+export function usesCourseWorkspace(user?: {role?:string;school_test_role_active?:boolean} | null) {
+  if (!user) return false;
+  if (user.school_test_role_active) return user.role==='teacher' || user.role==='student';
+  return ['owner','master','admin','teacher','student'].includes(user.role??'');
+}

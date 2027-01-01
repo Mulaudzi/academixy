@@ -1,6 +1,5 @@
 import { useNavigate } from "react-router-dom";
 import { useDashboard } from "@/hooks/useDashboard";
-import { ActivityList } from "../widgets/ActivityList";
 import { MetricChart } from "../widgets/MetricChart";
 import { TaskList } from "../widgets/TaskList";
 import { AlertWidget } from "../widgets/AlertWidget";
@@ -51,9 +50,6 @@ export const StaffWidgets = () => {
     { id: 1, message: "No pending alerts", type: "info" as const },
   ];
 
-  const myLogs = metrics.activities.length > 0 ? metrics.activities : [
-    { id: 1, message: "No recent activity", time: "—", type: "info" },
-  ];
 
   const staffStats = [
     { id: 1, label: "Pending Tasks", value: "8", icon: ClipboardCheck, change: -10 },
@@ -127,11 +123,6 @@ export const StaffWidgets = () => {
       />
 
       <div className="lg:col-span-2">
-        <ActivityList
-          title="My Activity Log"
-          activities={myLogs}
-          viewAllHref="/dashboard/notifications"
-        />
       </div>
 
       <MetricChart

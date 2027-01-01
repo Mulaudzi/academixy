@@ -3,11 +3,13 @@
  * Class Controller
  */
 
+require_once __DIR__.'/../services/AcademicCalendar.php';
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../middleware/RBACMiddleware.php';
 require_once __DIR__ . '/../services/ApiResponse.php';
 require_once __DIR__ . '/../services/IdentifierService.php';
 require_once __DIR__ . '/../services/DomainEventService.php';
+require_once __DIR__ . '/../services/CampusReadScope.php';
 
 class ClassController {
     private $db;
@@ -28,16 +30,9 @@ class ClassController {
 
         $where = ["c.school_id = ?"];
         $bindings = [$schoolId];
-        $scope = match ($payload['role']) {
-            ROLE_TEACHER => 'EXISTS (SELECT 1 FROM teacher_classes tc JOIN teachers t ON t.id=tc.teacher_id WHERE tc.class_id=c.id AND t.school_id=c.school_id AND t.user_id=?)',
-            ROLE_STUDENT => 'EXISTS (SELECT 1 FROM students s WHERE s.class_id=c.id AND s.school_id=c.school_id AND s.user_id=?)',
-            ROLE_PARENT => 'EXISTS (SELECT 1 FROM students s JOIN student_parents sp ON sp.student_id=s.id JOIN parents p ON p.id=sp.parent_id WHERE s.class_id=c.id AND s.school_id=c.school_id AND p.school_id=c.school_id AND p.user_id=?)',
-            default => null,
-        };
-        if ($scope !== null) {
-            $where[] = $scope;
-            $bindings[] = $payload['user_id'];
-        }
+        [$scope,$scopeBindings] = $this->readScope($payload);
+        $where[] = $scope;
+        array_push($bindings, ...$scopeBindings);
 
         if (!empty($search)) {
             $where[] = "(c.name LIKE ? OR c.section LIKE ?)";
@@ -86,16 +81,16 @@ class ClassController {
 
     public function show($id) {
         $payload = RBACMiddleware::requirePermission('classes.view');
-
+        [$scope,$scopeBindings] = $this->readScope($payload);
         $stmt = $this->db->prepare("
             SELECT c.*,
                    CONCAT(t.first_name, ' ', t.last_name) as class_teacher_name,
                    t.id as class_teacher_id
             FROM classes c
             LEFT JOIN teachers t ON c.class_teacher_id = t.id
-            WHERE c.id = ? AND c.school_id = ?
+            WHERE c.id = ? AND c.school_id = ? AND $scope
         ");
-        $stmt->execute([$id, $payload['school_id']]);
+        $stmt->execute([$id, $payload['school_id'], ...$scopeBindings]);
         $class = $stmt->fetch();
 
         if (!$class) {
@@ -124,16 +119,16 @@ class ClassController {
 
         // Get teachers
         $stmt = $this->db->prepare("
-            SELECT t.id, t.employee_id, t.first_name, t.last_name,
+            SELECT t.id, t.first_name, t.last_name,
                    GROUP_CONCAT(sub.name) as subjects
             FROM teachers t
             JOIN teacher_classes tc ON t.id = tc.teacher_id
             LEFT JOIN teacher_subjects ts ON t.id = ts.teacher_id
             LEFT JOIN subjects sub ON ts.subject_id = sub.id
-            WHERE tc.class_id = ?
+            WHERE tc.class_id = ? AND t.school_id=?
             GROUP BY t.id
         ");
-        $stmt->execute([$id]);
+        $stmt->execute([$id,$payload['school_id']]);
         $class['teachers'] = $stmt->fetchAll();
 
         // Get subjects taught in this class
@@ -153,13 +148,26 @@ class ClassController {
             FROM timetables tt
             JOIN subjects s ON tt.subject_id = s.id
             JOIN teachers t ON tt.teacher_id = t.id
-            WHERE tt.class_id = ?
+            WHERE tt.class_id = ?".(CampusReadScope::isFamily($payload)?AcademicCalendar::filter('tt'):'')."
             ORDER BY tt.day_of_week, tt.start_time
         ");
         $stmt->execute([$id]);
         $class['timetable'] = $stmt->fetchAll();
 
         return ApiResponse::wrap($class, 'classes');
+    }
+
+    private function readScope(array $actor): array {
+        if (CampusReadScope::isFamily($actor)) {
+            return CampusReadScope::learner($actor, 'scope_student.class_id=c.id');
+        }
+        if ($actor['role'] === 'teacher') {
+            return ["EXISTS (SELECT 1 FROM teachers educator
+                LEFT JOIN teacher_classes assignment ON assignment.teacher_id=educator.id AND assignment.class_id=c.id
+                WHERE educator.school_id=c.school_id AND educator.user_id=? AND educator.status='active'
+                AND (assignment.class_id IS NOT NULL OR educator.id=c.class_teacher_id))", [$actor['user_id']]];
+        }
+        return ['1=1',[]];
     }
 
     public function store($data) {
@@ -172,6 +180,9 @@ class ClassController {
             }
         }
 
+        $art=$data['campus_art']??null;
+        if ($art!==null&&!in_array($art,['maths','art','code','science','business','geography','sport','writing'],true))
+            return $this->error('Choose an available picture',422);
         // Check for duplicate class name in same grade
         $stmt = $this->db->prepare("
             SELECT id FROM classes 
@@ -187,8 +198,8 @@ class ClassController {
         $stmt = $this->db->prepare("
             INSERT INTO classes (
                 school_id, name, grade, section, class_teacher_id,
-                capacity, academic_year, class_code, status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
+                capacity, academic_year, class_code, campus_art, status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
         ");
         $stmt->execute([
             $payload['school_id'],
@@ -198,7 +209,7 @@ class ClassController {
             $data['class_teacher_id'] ?? null,
             $data['capacity'] ?? 40,
             $data['academic_year'] ?? date('Y'),
-            $this->generateCode()
+            $this->generateCode(),$art
         ]);
 
         $classId = $this->db->lastInsertId();
@@ -419,7 +430,7 @@ class ClassController {
         }
 
         // Check grades
-        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM grades WHERE class_id = ?");
+        $stmt = $this->db->prepare("SELECT COUNT(*) as count FROM grades WHERE pending_review IS NULL AND class_id = ?");
         $stmt->execute([$id]);
         $gradesCount = $stmt->fetch()['count'];
         if ($gradesCount > 0) {

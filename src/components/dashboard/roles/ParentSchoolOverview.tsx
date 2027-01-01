@@ -8,7 +8,9 @@ import { canAnswerNotice, guardianNoticeId, schoolDateLabel, schoolInboxPath, ty
 
 type View = { status: 'loading' | 'error' } | { status: 'ready'; inbox: GuardianInbox };
 
-export function ParentSchoolOverview({ scope, token }: { scope: string; token: string }) {
+export function ParentSchoolOverview({ scope, token, studentCode }: { scope: string; token: string; studentCode?: string }) {
+  const [pending,setPending]=useState(false)
+  const [problem,setProblem]=useState('')
   const begin = useRequestLease(scope);
   const [view, setView] = useState<View>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -41,17 +43,35 @@ export function ParentSchoolOverview({ scope, token }: { scope: string; token: s
   }
 
   const { inbox } = view;
-  const needed = inbox.notices.filter(notice => canAnswerNotice(inbox, notice))
+  const selectedNotices = inbox.notices.filter(notice => !studentCode || notice.student_code === studentCode);
+  const needed = selectedNotices.filter(notice => canAnswerNotice(inbox, notice))
     .sort((a, b) => a.reply_by.localeCompare(b.reply_by));
-  const upcoming = inbox.notices.filter(notice => !notice.cancelled_at && notice.event_date >= inbox.today)
+  const upcoming = selectedNotices.filter(notice => !notice.cancelled_at && notice.event_date >= inbox.today)
     .sort((a, b) => a.event_date.localeCompare(b.event_date));
-  const latest = [...inbox.notices].sort((a, b) => b.published_at.localeCompare(a.published_at));
+  const latest = [...selectedNotices].sort((a, b) => b.published_at.localeCompare(a.published_at));
 
   return <section aria-labelledby="family-updates-title" className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 id="family-updates-title" className="text-xl font-semibold">School updates</h2>
       <Button asChild variant="outline"><Link to={schoolInboxPath}>Open school inbox</Link></Button>
     </div>
+    {needed.length>0&&<section className="flex flex-wrap items-center gap-4">
+      <img src="/online-campus/no-messages.svg" alt="" className="w-24"/>
+      <div className="flex-1"><strong>{needed[0].title}</strong><p>{needed[0].learner}</p>
+      <p className="whitespace-pre-wrap">{needed[0].details}</p><p>Event: {schoolDateLabel(needed[0].event_date)}</p>
+      <p>Give permission?</p>
+      {(['approved','declined'] as const).map(decision=><Button key={decision} disabled={pending} className="mr-2" variant={decision==='approved'?'default':'outline'} onClick={async()=>{
+        if(pending||api.getToken()!==token)return
+        const notice=needed[0]
+        const lease=begin()
+        setPending(true);setProblem('')
+        try{
+          await api.post('/school-notices/'+notice.notice_code+'/respond',{student_code:notice.student_code,decision},{signal:lease.signal})
+          if(lease.current()&&api.getToken()===token){setView({status:'loading'});setAttempt(n=>n+1)}
+        }catch{if(lease.current())setProblem('Check the school inbox to confirm your reply.')}
+        finally{if(lease.current())setPending(false);lease.finish()}
+      }}>{decision==='approved'?'Yes':'No'}</Button>)}
+      {problem&&<p role="alert">{problem}</p>}</div></section>}
     <div className="grid gap-3 lg:grid-cols-3">
       <NoticeCard title="Replies due" notices={needed} empty={inbox.can_reply ? 'No replies due.' : 'This account has read-only access.'}
         date={notice => `Reply by ${schoolDateLabel(notice.reply_by)}`} action="Review permission slip" />

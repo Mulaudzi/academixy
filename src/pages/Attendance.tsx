@@ -23,6 +23,7 @@ const config = {
     {
       "key": "status",
       "label": "Status",
+      "help": "Present means the learner attended on time. Late means they arrived after the start. Absent means they did not attend. Excused means the school approved the absence. Half day means they attended for half the day.",
       "required": true,
       "options": [
         "present",

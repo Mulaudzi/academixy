@@ -1,3 +1,4 @@
+import { CampusPhoto } from "./CampusPhoto";
 import { motion } from "framer-motion";
 import { Shield, Award, Globe, Users } from "lucide-react";
 
@@ -38,8 +39,8 @@ export function AboutSection() {
         <div className="grid lg:grid-cols-2 gap-16 items-center">
           {/* Left Content */}
           <motion.div
-            initial={{ opacity: 0, x: -30 }}
-            whileInView={{ opacity: 1, x: 0 }}
+            initial={false}
+            animate={{ opacity: 1, x: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.6 }}
           >
@@ -64,28 +65,13 @@ export function AboutSection() {
               multi-campus management – every feature is designed with South African schools in mind.
             </p>
 
-            <div className="flex items-center gap-6">
-              <div className="text-center">
-                <div className="font-display text-4xl font-bold text-primary">500+</div>
-                <div className="text-sm text-muted-foreground font-body">Schools</div>
-              </div>
-              <div className="w-px h-12 bg-border" />
-              <div className="text-center">
-                <div className="font-display text-4xl font-bold text-primary">150K+</div>
-                <div className="text-sm text-muted-foreground font-body">Students</div>
-              </div>
-              <div className="w-px h-12 bg-border" />
-              <div className="text-center">
-                <div className="font-display text-4xl font-bold text-primary">9</div>
-                <div className="text-sm text-muted-foreground font-body">Provinces</div>
-              </div>
-            </div>
+            <CampusPhoto role="student" />
           </motion.div>
 
           {/* Right Content - Values */}
           <motion.div
-            initial={{ opacity: 0, x: 30 }}
-            whileInView={{ opacity: 1, x: 0 }}
+            initial={false}
+            animate={{ opacity: 1, x: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.6 }}
             className="grid sm:grid-cols-2 gap-6"
@@ -93,8 +79,8 @@ export function AboutSection() {
             {values.map((value, index) => (
               <motion.div
                 key={value.title}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
+                initial={false}
+                animate={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ duration: 0.5, delay: index * 0.1 }}
                 className="p-6 rounded-xl bg-card/80 backdrop-blur-sm border border-border hover:border-primary/30 hover:shadow-lg transition-all duration-300"
